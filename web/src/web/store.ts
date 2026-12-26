@@ -13,8 +13,10 @@ import { Connection } from "./connection";
 import { groups } from "./groups";
 import { encode } from "./encode";
 import { placeOf, type Repositories } from "./repositories";
-import { blank, Model, type State, type Stored } from "./model";
+import { Model, type State, type Stored } from "./model";
+import { openImages } from "./savedImages";
 import type { SessionId } from "./session";
+import { blank } from "./unsent";
 import type { Prompt } from "../shared/urd";
 
 export type { Dialog, State } from "./model";
@@ -87,6 +89,7 @@ export const store = new Model({
   share: (address) => sharing({ method: "POST", body: address ?? "" }),
   layout: stored("ur.layout"),
   unsent: stored("ur.unsent"),
+  images: await openImages(),
 });
 
 /**

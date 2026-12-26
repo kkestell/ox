@@ -78,6 +78,7 @@ struct DetailView: View {
                     case .processes:
                         ProcessesView(store: store)
                             .navigationTitle("Processes")
+                            .navigationSubtitle(session?.label ?? "")
                             .navigationBarTitleDisplayMode(.inline)
                     }
                 }
@@ -305,8 +306,9 @@ private struct DraftView: View {
     }
 }
 
-// DraftRows are the draft's choices above the composer, as Codex shows
-// them: the workspace, a row that opens a menu of its choices.
+// DraftRows are what keeps the draft from its model, if anything does, and its
+// choices above the composer, as Codex shows them: the workspace, a row that
+// opens a menu of its choices.
 private struct DraftRows: View {
     let store: Store
     let draft: NewSession
@@ -316,6 +318,20 @@ private struct DraftRows: View {
         let form = draft.form
         let workspaces = byName(store.listing?.workspaces ?? [])
         VStack(alignment: .leading, spacing: 12) {
+            if let model = store.missingModel(draft.id) {
+                Text("\(model) is no longer available. Choose another model to send this draft.")
+                    .modifier(DraftNotice())
+            }
+            if let failure = store.modelsFailure(draft.id) {
+                HStack {
+                    Text(failure)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .modifier(DraftNotice())
+                    Button("Retry", action: store.retryModels)
+                        .buttonStyle(.bordered)
+                        .disabled(!store.link.isUp)
+                }
+            }
             Menu {
                 Picker("Workspace", selection: workspace) {
                     ForEach(workspaces) { workspace in
@@ -331,8 +347,8 @@ private struct DraftRows: View {
                     .map { pickerLabel($0, among: workspaces) } ?? "Workspace", systemImage: "folder")
             }
             .accessibilityIdentifier("draft-workspace")
+            .settingsMenuStyle()
         }
-        .settingsMenuStyle()
         .disabled(store.creating(draft.id))
         .padding(.top, 12)
         .frame(maxWidth: 800, alignment: .leading)
@@ -357,6 +373,12 @@ private struct DraftRows: View {
             Image(systemName: "chevron.up.chevron.down").font(.caption)
         }
         .foregroundStyle(.secondary)
+    }
+}
+
+private struct DraftNotice: ViewModifier {
+    func body(content: Content) -> some View {
+        content.font(.callout).foregroundStyle(.secondary).padding(.horizontal, 6)
     }
 }
 

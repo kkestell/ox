@@ -55,8 +55,8 @@ stopping the work.
     browser reads becomes a JPEG: Safari reads HEIC and TIFF, and Chrome
     doesn't.
 - Keep unsent text and images across switches, reconnects, and refused sends.
-  - Unsent text also outlasts reloads and browser restarts, with a draft's
-    workspace, agent, settings, and approval mode. Images don't.
+  - They also outlast reloads and restarts, with a draft's workspace, agent,
+    settings, and approval mode.
 - Press Return to send or Shift-Return to insert a line break. On a phone, Return
   inserts one, and the button sends.
   - The composer clears at once. A prompt that can't be sent comes back to it,
@@ -90,9 +90,9 @@ stopping the work.
     the model takes. Search it by model name, ID, or harness.
   - Ur asks each harness which models it offers and which efforts each takes.
     If a harness can't list its models, Ur says why and you can still pick
-    another's. On the web, if a refresh fails, you keep the last list instead.
-  - If a web draft's model is no longer available, the draft keeps your choice
-    and asks you to pick another before sending.
+    another's or retry. If a refresh fails, you keep the last list instead.
+  - If a draft's model is no longer available, the draft keeps your choice and
+    asks you to pick another before sending.
   - It suggests what you last used with the harness.
   - Choose in Settings which models and efforts to pick from, here and when
     changing a session's. With none on, you pick from them all. A session keeps
@@ -358,7 +358,6 @@ checklist.
 
 ### Drafts and follow-ups
 
-- Save unsent images across reloads and browser restarts.
 - Add **Resume** to lift a user pause without sending a prompt.
 
 ### Harnesses, configuration, and skills

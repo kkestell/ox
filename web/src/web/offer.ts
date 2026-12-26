@@ -115,17 +115,18 @@ export function narrowSettings(
 const choicesOf = (models: readonly Model[]): Choice[] =>
   models.map(({ id, name }) => ({ value: id, name }));
 
-/** `picks` of what an agent offers, as the settings of a session on them. */
+/**
+ * `picks` of what an agent offers, as the settings of a session on them. A
+ * model it doesn't offer, or has yet to, is there without its effort.
+ */
 export function settingsOf(offer: Offered | undefined, picks: Picks) {
+  const { model: value, effort } = picks;
+  if (value === undefined) return [];
   const models = offer?.state === "offered" ? offer.models : [];
-  const model = models.find(({ id }) => id === picks["model"]);
-  if (model === undefined) return [];
   const choices = choicesOf(models);
-  const settings: Setting[] = [
-    { id: "model", name: "Model", value: model.id, choices },
-  ];
-  const effort = picks["effort"];
-  if (effort !== undefined) {
+  const settings: Setting[] = [{ id: "model", name: "Model", value, choices }];
+  const model = models.find(({ id }) => id === value);
+  if (model !== undefined && effort !== undefined) {
     const choices = model.efforts;
     settings.push({ id: "effort", name: "Effort", value: effort, choices });
   }

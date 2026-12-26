@@ -31,6 +31,12 @@ func picks(of models: [Model], wanted: Picks) -> Picks {
     return Picks(model: model.id, effort: effort?.value)
 }
 
+/// The model picked, if the harness no longer offers it.
+func missingModel(_ offer: Offered?, _ picks: Picks) -> String? {
+    guard case .offered(let models)? = offer, let model = picks.model else { return nil }
+    return models.contains { $0.id == model } ? nil : model
+}
+
 /// What the user last picked for a session of their own on `harness`.
 func lastPicks(_ sessions: some Sequence<Session>, harness: String) -> Picks {
     let last = sessions.filter { $0.harness == harness && $0.parent == nil }.max { $0.number < $1.number }

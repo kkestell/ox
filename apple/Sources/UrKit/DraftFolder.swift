@@ -3,12 +3,13 @@ import os
 
 private let logger = Logger(subsystem: "com.kkestell.ur", category: "drafts")
 
-// SavedDraft is a new-session draft as Ur.app keeps it across launches: its
-// ID, settings, text, and images. Drafts compare by their images' IDs, so
+// SavedDraft is an unsent prompt as Ur.app keeps it across launches: its text
+// and images, with the ID and settings of its new-session draft, or the ID
+// alone of the session it is for. Drafts compare by their images' IDs, so
 // comparing never compares image bytes.
 struct SavedDraft: Sendable, Equatable {
     let id: String
-    let form: NewSessionForm
+    let form: NewSessionForm?
     let text: String
     let images: [Attachment]
 }
@@ -26,7 +27,7 @@ public struct DraftFolder: Sendable {
     // Entry is a draft in drafts.json, its images by ID.
     private struct Entry: Codable {
         let id: String
-        let form: NewSessionForm
+        let form: NewSessionForm?
         let text: String
         let images: [String]
     }

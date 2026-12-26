@@ -14,9 +14,9 @@ import styles from "./Composer.module.css";
 import { Previews } from "./Images";
 import { keyboardOnScreen } from "./keyboard";
 import { Menu, type MenuHandle, menuTrigger } from "./Menu";
-import { blank, type Submit } from "./model";
+import type { Submit } from "./model";
 import { useSkillMenu } from "./SkillMenu";
-import type { Composed } from "./unsent";
+import { blank, type Composed } from "./unsent";
 
 /**
  * The files a paste brings, unless it is of rich text, which some apps copy

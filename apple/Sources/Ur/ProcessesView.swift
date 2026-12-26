@@ -77,7 +77,9 @@ struct ProcessesView: View {
                                     .font(.caption.monospaced())
                                     .foregroundStyle(.secondary)
                             }
-                            ToolBodies(bodies: [.code(process.command, language: "sh", first: nil)])
+                            CodeBox(wraps: true) {
+                                CodeText(code: process.command, language: "sh", font: .smallCode)
+                            }
                         }
                     }
                     .font(.tool)

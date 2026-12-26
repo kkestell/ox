@@ -778,6 +778,78 @@ private final class ShownFiles {
         #expect(last.store.newSessions.isEmpty)
     }
 
+    @Test func whatIsComposedForASessionPersistsUntilSent() async throws {
+        let folder = TemporaryFolder()
+        let h = try Harness(folder: folder)
+        try await h.connect()
+        h.store.setDraft("1", "Half a thought")
+        h.store.attach("1", .success([png]))
+
+        let next = try Harness(folder: folder)
+        #expect(next.store.draft("1") == "Half a thought" && next.store.chat("1").images.map(\.data) == [png])
+        #expect(next.store.newSessions.isEmpty)
+        try await next.connect()
+        try await next.open("1")
+        func kept() throws -> String { try Harness(folder: folder).store.draft("1") }
+        next.store.submit("1", .send)
+        #expect(try kept() == "", "it is on its way")
+        try await next.peer.write(refuse(try await next.next("send").id, "Try again."))
+        try await waitUntil { next.store.error("1") == "Try again." }
+        #expect(try kept() == "Half a thought", "a refused one is unsent again")
+    }
+
+    @Test func aDraftWhoseModelIsGoneWaitsForAnother() async throws {
+        let folder = TemporaryFolder()
+        let h = try Harness(folder: folder)
+        try await h.connect()
+        let id = try await h.draft("Go.")
+        h.store.chooseModel(id, harness: "ur", model: "m2")
+
+        let next = try Harness(folder: folder)
+        try await next.connect()
+        next.store.select(row: SidebarRow(group: .workspace("/w"), item: .newSession(id)))
+        for request in try await next.peer.requests(2) {
+            try await next.peer.write(answer(request.id, "models", ["models": [
+                ["id": "m1", "name": "M1", "efforts": []],
+            ]]))
+        }
+        try await waitUntil { next.store.missingModel(id) == "m2" }
+        #expect(!next.store.canCreate(id) && next.store.shownNewSession?.form.picks.model == "m2")
+        next.store.chooseModel(id, harness: "ur", model: "m1")
+        #expect(next.store.canCreate(id) && next.store.missingModel(id) == nil)
+    }
+
+    @Test func aHarnessThatCantListItsModelsIsAskedAgain() async throws {
+        let h = try Harness()
+        try await h.connect()
+        h.store.openNewSession()
+        let id = try #require(h.store.shownNewSession).id
+        h.store.setDraft(id, "Go.")
+        // The harnesses are asked in no order.
+        func answerAll(_ count: Int, _ reply: (Peer.Request) -> String) async throws {
+            for request in try await h.peer.requests(count) { try await h.peer.write(reply(request)) }
+        }
+        try await answerAll(2) { refuse($0.id, "Not signed in.") }
+        try await waitUntil { h.store.modelsFailure(id) == "Not signed in." }
+        #expect(!h.store.canCreate(id))
+        try await waitUntil { h.store.modelGroups.allSatisfy { $0.note == "Not signed in." } }
+        h.store.retryModels()
+        try await answerAll(2) {
+            answer($0.id, "models", ["models": [["id": "m1", "name": "M1", "efforts": []]]])
+        }
+        try await waitUntil { h.store.canCreate(id) && h.store.modelGroups.allSatisfy { $0.note == nil } }
+
+        // A new draft asks again, and a refusal leaves what is known.
+        h.store.openNewSession()
+        let another = try #require(h.store.shownNewSession).id
+        h.store.setDraft(another, "Go on.")
+        try await answerAll(2) { refuse($0.id, "Not signed in.") }
+        h.store.create(another)
+        try await h.peer.write(refuse(try await h.next("start_session").id, "Try again."))
+        try await waitUntil { h.store.error(another) == "Try again." }
+        #expect(h.store.modelsFailure(another) == nil && h.store.canCreate(another))
+    }
+
     @Test func aSavedDraftAsksForItsModelsWhenOpened() async throws {
         let folder = TemporaryFolder()
         let h = try Harness(folder: folder)

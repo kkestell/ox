@@ -37,10 +37,13 @@ import {
 import type { Listed } from "./skills";
 import { receive, type ServerState } from "./state";
 import {
+  blank,
   type Composed,
+  type Images,
   parseUnsent,
   serializeUnsent,
   type Unsent,
+  unsentImages,
 } from "./unsent";
 import type { Sharing } from "../shared/api";
 import type {
@@ -77,6 +80,13 @@ export type Stored = {
   /** The value, or null if there is none. */
   read(): string | null;
   write(value: string): void;
+};
+
+/** The images of what the user has not sent, kept in the browser. */
+export type SavedImages = {
+  read(): Images;
+  /** Keeps these alone. Each file list that is the same object is unchanged. */
+  write(images: Images): void;
 };
 
 /** What the page needs of the browser. */
@@ -118,8 +128,9 @@ export type Host = {
   share(address: string | null): Promise<Sharing>;
   /** The layout, kept across visits. */
   layout: Stored;
-  /** What the user has not sent, kept across visits. */
+  /** What the user has not sent, kept across visits, and its images. */
   unsent: Stored;
+  images: SavedImages;
 };
 
 export type Dialog =
@@ -188,11 +199,6 @@ function messageOf(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Whether there is nothing in a prompt to send. */
-export function blank({ text, images }: Composed) {
-  return text.trim() === "" && images.length === 0;
-}
-
 /** A draft waits for its agent and for a new pick if its model disappeared. */
 export function sendable(draft: Draft, { server, offers }: State) {
   const offer = offers.get(draft.agent);
@@ -234,7 +240,7 @@ export class Model {
       dialog: null,
       settings: null,
       ...parseLayout(host.layout.read()),
-      ...parseUnsent(host.unsent.read()),
+      ...parseUnsent(host.unsent.read(), host.images.read()),
     };
     this.notices = new Notices((notice, id) =>
       host.notify(notice, () => this.navigate({ kind: "session", id })),
@@ -1190,6 +1196,7 @@ export class Model {
     const before = this.state;
     this.state = { ...before, ...change };
     if (change.drafts || change.composing) {
+      this.host.images.write(unsentImages(this.state));
       this.host.unsent.write(serializeUnsent(this.state));
     }
     this.notices.follow(before, this.state);

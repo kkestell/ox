@@ -214,20 +214,21 @@ private struct Gutter: View {
 // boxHeight is the height a box of text scrolls beyond.
 private let boxHeight: CGFloat = 320
 
-// CodeBox is text whose lines scroll sideways rather than wrap, in a box that
-// also scrolls down once it is tall.
+// CodeBox is text whose lines scroll sideways, unless it wraps them, in a box
+// that also scrolls down once it is tall.
 struct CodeBox<Content: View>: View {
     var limit = boxHeight
+    var wraps = false
     @ViewBuilder let content: () -> Content
     @State private var width: CGFloat = 0
     @State private var height: CGFloat = 0
 
     var body: some View {
-        ScrollView([.horizontal, .vertical]) {
+        ScrollView(wraps ? .vertical : [.horizontal, .vertical]) {
             content()
-                .fixedSize()
+                .fixedSize(horizontal: !wraps, vertical: true)
                 .padding(10)
-                .frame(minWidth: width, alignment: .leading)
+                .frame(minWidth: wraps ? nil : width, maxWidth: wraps ? .infinity : nil, alignment: .leading)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
         .defaultScrollAnchor(.topLeading)

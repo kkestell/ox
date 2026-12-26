@@ -292,13 +292,13 @@ public final class Store {
     // notified holds each notice posted and not yet withdrawn.
     @ObservationIgnored private var notified: Set<NoticeKey> = []
     @ObservationIgnored private let collapsedFile: CollapsedFile
-    // draftFolder keeps the drafts across launches, and saved is what it
+    // draftFolder keeps what is unsent across launches, and saved is what it
     // holds.
     @ObservationIgnored private let draftFolder: DraftFolder
     @ObservationIgnored private var saved: [SavedDraft] = []
 
-    // init starts with the drafts that folder, where the app keeps what it
-    // holds for the urd it dials, has text or an image of.
+    // init starts with what is unsent in folder, where the app keeps what it
+    // holds for the urd it dials.
     public init(
         dial: @escaping @MainActor () async throws -> Connection, retryDelay: Duration,
         notifier: (any Notifier)? = nil, folder: URL
@@ -314,9 +314,10 @@ public final class Store {
             var chat = Chat()
             chat.images = draft.images
             guard chat.sendable(draft.text) else { continue }
-            newSessions.append(NewSession(id: draft.id, form: draft.form))
             texts[draft.id] = draft.text
             chats[draft.id] = chat
+            guard let form = draft.form else { continue }
+            newSessions.append(NewSession(id: draft.id, form: form))
             relabel(draft.id)
         }
     }
@@ -921,6 +922,7 @@ public final class Store {
             connection?.send(.interrupt(session: id, work: work))
         }
         let prompt = chats[id, default: Chat()].take(&texts[id, default: ""])
+        draftChanged(id)
         dispatch(
             id, .send(prompt, submit),
             .send(session: id, text: prompt.text, images: prompt.images.map(\.data), queued: submit == .queue))
@@ -989,7 +991,10 @@ public final class Store {
         chats[id]!.request = nil
         func fail(_ message: String) {
             chats[id]!.error = message
-            if case .send(let prompt, _) = request { chats[id]!.restore(prompt, to: &texts[id, default: ""]) }
+            if case .send(let prompt, _) = request {
+                chats[id]!.restore(prompt, to: &texts[id, default: ""])
+                draftChanged(id)
+            }
         }
         switch outcome {
         case .reply(.failure(let message)): fail(message)
@@ -1249,6 +1254,7 @@ public final class Store {
         let changes = Outgoing(id: UUID().uuidString, text: draft.text ?? "", images: draft.added)
         chats[id]!.restore(changes, to: &texts[id, default: ""])
         chats[id]!.error = followUpGone
+        draftChanged(id)
     }
 
     // reconcileFollowUpWork closes the session's editor when urd no longer
@@ -1379,6 +1385,9 @@ public final class Store {
         askOffers(again: true)
     }
 
+    // retryModels asks each harness that couldn't say what it offers again.
+    public func retryModels() { askOffers() }
+
     // askOffers asks every harness what it offers, for the draft shown.
     private func askOffers(again: Bool = false) {
         guard shownNewSession != nil else { return }
@@ -1403,7 +1412,9 @@ public final class Store {
     private func settleModels(_ harness: String, _ outcome: Outcome) {
         switch outcome {
         case .reply(.models(let models)): offers[harness] = .offered(models)
-        case .reply(.failure(let message)): offers[harness] = .failed(message)
+        case .reply(.failure(let message)):
+            // What it said before stands.
+            if offers[harness] == .asking { offers[harness] = .failed(message) }
         case .lost: if offers[harness] == .asking { offers[harness] = nil }
         default: break
         }
@@ -1500,8 +1511,9 @@ public final class Store {
     // settled is form on models the user picks from. It stays on what it
     // showed before, or else takes what the user last ran its harness on, where
     // that is among them. One on a harness with none of them moves to the first
-    // with some.
+    // with some. One whose model is gone waits for the user to choose another.
     private func settled(_ form: NewSessionForm) -> NewSessionForm {
+        if UrKit.missingModel(offers[form.harness], form.picks) != nil { return form }
         var form = form
         if !UrKit.offers(ticked, harness: form.harness),
             let harness = harnesses.first(where: { UrKit.offers(ticked, harness: $0.id) }) {
@@ -1557,17 +1569,26 @@ public final class Store {
         editNewSession(id, form)
     }
 
+    // missingModel is the draft's model, if its harness no longer offers it.
+    public func missingModel(_ id: String) -> String? {
+        newSession(id).flatMap { UrKit.missingModel(offers[$0.form.harness], $0.form.picks) }
+    }
+
+    // modelsFailure is why the draft's harness can't say what it offers.
+    public func modelsFailure(_ id: String) -> String? {
+        guard let form = newSession(id)?.form, case .failed(let message)? = offers[form.harness] else { return nil }
+        return message
+    }
+
     // canCreate is whether the draft can create its session: the link is up,
     // the draft holds text or images, nothing is in flight in its chat, and
-    // its settings are those the user sees.
+    // its harness offers its model.
     public func canCreate(_ id: String) -> Bool {
         guard connection != nil, let draft = newSession(id) else { return false }
         let chat = chat(id)
         guard chat.request == nil, chat.sendable(self.draft(id)), !chat.isLoadingImages else { return false }
-        return switch offers[draft.form.harness] {
-        case .offered?, .failed?: true
-        case .asking?, nil: draft.form.picks != Picks()
-        }
+        guard case .offered? = offers[draft.form.harness] else { return false }
+        return missingModel(id) == nil
     }
 
     // create takes the draft's prompt and starts a session with it.
@@ -1634,11 +1655,10 @@ public final class Store {
         saveDrafts()
     }
 
-    // draftChanged lists or unlists the draft by what it now holds, and saves
-    // the drafts. A session's ID changes nothing.
+    // draftChanged saves what is unsent once that of a session or draft
+    // changes. A draft is listed or unlisted by what it now holds.
     private func draftChanged(_ id: String) {
-        guard newSession(id) != nil else { return }
-        relabel(id)
+        if newSession(id) != nil { relabel(id) }
         saveDrafts()
     }
 
@@ -1658,13 +1678,16 @@ public final class Store {
         if draftLabels[id] != label { draftLabels[id] = label }
     }
 
-    // saveDrafts saves each draft whose prompt holds more than whitespace or
-    // an image, when that set changed since the last save.
+    // saveDrafts saves each draft's prompt, and what is composed for each
+    // session, that holds more than whitespace or an image, when that set
+    // changed since the last save.
     private func saveDrafts() {
-        let drafts = newSessions.compactMap { draft -> SavedDraft? in
-            let chat = chat(draft.id)
-            let text = self.draft(draft.id)
-            return chat.sendable(text) ? SavedDraft(id: draft.id, form: draft.form, text: text, images: chat.images) : nil
+        let sessions = Set(texts.keys).union(chats.keys).subtracting(newSessions.map(\.id)).sorted()
+        let all = newSessions.map { (id: $0.id, form: Optional($0.form)) } + sessions.map { (id: $0, form: nil) }
+        let drafts = all.compactMap { id, form -> SavedDraft? in
+            let chat = chat(id)
+            let text = draft(id)
+            return chat.sendable(text) ? SavedDraft(id: id, form: form, text: text, images: chat.images) : nil
         }
         guard drafts != saved else { return }
         do {

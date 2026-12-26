@@ -11,11 +11,13 @@ import {
   type ConnectionEvents,
   type Host,
   Model,
+  type SavedImages,
   sendable,
   type Stored,
 } from "../../src/web/model";
 import { folderName } from "../../src/web/groups";
 import { picksOf, settingsOf } from "../../src/web/offer";
+import type { Images } from "../../src/web/unsent";
 import type { Model as Offered, Prompt, Setting } from "../../src/shared/urd";
 
 const work = "/work/app";
@@ -95,6 +97,19 @@ class Kept implements Stored {
   }
 }
 
+/** Images in browser storage. */
+class KeptImages implements SavedImages {
+  private images: Images = new Map();
+
+  read() {
+    return this.images;
+  }
+
+  write(images: Images) {
+    this.images = images;
+  }
+}
+
 /** A command the model sent, which the test answers. */
 type Sent = {
   command: Command;
@@ -122,6 +137,7 @@ class Page {
     path = "/",
     readonly layout = new Kept(),
     readonly unsent = new Kept(),
+    readonly images = new KeptImages(),
   ) {
     this.path = path;
     const host: Host = {
@@ -171,6 +187,7 @@ class Page {
       share: () => Promise.resolve(unshared),
       layout,
       unsent,
+      images,
     };
     this.model = new Model(host);
     this.initialRoute = this.model.state.route;
@@ -179,6 +196,11 @@ class Page {
 
   get state() {
     return this.model.state;
+  }
+
+  /** A page opened at the same address, with what this one keeps unsent. */
+  reloaded() {
+    return new Page(this.path, new Kept(), this.unsent, this.images);
   }
 
   /** Connects, receiving `first` as the snapshot. */
@@ -667,6 +689,8 @@ test("a removed model waits for a replacement without changing another draft", a
     .resolve({ models: models.filter(({ id }) => id !== "deep") });
   await settled();
   expect(shown(page, first).picks).toEqual({ model: "deep", effort: "medium" });
+  // The picker still names it.
+  expect(picks(page, first)).toEqual(["deep"]);
   expect(picks(page, other)).toEqual(["small", "high"]);
   expect(sendable(shown(page, other), page.state)).toBeTrue();
   await page.model.submitDraft(first);
@@ -992,7 +1016,7 @@ test("editing a queued prompt leaves the composer alone, and one refused stays o
   expect(page.state.composing.get("a")?.text).toBe("Unfinished");
 });
 
-test("what is unsent outlasts a reload, but for its images", async () => {
+test("what is unsent outlasts a reload", async () => {
   const listing = {
     ...snapshot(listed("a")),
     agents: [agent, ur],
@@ -1005,9 +1029,13 @@ test("what is unsent outlasts a reload, but for its images", async () => {
   await answer(page);
   page.model.chooseModel(id, "ur", "deep");
   page.model.chooseEffort(id, "high");
-  page.model.editDraft(id, { cwd: "/other", mode: "manual" });
+  page.model.editDraft(id, { cwd: "/other", mode: "manual", images: [image] });
+  // One of images alone lasts too.
+  const pictured = asking(page, "");
+  page.model.editDraft(pictured, { images: [image] });
+  page.model.navigate({ kind: "draft", id });
 
-  const again = new Page(page.path, new Kept(), page.unsent);
+  const again = page.reloaded();
   again.connect(listing);
   expect(asked(again)).toEqual(["test", "ur"]);
   await answer(again);
@@ -1015,8 +1043,9 @@ test("what is unsent outlasts a reload, but for its images", async () => {
   expect(again.state.drafts).toEqual(page.state.drafts);
   expect(again.state.composing.get("a")).toMatchObject({
     text: "Half a thought",
-    images: [],
+    images: [image],
   });
+  again.model.discardDraft(pictured);
 
   // Once sent, neither comes back.
   const started = again.model.submitDraft(id);
@@ -1025,8 +1054,9 @@ test("what is unsent outlasts a reload, but for its images", async () => {
   again.last("session.create").resolve({ session: "b" });
   again.last("session.prompt").resolve(null);
   await Promise.all([started, sent]);
-  const last = new Page("/", new Kept(), page.unsent);
+  const last = page.reloaded();
   expect(last.state.drafts.size + last.state.composing.size).toBe(0);
+  expect(page.images.read().size).toBe(0);
 });
 
 test("a draft keeps the settings it showed across a reload, whatever ran since", async () => {
@@ -1034,7 +1064,7 @@ test("a draft keeps the settings it showed across a reload, whatever ran since",
   const before = ran("a", 1, "small", "low");
   page.connect(snapshot(before));
   const id = await draft(page, "Go");
-  const again = new Page(page.path, new Kept(), page.unsent);
+  const again = page.reloaded();
   again.connect(snapshot(before, ran("b", 2, "deep", "high")));
   await answer(again);
   expect(picks(again, id)).toEqual(["small", "low"]);
