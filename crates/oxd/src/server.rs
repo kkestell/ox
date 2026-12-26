@@ -407,6 +407,7 @@ fn carry_out(
             did(sessions.set_directory(&caller, &directory))
         }
         RequestBody::NotifyUser { token } => accepted(sessions.notify_user(&token)),
+        RequestBody::RenameSession { token, title } => accepted(sessions.rename(&token, title)),
         RequestBody::MarkRead { session, unread } => act(session, Action::Read(unread)),
         RequestBody::StopProcess { session, process } => {
             accepted(sessions.stop_process(session, &process))

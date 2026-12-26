@@ -19,7 +19,8 @@ stopping the work.
   drafts and the sessions that aren't parked.
   - Collapse workspace groups. Each device remembers which.
 - Run concurrent sessions and switch between them without interrupting work.
-  - Identify sessions by their first prompt and activity indicator.
+  - Identify sessions by their title and activity indicator. The title is the
+    first line of the first prompt until the agent gives a better one.
   - See named child sessions beneath their parents. They stay hidden until you
     open the parent's row, except those that run, wait for approval, or are
     unread.
@@ -210,7 +211,7 @@ stopping the work.
 
 ### Delegation and coordination
 
-Every harness has nine Ox session tools:
+Every harness has ten Ox session tools:
 
 - `create_session` — start a named child agent with an initial task.
   - Children run independently. They receive the task, not a copy of the
@@ -235,6 +236,8 @@ Every harness has nine Ox session tools:
 - `read_session` — page through another session's messages, answers, and tool
   calls, then inspect pending messages and the session's state. This view
   excludes tool results, including the output of shell commands.
+- `rename_session` — change the title of the agent's own session, when you ask
+  or the first prompt doesn't say what the work is. A child keeps its name.
 - `notify_user` — notify the user when the turn ends, if it would end quietly.
   Refused in a child's turn that answers its parent.
 

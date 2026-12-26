@@ -1269,7 +1269,7 @@ fn configure_claude(root: &Path, paths: &Paths) -> TcpListener {
     listener
 }
 
-const TOOLS: [&str; 20] = [
+const TOOLS: [&str; 21] = [
     "read",
     "write",
     "edit",
@@ -1289,6 +1289,7 @@ const TOOLS: [&str; 20] = [
     "list_sessions",
     "read_session",
     "show_image",
+    "rename_session",
     "notify_user",
 ];
 

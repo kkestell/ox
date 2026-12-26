@@ -11,7 +11,7 @@ use std::thread;
 use anyhow::{Context, Result, bail};
 use ox_protocol::{
     Caller, ChildName, Connection, Image, Output, Request, RequestBody, ResponseBody, SessionInfo,
-    Span,
+    SessionTitle, Span,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -69,6 +69,12 @@ struct ReadSession {
 #[serde(deny_unknown_fields)]
 struct SetDirectory {
     directory: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RenameSession {
+    title: SessionTitle,
 }
 
 /// A tool that takes `properties`, of which those `required` must be given.
@@ -380,6 +386,22 @@ fn image_tool() -> Value {
     ))
 }
 
+/// The tool that titles the agent's session.
+fn title_tool() -> Value {
+    let longest = SessionTitle::LONGEST;
+    tool(
+        "rename_session",
+        "Change the title of this session, by which the user finds it among the others. It starts \
+            as the first line of their first prompt. Call this when they ask, or once you know \
+            what the work is if that line doesn’t say. After that, change it only if they ask or \
+            the work becomes something else. Refused in a child session, which goes by its name.",
+        &json!({"title":{"type":"string", "description":format!("What the session is about, in a \
+            few words, such as “Fix the parser’s line numbers”. One line of up to {longest} \
+            characters.")}}),
+        &["title"],
+    )
+}
+
 /// The tool that reaches the user.
 fn user_tool() -> Value {
     tool(
@@ -540,6 +562,13 @@ fn call(socket: &Path, token: &str, mut params: Value) -> Result<Vec<Value>> {
             let SetDirectory { directory } = serde_json::from_value(arguments)?;
             RequestBody::SetDirectory { caller, directory }
         }
+        Some("rename_session") => {
+            let RenameSession { title } = serde_json::from_value(arguments)?;
+            RequestBody::RenameSession {
+                token: caller.token,
+                title,
+            }
+        }
         Some("notify_user") => RequestBody::NotifyUser {
             token: caller.token,
         },
@@ -615,7 +644,7 @@ pub fn serve(
                         vec![directory_tool()],
                         family_tools(),
                         session_tools(),
-                        vec![image_tool(), user_tool()],
+                        vec![image_tool(), title_tool(), user_tool()],
                     ]
                     .concat();
                     answer(&id, "result", &json!({"tools":tools}))?;
@@ -692,6 +721,7 @@ fn requests_get_one_answer_each_and_notifications_none() {
         "list_sessions",
         "read_session",
         "show_image",
+        "rename_session",
         "notify_user",
     ];
     assert_eq!(names, expected);

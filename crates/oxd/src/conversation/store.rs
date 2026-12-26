@@ -40,7 +40,8 @@ CREATE TABLE sessions (
     archived INTEGER NOT NULL DEFAULT 0,
     paused INTEGER NOT NULL DEFAULT 0,
     mode TEXT NOT NULL,
-    unread TEXT
+    unread TEXT,
+    title TEXT NOT NULL DEFAULT ''
 ) STRICT;
 CREATE UNIQUE INDEX names ON sessions(COALESCE(parent, 0), name);
 CREATE TABLE items (
@@ -101,6 +102,7 @@ pub(super) struct Setup {
 pub(super) struct Stopped {
     pub setup: Setup,
     pub conversation: Option<String>,
+    pub title: String,
     pub items: Vec<Item>,
     pub outputs: Outputs,
     pub waiting: Vec<Prompt>,
@@ -276,22 +278,6 @@ fn pause(db: &Connection, id: i64) -> Result<()> {
     Ok(())
 }
 
-/// The title of session `id`, empty before its first prompt with text.
-fn title(db: &Connection, id: i64) -> Result<String> {
-    let mut query = db.prepare(
-        "SELECT json_extract(body,'$.Message.text') FROM items
-            WHERE session=? AND json_extract(body,'$.Message.from')='User' ORDER BY position",
-    )?;
-    let mut rows = query.query([id])?;
-    while let Some(row) = rows.next()? {
-        let title = super::session::title(&row.get::<_, String>(0)?);
-        if !title.is_empty() {
-            return Ok(title);
-        }
-    }
-    Ok(String::new())
-}
-
 /// Whether `parent`, or no session, has a child called `name`.
 fn named(db: &Connection, parent: Option<i64>, name: &str) -> Result<bool> {
     let mut query = db.prepare("SELECT 1 FROM sessions WHERE parent IS ? AND name=?")?;
@@ -413,7 +399,7 @@ impl Store {
         let db = self.db.lock().unwrap();
         let mut query = db.prepare(
             "SELECT id, directory, harness, state, settings, origin, archived, parent, name, paused,
-                mode, pending, unread FROM sessions",
+                mode, pending, unread, title FROM sessions",
         )?;
         let mut rows = query.query([])?;
         let mut result = BTreeMap::new();
@@ -428,7 +414,7 @@ impl Store {
                 origin: row.get(5)?,
                 directory: row.get(1)?,
                 harness: row.get(2)?,
-                title: title(&db, id)?,
+                title: row.get(13)?,
                 settings,
                 pending: serde_json::from_str(&row.get::<_, String>(11)?)?,
                 refused: None,
@@ -580,10 +566,13 @@ impl Store {
     pub fn load(&self, id: i64) -> Result<Stopped> {
         let mut db = Connection::open(&self.path)?;
         let db = db.transaction()?;
-        let sql = "SELECT conversation FROM sessions WHERE id=?";
+        let sql = "SELECT conversation, title FROM sessions WHERE id=?";
+        let (conversation, title) =
+            db.query_row(sql, [id], |row| Ok((row.get(0)?, row.get(1)?)))?;
         Ok(Stopped {
             setup: setup(&db, id)?,
-            conversation: db.query_row(sql, [id], |row| row.get(0))?,
+            conversation,
+            title,
             items: items(&db, id)?,
             outputs: outputs(&db, id)?,
             waiting: waiting(&db, id)?,
@@ -786,13 +775,14 @@ impl Store {
         let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
         tx.execute(
-            "UPDATE sessions SET state=?, settings=?, pending=?, unread=?,
+            "UPDATE sessions SET state=?, settings=?, pending=?, unread=?, title=?,
                 conversation=COALESCE(?, conversation) WHERE id=?",
             params![
                 serde_json::to_string(&session.state)?,
                 serde_json::to_string(&session.settings)?,
                 serde_json::to_string(session.pending.values())?,
                 session.unread(),
+                session.title,
                 session.conversation,
                 id
             ],

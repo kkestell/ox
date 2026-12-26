@@ -110,7 +110,7 @@ pub use message::{
     Workspace, WorkspaceRequest,
 };
 #[doc(inline)]
-pub use name::ChildName;
+pub use name::{ChildName, SessionTitle};
 #[doc(inline)]
 pub use ox_harness::{
     Author, ChildExit, Choice, EFFORT, Image, ImageData, ImageType, Item, MODEL, Message, Model,

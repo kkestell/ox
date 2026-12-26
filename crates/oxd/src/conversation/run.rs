@@ -17,7 +17,8 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use ox_harness::{Launch, ToolServer, Usage};
 use ox_protocol::{
     Approval, ApprovalMode, Attachments, Caller, ChildName, Decision, HarnessModel, Output, Paths,
-    Purpose, ResponseBody, SessionInfo, SkillInfo, Span, ToolCall, WebCall, Workspace,
+    Purpose, ResponseBody, SessionInfo, SessionTitle, SkillInfo, Span, ToolCall, WebCall,
+    Workspace,
 };
 use ox_skills::Skills;
 use ox_tools::{Plan, Tools};
@@ -173,6 +174,8 @@ pub(crate) enum Action {
     Edit(i64, Message<ImageData>),
     /// Drop the queued prompt with this ID.
     Remove(i64),
+    /// Change the title, for the session's agent.
+    Rename(SessionTitle),
 }
 
 enum Input {
@@ -730,6 +733,12 @@ impl Sessions {
         answer.recv().context("the agent stopped")?
     }
 
+    /// Change the title of the session whose agent holds `token`.
+    pub fn rename(self: &Arc<Self>, token: &str, title: SessionTitle) -> Result<()> {
+        let (id, _) = self.holder(token)?;
+        self.request(id, Action::Rename(title))
+    }
+
     /// Where session `id`'s tools work.
     fn directory(&self, id: i64) -> Result<String> {
         let list = self.summaries.lock().unwrap();
@@ -1076,7 +1085,7 @@ impl Sessions {
                     self.store.remove(id, prompt)?;
                     self.publish_waiting(id)
                 }
-                Action::Interrupt(_) | Action::Answer(..) => bail!(NOT_RUNNING),
+                Action::Interrupt(_) | Action::Answer(..) | Action::Rename(_) => bail!(NOT_RUNNING),
             };
         };
         drop(agent);
@@ -1126,6 +1135,7 @@ impl Sessions {
         let Stopped {
             setup,
             conversation,
+            title,
             items,
             outputs,
             waiting,
@@ -1162,6 +1172,7 @@ impl Sessions {
             agent,
         };
         *slot = Some(tx.clone());
+        conversation.session.title = title;
         conversation.session.outputs = outputs;
         conversation.session.watchers =
             self.stopped.lock().unwrap().remove(&id).unwrap_or_default();
@@ -1361,6 +1372,10 @@ impl Conversation {
             Action::Remove(prompt) => {
                 sessions.store.remove(id, *prompt)?;
                 self.session.wait(sessions.store.waiting(id)?);
+                Ok(None)
+            }
+            Action::Rename(title) => {
+                self.session.rename(title.clone())?;
                 Ok(None)
             }
             Action::Interrupt(work) => {

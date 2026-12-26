@@ -4,7 +4,7 @@ use ox_harness::{ChildExit, Image, Item, Message, Model, Setting, Usage};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{Attachments, ChangedFile, ChildName, Diff, GitRequest, Repository};
+use crate::{Attachments, ChangedFile, ChildName, Diff, GitRequest, Repository, SessionTitle};
 
 /// A folder that the user starts sessions in.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -469,7 +469,7 @@ pub struct SessionInfo {
     pub directory: String,
     /// ID of its agent program.
     pub harness: String,
-    /// Short title from the user's first prompt, empty before one arrives.
+    /// The title its agent gave it, or else one from the user's first prompt. Empty before either.
     pub title: String,
     /// Settings as the agent last reported them, in its order. Empty before it first starts.
     pub settings: Vec<Setting>,
@@ -764,6 +764,14 @@ pub enum RequestBody {
         /// The secret of the agent process that asks.
         token: String,
     },
+    /// Change the title of the session whose agent holds `token`. Refused for a child, which goes
+    /// by its name.
+    RenameSession {
+        /// The secret of the agent process that asks.
+        token: String,
+        /// The new title.
+        title: SessionTitle,
+    },
     /// Mark what the user has seen of a session read. What came since stays unread.
     MarkRead {
         /// Session ID.
@@ -978,9 +986,9 @@ pub enum ResponseBody {
     },
     /// A session accepted Send, `EditPrompt`, `RemovePrompt`, `SendMessage`, Interrupt,
     /// `InterruptChild`, `ArchiveSession`, `ArchiveChild`, `DeleteSession`, `AnswerApproval`,
-    /// `SetApprovalMode`, `StopProcess`, `NotifyUser`, `MarkRead` or Configure, or `oxd` saved
-    /// `ChooseModels`, `WorkspaceRequest::Rename` or `WorkspaceRequest::Remove`, or carried out
-    /// `GitRequest::Refresh`.
+    /// `SetApprovalMode`, `StopProcess`, `NotifyUser`, `RenameSession`, `MarkRead` or Configure, or
+    /// `oxd` saved `ChooseModels`, `WorkspaceRequest::Rename` or `WorkspaceRequest::Remove`, or
+    /// carried out `GitRequest::Refresh`.
     Accepted,
     /// Request failed, connection remains open.
     Error {
@@ -1350,6 +1358,13 @@ mod tests {
                 token: "<token>".into(),
             },
             r#"{"id":3,"type":"notify_user","token":"<token>"}"#,
+        );
+        request(
+            RequestBody::RenameSession {
+                token: "<token>".into(),
+                title: "Fix the parser".to_owned().try_into().unwrap(),
+            },
+            r#"{"id":3,"type":"rename_session","token":"<token>","title":"Fix the parser"}"#,
         );
         request(
             RequestBody::MarkRead {

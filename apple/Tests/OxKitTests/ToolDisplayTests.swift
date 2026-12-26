@@ -102,7 +102,9 @@ private func call(
         #expect(why("/work/a.ts is not a file") == "is not a file")
         #expect(why("old_string is not in the file") == "old_string is not in the file")
         #expect(call("fetch", ["x": 1], result: "ok").verb == "fetch", "a tool Ox doesn't have")
-        #expect(call("notify_user", result: "Marked").bodies.isEmpty, "a result that only confirms the call")
+        let renamed = call("rename_session", ["title": "Fix the parser"], result: "Done.")
+        #expect(renamed.verb == "Rename session" && renamed.subject == "Fix the parser")
+        #expect(renamed.bodies.isEmpty, "a result that only confirms the call")
     }
 
     @Test func aNewlineSentToACommandShows() {

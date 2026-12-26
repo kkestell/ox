@@ -172,8 +172,13 @@ test("a call that did nothing shows what the agent was told", () => {
     bodies: [body],
   });
   // What only confirms the call is left out.
-  const sent = call("notify_user", { result: "Marked" });
-  expect(callView(sent, null, "/work").bodies).toEqual([]);
+  const input = { title: "Fix the parser" };
+  const renamed = call("rename_session", { input, result: "Done." });
+  expect(callView(renamed, null, "/work")).toMatchObject({
+    verb: "Rename session",
+    subject: "Fix the parser",
+    bodies: [],
+  });
 });
 
 test("input that isn't what the tool takes still shows", () => {

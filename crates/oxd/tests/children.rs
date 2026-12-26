@@ -9,7 +9,9 @@ use ox_protocol::{ApprovalMode, Paths, Purpose, RequestBody, ResponseBody, Sessi
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
-use common::{Client, HARNESS, call, received, request, roots, scripted, session, sessions, until};
+use common::{
+    Agent, Client, HARNESS, call, received, request, roots, scripted, session, sessions, until,
+};
 
 /// Creates a session in `folder` whose agent has answered `begin`.
 fn start(paths: &Paths, folder: &str) -> i64 {
@@ -467,4 +469,33 @@ fn a_family_is_archived_and_restored_together() {
     call(&paths, "parent", "unarchive_session", &name).unwrap();
     let refused = message(&paths, "tests", "more").unwrap_err();
     assert!(refused.contains("the user stopped"), "{refused}");
+}
+
+#[test]
+fn an_agent_retitles_its_session_for_good_but_a_child_keeps_its_name() {
+    let (_dir, paths) = roots();
+    let daemon = scripted(&paths, &[]);
+    let agent = Agent::working(&paths, ApprovalMode::Yolo);
+    let title = || session(&paths, "project-1").title;
+    assert_eq!(title(), "wait");
+    let renamed = json!({"title":"Fix the parser"});
+    agent.call("rename_session", &renamed).unwrap();
+    assert_eq!(title(), "Fix the parser");
+    let blank = agent.call("rename_session", &json!({"title":" "}));
+    assert_eq!(
+        blank.unwrap_err(),
+        "a title is one line of up to 80 characters"
+    );
+
+    fs::create_dir(paths.state().join("kid")).unwrap();
+    let kid = json!({"name":"kid", "message":"wait", "directory":"../kid"});
+    agent.call("create_session", &kid).unwrap();
+    let refused = call(&paths, "kid", "rename_session", &renamed).unwrap_err();
+    assert!(refused.contains("goes by its name"), "{refused}");
+
+    // The next oxd has the agent go on, so both the list and the running session have the title.
+    drop(daemon);
+    let _daemon = scripted(&paths, &[]);
+    received(&paths, "project", 2);
+    assert_eq!(title(), "Fix the parser");
 }

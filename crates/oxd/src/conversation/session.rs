@@ -8,7 +8,9 @@ pub(super) use ox_harness::{
     Author, Image, ImageData, Item, Message, Outcome, Setting, ToolStatus,
 };
 use ox_harness::{Change, Usage};
-use ox_protocol::{Approval, Decision, Output, ResponseBody, SessionInfo, SessionState, Span};
+use ox_protocol::{
+    Approval, Decision, Output, ResponseBody, SessionInfo, SessionState, SessionTitle, Span,
+};
 pub(super) use ox_protocol::{Prompt, Stop};
 use serde::{Deserialize, Serialize};
 
@@ -17,13 +19,13 @@ use crate::server::Watch;
 
 /// The title a session gets from the first of its user's prompts to give one. A blank `text`, as
 /// with only images, gives none.
-pub(super) fn title(text: &str) -> String {
+fn title(text: &str) -> String {
     text.trim_start()
         .lines()
         .next()
         .unwrap_or_default()
         .chars()
-        .take(80)
+        .take(SessionTitle::LONGEST)
         .collect()
 }
 
@@ -316,8 +318,9 @@ pub(super) struct Session {
     refused: Option<String>,
     /// The ID of what the user has yet to see, if anything.
     unread: Option<String>,
-    /// Empty before the user's first prompt with text.
-    title: String,
+    /// The title the agent gave it, or else one from the user's first prompt with text. Empty
+    /// before either.
+    pub title: String,
     pub items: Vec<Item>,
     pub outputs: Outputs,
     /// The outputs watchers have yet to hear of.
@@ -355,9 +358,6 @@ impl Session {
             .iter()
             .filter(|item| matches!(item, Item::Outcome(_)))
             .count();
-        let title = (items.iter().map(titled))
-            .find(|title| !title.is_empty())
-            .unwrap_or_default();
         Self {
             parent,
             state: State::Starting,
@@ -372,7 +372,7 @@ impl Session {
             next: None,
             refused: None,
             unread,
-            title,
+            title: String::new(),
             items,
             outputs: Outputs::new(),
             fresh: Outputs::new(),
@@ -542,6 +542,16 @@ impl Session {
             "this turn answers the session that started you, not the user"
         );
         turn.notify = true;
+        Ok(())
+    }
+
+    /// Change the title to one the agent gave. Fails for a child, which goes by its name.
+    pub fn rename(&mut self, title: SessionTitle) -> Result<()> {
+        ensure!(
+            self.parent.is_none(),
+            "a child session goes by its name, which can’t change"
+        );
+        self.title = title.into();
         Ok(())
     }
 

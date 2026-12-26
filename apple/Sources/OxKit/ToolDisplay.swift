@@ -340,6 +340,9 @@ private let tools: [String: @Sendable (Call) -> ToolDisplay] = [
             symbol: "text.bubble", verb: "Read session", subject: call["session"]?.pretty ?? "",
             note: call["before"] == nil ? "" : "earlier page")
     },
+    "rename_session": { call in
+        ToolDisplay(symbol: "pencil", verb: "Rename session", subject: call.text("title"))
+    },
     "notify_user": { _ in ToolDisplay(symbol: "bell", verb: "Will notify you when this turn ends") },
 ]
 
@@ -352,7 +355,8 @@ let toolNames: Set<String> = Set(tools.keys)
 
 /// Tools whose results only confirm to the agent what the row says.
 private let confirming: Set = [
-    "send_message", "interrupt_session", "archive_session", "unarchive_session", "notify_user",
+    "send_message", "interrupt_session", "archive_session", "unarchive_session", "rename_session",
+    "notify_user",
 ]
 
 /// The arguments that a call's display shows already, by tool.

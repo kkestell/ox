@@ -428,6 +428,14 @@ const tools = new Map<string, Show>([
   ],
   ["show_image", showImage],
   [
+    "rename_session",
+    (input) => ({
+      icon: "edit",
+      verb: "Rename session",
+      subject: text(input, "title"),
+    }),
+  ],
+  [
     "notify_user",
     () => ({ icon: "notify", verb: "Will notify you when this turn ends" }),
   ],
@@ -441,6 +449,7 @@ const confirmed = new Set([
   "interrupt_session",
   "archive_session",
   "unarchive_session",
+  "rename_session",
   "notify_user",
 ]);
 
