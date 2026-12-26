@@ -21,6 +21,7 @@ screenshots: web-deps
 install: web-deps
 	cargo build --release --locked -p oxd -p ox-native --target-dir "$(CARGO_TARGET_DIR)"
 	cd web && bun build --compile --production src/index.ts --outfile "$(abspath $(CARGO_TARGET_DIR))/release/ox"
+	scripts/sign.sh --identifier com.kkestell.oxd "$(CARGO_TARGET_DIR)/release/oxd"
 	mkdir -p ~/.local/bin
 	cd "$(CARGO_TARGET_DIR)/release" && install -S ox oxd ox-agent ~/.local/bin
 	python3 scripts/install.py
