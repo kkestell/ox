@@ -165,17 +165,14 @@ fn turns(items: &[Item]) -> Vec<&[Item]> {
 /// it. A completed turn tells nothing while there is such an end for the parent to come, as it
 /// begins another turn. `awaited` has the work that started each command whose end is to come.
 pub(super) fn report(items: &[Item], awaited: &[usize]) -> Option<String> {
-    let (Item::Outcome(outcome), before) = items.split_last()? else {
+    let Item::Outcome(outcome) = items.last()? else {
         return None;
     };
-    let turns = turns(before);
-    let parts = parts(&turns);
-    let outcomes: Vec<_> = (items.iter())
-        .filter_map(|item| match item {
-            Item::Outcome(outcome) => Some(outcome),
-            _ => None,
-        })
+    // Each with its outcome.
+    let turns: Vec<_> = items
+        .split_inclusive(|item| matches!(item, Item::Outcome(_)))
         .collect();
+    let parts = parts(&turns);
     // The work that started each command and the turn that heard of its end.
     let mut commands: Vec<_> = awaited.iter().map(|&work| (work, usize::MAX)).collect();
     for (turn, items) in turns.iter().enumerate() {
@@ -190,7 +187,9 @@ pub(super) fn report(items: &[Item], awaited: &[usize]) -> Option<String> {
     commands.retain(|&(work, _)| !parts[work - 1].user);
     let held = |turn: usize| {
         let awaits = |&(work, heard): &(usize, usize)| work <= turn + 1 && turn < heard;
-        *outcomes[turn] == Outcome::Completed && !parts[turn].user && commands.iter().any(awaits)
+        turns[turn].last() == Some(&Item::Outcome(Outcome::Completed))
+            && !parts[turn].user
+            && commands.iter().any(awaits)
     };
     let users = |turn: usize| parts[turn].user && !parts[turn].parent;
     let last = turns.len() - 1;
