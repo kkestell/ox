@@ -8,13 +8,19 @@
 import type {
   AgentId,
   Command,
+  Contents,
   Result,
   SessionEvent,
   SessionId,
   Snapshot,
 } from "./session";
 import { type Draft, folderName, sessionTitle, workspaceName } from "./groups";
-import { type Layout, parseLayout, serializeLayout } from "./layout";
+import {
+  type Layout,
+  panelWidths,
+  parseLayout,
+  serializeLayout,
+} from "./layout";
 import { type Notice, Notices } from "./notices";
 import {
   lastPicked,
@@ -37,6 +43,14 @@ import {
 import type { Listed } from "./skills";
 import { receive, type ServerState } from "./state";
 import {
+  chat,
+  chatOnScreen,
+  openFile,
+  showTab,
+  type Tabs,
+  tabsOf,
+} from "./tabs";
+import {
   blank,
   type Composed,
   type Images,
@@ -51,6 +65,7 @@ import type {
   ChangedFile,
   Comparison,
   Diff,
+  FolderEntry,
   HarnessModel,
   Prompt,
   Purpose,
@@ -103,6 +118,8 @@ export type Host = {
   onNavigate(listener: () => void): () => void;
   /** Whether the page has room for only one pane at a time, as on a phone. */
   onePane(): boolean;
+  /** Calls `listener` when that changes. Returns a stop. */
+  onPanes(listener: () => void): () => void;
   /** Whether the page is what the user's keys go to. */
   focused(): boolean;
   /** Calls `listener` when that changes. Returns a stop. */
@@ -182,6 +199,12 @@ export type State = Layout &
     route: Route;
     /** Whether the page is what the user's keys go to. */
     focused: boolean;
+    /** Whether the page has room for only one pane at a time, as on a phone. */
+    onePane: boolean;
+    /** The tabs of each session that has had a file open. */
+    tabs: ReadonlyMap<SessionId, Tabs>;
+    /** The folders open in each session's files, by absolute path. */
+    openFolders: ReadonlyMap<SessionId, ReadonlySet<string>>;
     /** The session this page's connection watches, as last asked. */
     watching: SessionId | null;
     /** The approvals whose answers are on their way, by ID. */
@@ -238,6 +261,9 @@ export class Model {
       server: null,
       route: routeOf(host.path()),
       focused: host.focused(),
+      onePane: host.onePane(),
+      tabs: new Map(),
+      openFolders: new Map(),
       watching: null,
       answering: new Set(),
       offers: new Map(),
@@ -250,7 +276,7 @@ export class Model {
       ...parseUnsent(host.unsent.read(), host.images.read()),
     };
     this.notices = new Notices((notice, id) =>
-      host.notify(notice, () => this.navigate({ kind: "session", id })),
+      host.notify(notice, () => this.showChat(id)),
     );
   }
 
@@ -270,6 +296,10 @@ export class Model {
       if (this.state.focused) this.surveying = "";
       this.reconcile();
     });
+    const stopFitting = this.host.onPanes(() => {
+      this.set({ onePane: this.host.onePane() });
+      this.reconcile();
+    });
     this.socket = this.host.connect({
       onMessage: (message) => this.onMessage(message),
       // A watch belongs to a connection: a new one has none yet.
@@ -278,6 +308,7 @@ export class Model {
     return () => {
       stopNavigating();
       stopFocusing();
+      stopFitting();
       this.socket?.close();
       this.socket = null;
     };
@@ -361,7 +392,12 @@ export class Model {
       return;
     }
     const { watched } = server;
-    if (this.state.focused && watched !== null && watched.unread !== null) {
+    if (
+      this.state.focused &&
+      watched !== null &&
+      watched.unread !== null &&
+      chatOnScreen(this.state) === watched.id
+    ) {
       void this.markRead(watched.id, watched.unread);
     }
   }
@@ -585,6 +621,62 @@ export class Model {
       const command = { type: "changes.diff", cwd, comparison, file } as const;
       return (await this.request(command)).diff;
     });
+  }
+
+  // Files
+
+  /** Asks what is in the folder at `path`, in no order. */
+  async listFolder(path: string): Promise<Answer<readonly FolderEntry[]>> {
+    return this.answered(async () => {
+      return (await this.request({ type: "folder.list", path })).entries;
+    });
+  }
+
+  /** Asks what the file at `path` holds. */
+  async readFile(path: string): Promise<Answer<Contents>> {
+    return this.answered(async () => {
+      return (await this.request({ type: "file.read", path })).contents;
+    });
+  }
+
+  /** Opens or closes the folder at `path` in `session`'s files. */
+  toggleFolder(session: SessionId, path: string) {
+    const open = new Set(this.state.openFolders.get(session));
+    if (!open.delete(path)) open.add(path);
+    const openFolders = new Map(this.state.openFolders).set(session, open);
+    this.set({ openFolders });
+  }
+
+  /**
+   * Shows the file at `path` in a tab of `session`'s. With room for one pane,
+   * it opens the file's page instead.
+   */
+  openFile(session: SessionId, path: string) {
+    if (this.state.onePane) {
+      this.navigate({
+        kind: "session",
+        id: session,
+        panel: "files",
+        file: path,
+      });
+    } else {
+      this.arrange(session, (tabs) => openFile(tabs, path));
+    }
+  }
+
+  /** Has `change`, one of those in `tabs.ts`, change `session`'s tabs. */
+  arrange(session: SessionId, change: (tabs: Tabs) => Tabs) {
+    const tabs = tabsOf(this.state, session);
+    const changed = change(tabs);
+    if (changed === tabs) return;
+    this.set({ tabs: new Map(this.state.tabs).set(session, changed) });
+    this.reconcile();
+  }
+
+  /** Shows `session`'s chat, over any file. */
+  private showChat(session: SessionId) {
+    this.arrange(session, (tabs) => showTab(tabs, chat));
+    this.navigate({ kind: "session", id: session });
   }
 
   private async answered<T>(ask: () => Promise<T>): Promise<Answer<T>> {
@@ -1133,12 +1225,17 @@ export class Model {
     });
   }
 
-  /** Drops what the user has not sent to sessions that were deleted. */
+  /** Drops what the page keeps of sessions that were deleted. */
   private dropUnlisted() {
-    const { server, composing, editing } = this.state;
+    const { server, composing, editing, tabs, openFolders } = this.state;
     const listed = <T>(all: ReadonlyMap<SessionId, T>) =>
       new Map([...all].filter(([id]) => server?.sessions.has(id)));
-    this.set({ composing: listed(composing), editing: listed(editing) });
+    this.set({
+      composing: listed(composing),
+      editing: listed(editing),
+      tabs: listed(tabs),
+      openFolders: listed(openFolders),
+    });
   }
 
   /** Asks one of `session`'s shell commands to end. */
@@ -1165,22 +1262,20 @@ export class Model {
    * room for one pane, it opens the panel's page instead.
    */
   togglePanel(id: SessionId, panel: Panel) {
-    if (this.host.onePane()) {
+    if (this.state.onePane) {
       this.navigate({ kind: "session", id, panel });
     } else {
       this.setLayout({ panel: this.state.panel === panel ? null : panel });
     }
   }
 
-  /** Leaves a panel's page for the transcript it opened from. */
+  /** Leaves the page of a panel or a file for the one it opened from. */
   leavePanel() {
     this.host.back();
   }
 
   setPanelWidth(panel: Panel, width: number) {
-    this.setLayout(
-      panel === "changes" ? { changesWidth: width } : { processesWidth: width },
-    );
+    this.setLayout({ [panelWidths[panel]]: width });
   }
 
   // Plumbing

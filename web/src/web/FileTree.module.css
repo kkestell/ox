@@ -1,0 +1,82 @@
+@import "./tokens.css";
+
+.loading {
+  margin: auto;
+  color: var(--color-label-secondary);
+}
+
+.note {
+  margin: 0;
+  padding: var(--space-3) var(--space-5);
+  color: var(--color-label-secondary);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.tree,
+.folder {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tree {
+  padding: var(--space-4);
+}
+
+/* What is in a folder lists beneath it, a step in. */
+.folder {
+  padding-inline-start: var(--space-6);
+}
+
+.entry {
+  -webkit-user-select: none;
+  user-select: none;
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  width: 100%;
+  height: var(--row-height);
+  padding: 0 var(--space-4);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-label);
+  font: inherit;
+  text-align: start;
+}
+
+.entry[aria-current] {
+  background: var(--color-row-selected);
+}
+
+.entry svg,
+.slot {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  color: var(--color-label-secondary);
+}
+
+.entry[aria-expanded="true"] .chevron {
+  rotate: 90deg;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.added {
+  color: var(--color-added-text);
+}
+
+.modified {
+  color: var(--color-changed);
+}
+
+.deleted {
+  color: var(--color-error);
+}

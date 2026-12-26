@@ -52,6 +52,7 @@
   --color-removed: light-dark(rgb(255 59 48 / 14%), rgb(255 69 58 / 22%));
   --color-added-text: light-dark(#1f8a3b, #30d158);
   --color-changed: light-dark(#d98200, #ff9f0a);
+  --color-drop-target: light-dark(rgb(0 122 255 / 14%), rgb(10 132 255 / 24%));
   --color-added: light-dark(rgb(52 199 89 / 18%), rgb(48 209 88 / 20%));
 
   /* Syntax, after Xcode's default themes */
@@ -121,6 +122,9 @@
   --sidebar-width: 280px;
   --sidebar-min-width: 220px;
   --sidebar-max-width: 400px;
+  --files-width: 280px;
+  --files-min-width: 200px;
+  --files-max-width: 480px;
   --processes-width: 280px;
   --processes-min-width: 200px;
   --processes-max-width: 480px;
@@ -155,6 +159,9 @@
   --slider-track-height: 4px;
   --slider-thumb-size: 16px;
   --row-height: 32px;
+  --tab-bar-height: 32px;
+  --tab-max-width: 200px;
+  --tab-drop-width: 3px;
   --icon-button-size: 32px;
   --icon-size: 18px;
   --phone-header-icon-size: 26px;
@@ -209,6 +216,7 @@
     --switch-height: 32px;
     --slider-thumb-size: 28px;
     --row-height: 44px;
+    --tab-bar-height: 44px;
     --icon-button-size: 44px;
     --icon-size: 22px;
     --icon-sm: 16px;

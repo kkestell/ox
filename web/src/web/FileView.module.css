@@ -1,0 +1,38 @@
+@import "./tokens.css";
+
+.loading {
+  margin: auto;
+  color: var(--color-label-secondary);
+}
+
+.source {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.source pre {
+  width: fit-content;
+  min-width: 100%;
+  margin: 0;
+  padding: var(--space-5) var(--space-6);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+/* In the middle of the room there is, and no larger than it is. */
+.picture {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-6);
+  object-fit: scale-down;
+}
+
+@media (pointer: coarse) and (orientation: portrait) {
+  .source pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}

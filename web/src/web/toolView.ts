@@ -3,6 +3,7 @@
 
 import type { Exit, Image, Match, Output, ProcessInfo } from "../shared/oxd";
 import type { EndedEntry, ToolEntry } from "./entries";
+import { languageOf, relative } from "./files";
 import type { SessionId } from "./session";
 
 export type ToolIcon =
@@ -80,16 +81,8 @@ function text(input: Input, name: string) {
   return typeof value === "string" ? value : "";
 }
 
-/** `path` relative to `directory`, if it is in it. */
-function relative(path: string, directory: string) {
-  return path.startsWith(`${directory}/`)
-    ? path.slice(directory.length + 1)
-    : path;
-}
-
 function codeOf(path: string, content: string, first: number | null): Body {
-  const language = /\.([^./]+)$/.exec(path)?.[1] ?? "";
-  return { kind: "code", text: content, language, first };
+  return { kind: "code", text: content, language: languageOf(path), first };
 }
 
 /** Text to open, or nothing if it is blank. */

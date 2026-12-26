@@ -6,11 +6,10 @@ import {
   SquareMinus,
   SquarePlus,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import type { SessionId } from "./session";
 import styles from "./Changes.module.css";
 import { EmptyState } from "./EmptyState";
-import type { Answer } from "./model";
 import {
   firstComparison,
   linesOf,
@@ -20,26 +19,8 @@ import {
 import { Segments } from "./Segments";
 import { store, usePlace, useStore } from "./store";
 import { Diff } from "./ToolBodies";
+import { useAnswer } from "./useAnswer";
 import type { ChangedFile, Comparison } from "../shared/oxd";
-
-/**
- * What `ask` last answered, or null before it has. It asks again for each
- * `scan`, and shows each answer that is newer than the one shown.
- */
-function useAnswer<T>(ask: () => Promise<Answer<T>>, scan: number) {
-  const [answer, setAnswer] = useState<Answer<T> | null>(null);
-  const latest = useRef(ask);
-  latest.current = ask;
-  const shown = useRef(0);
-  useEffect(() => {
-    void latest.current().then((next) => {
-      if (scan < shown.current) return;
-      shown.current = scan;
-      setAnswer(next);
-    });
-  }, [scan]);
-  return answer;
-}
 
 /** The marks of a checkout with unfinished work: a dot, and its commits. */
 export function CheckoutMarks({ place }: { place: Place }) {

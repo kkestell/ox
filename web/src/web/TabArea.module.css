@@ -1,0 +1,172 @@
+@import "./tokens.css";
+
+.area {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Placed over the area by the share of it that their pane or split has. */
+.slot,
+.barSlot,
+.splitSlot {
+  position: absolute;
+}
+
+.slot {
+  display: flex;
+  flex-direction: column;
+}
+
+.slot[hidden] {
+  display: none;
+}
+
+/* The room the bar takes. */
+.slot[data-under-bar="true"]::before {
+  flex: none;
+  height: var(--tab-bar-height);
+  content: "";
+}
+
+.content {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.bar {
+  display: flex;
+  height: var(--tab-bar-height);
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--color-pane-separator);
+  background: var(--color-sidebar);
+}
+
+.entry {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  max-width: var(--tab-max-width);
+  border-inline-end: 1px solid var(--color-pane-separator);
+  color: var(--color-label-secondary);
+}
+
+.entry[data-shown="true"] {
+  background: var(--color-background);
+}
+
+/* Where the next file opens. */
+.bar[data-active="true"] .entry[data-shown="true"] {
+  color: var(--color-label);
+}
+
+.tab {
+  -webkit-user-select: none;
+  user-select: none;
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  min-width: 0;
+  height: 100%;
+  padding: 0 var(--space-5);
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.tab:not(:last-child) {
+  padding-inline-end: var(--space-1);
+}
+
+.tab svg,
+.close svg {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ephemeral {
+  font-style: italic;
+}
+
+.close {
+  --icon-button-color: var(--color-label-secondary);
+  height: 100%;
+}
+
+/* Where a tab dragged over the bar would go. */
+.entry[data-drop]::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  width: var(--tab-drop-width);
+  background: var(--color-accent);
+}
+
+.entry[data-drop="before"]::after {
+  left: 0;
+}
+
+.entry[data-drop="after"]::after {
+  right: 0;
+}
+
+/* The part of a pane that a tab dragged over it would take. */
+.drop {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  background: var(--color-drop-target);
+  pointer-events: none;
+}
+
+.drop[data-edge="left"] {
+  right: 50%;
+}
+
+.drop[data-edge="right"] {
+  left: 50%;
+}
+
+.drop[data-edge="top"] {
+  bottom: 50%;
+}
+
+.drop[data-edge="bottom"] {
+  top: 50%;
+}
+
+/* Over the panes, which take what isn't on the line. */
+.splitSlot {
+  pointer-events: none;
+}
+
+.split {
+  display: flex;
+  height: 100%;
+}
+
+.split[data-axis="y"] {
+  flex-direction: column;
+}
+
+.split > :first-child {
+  flex-shrink: 0;
+}
+
+.split > [role="separator"] {
+  pointer-events: auto;
+}

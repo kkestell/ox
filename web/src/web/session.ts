@@ -8,6 +8,7 @@ import type {
   ChangedFile,
   Comparison,
   Diff,
+  FolderEntry,
   HarnessModel,
   Model,
   Output,
@@ -204,6 +205,10 @@ export type Command =
       comparison: Comparison;
       file: ChangedFile;
     }
+  /** Lists what is in the folder at `path`, an absolute path. */
+  | { type: "folder.list"; path: string }
+  /** Reads the file at `path`, an absolute path. */
+  | { type: "file.read"; path: string }
   /** Asks which models the user chose. */
   | { type: "models.chosen"; purpose: Purpose }
   /** Replaces them. */
@@ -294,6 +299,9 @@ export type Command =
   /** Stops one of a session's shell commands. */
   | { type: "session.stopProcess"; session: SessionId; process: string };
 
+/** What a file holds: text, or an image, whose file is in base64. */
+export type Contents = { text: string } | { image: string };
+
 /** What each command resolves with, where it is more than null. */
 type Values = {
   /** The path as listed. */
@@ -302,6 +310,9 @@ type Values = {
   "skills.list": { skills: readonly Skill[] };
   "changes.list": { files: readonly ChangedFile[] };
   "changes.diff": { diff: Diff };
+  /** In no order. */
+  "folder.list": { entries: readonly FolderEntry[] };
+  "file.read": { contents: Contents };
   "models.chosen": { models: readonly HarnessModel[] };
   /** Null if oxd has no port for devices. */
   "devices.pairing": { code: string | null };

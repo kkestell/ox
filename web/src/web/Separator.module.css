@@ -1,0 +1,35 @@
+@import "./tokens.css";
+
+.separator {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  touch-action: none;
+}
+
+/* The hit area reaches past the line on both sides. */
+.separator::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.separator[aria-orientation="vertical"] {
+  width: 0;
+  border-left: 1px solid var(--color-pane-separator);
+  cursor: col-resize;
+}
+
+.separator[aria-orientation="vertical"]::before {
+  inset-inline: calc(-1 * var(--space-2));
+}
+
+.separator[aria-orientation="horizontal"] {
+  height: 0;
+  border-top: 1px solid var(--color-pane-separator);
+  cursor: row-resize;
+}
+
+.separator[aria-orientation="horizontal"]::before {
+  inset-block: calc(-1 * var(--space-2));
+}

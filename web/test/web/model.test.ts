@@ -15,6 +15,7 @@ import {
   sendable,
   type Stored,
 } from "../../src/web/model";
+import { chat, closeTab, moveTab, showTab } from "../../src/web/tabs";
 import { folderName } from "../../src/web/groups";
 import { picksOf, settingsOf } from "../../src/web/offer";
 import type { Images } from "../../src/web/unsent";
@@ -127,8 +128,9 @@ class Page {
   private events: ConnectionEvents | undefined;
   private onNavigate = () => {};
   private onFocus = () => {};
+  private onPanes = () => {};
   private focused = true;
-  onePane = false;
+  private onePane = false;
   /** The notices the page shows, by tag, with what a click on each does. */
   readonly notices = new Map<string, { text: string; open: () => void }>();
   asks = 0;
@@ -151,6 +153,10 @@ class Page {
       },
       back: () => this.back(this.previous.pop() ?? this.path),
       onePane: () => this.onePane,
+      onPanes: (listener) => {
+        this.onPanes = listener;
+        return () => {};
+      },
       onNavigate: (listener) => {
         this.onNavigate = listener;
         return () => {};
@@ -227,6 +233,12 @@ class Page {
   focus(focused: boolean) {
     this.focused = focused;
     this.onFocus();
+  }
+
+  /** Leaves the page room for one pane, as on a phone, or for more. */
+  narrow(onePane: boolean) {
+    this.onePane = onePane;
+    this.onPanes();
   }
 
   /** The text of each notice shown. */
@@ -322,7 +334,7 @@ test("a deleted session takes what was unsent to it, and the page leaves it", ()
 
 test("a phone opens a session's processes as a page, and leaves it for the transcript", () => {
   const page = new Page();
-  page.onePane = true;
+  page.narrow(true);
   page.connect(snapshot(summary("a", "ready")));
   page.model.navigate({ kind: "session", id: "a" });
   page.model.togglePanel("a", "processes");
@@ -1285,6 +1297,84 @@ test("a call waiting for approval shows a notice unless the user views its sessi
   expect(page.told()).toEqual(["b: Waiting for approval"]);
   page.emit(changed("b", {}));
   expect(page.told()).toEqual([]);
+});
+
+test("a file over the chat leaves the session unread, and its approvals give notice", () => {
+  const page = new Page("/session/a");
+  page.connect(snapshot(listed("a"), listed("b")));
+  page.emit(reset(listed("a")));
+  const reads = () =>
+    page.commands().filter(({ type }) => type === "session.read").length;
+  page.model.openFile("a", "/work/app/a.ts");
+  page.emit(changed("a", { unread: "one", asking: true }));
+  expect(reads()).toBe(0);
+  expect(page.told()).toEqual(["a: Waiting for approval"]);
+  page.model.arrange("a", (tabs) => showTab(tabs, chat));
+  expect(reads()).toBe(1);
+  expect(page.told()).toEqual([]);
+
+  // Beside the chat, a file hides nothing.
+  page.model.openFile("a", "/work/app/b.ts");
+  page.model.arrange("a", (tabs) =>
+    moveTab(tabs, "/work/app/b.ts", 1, "right"),
+  );
+  page.model.arrange("a", (tabs) => showTab(tabs, chat));
+  page.emit(changed("a", { unread: "two" }));
+  expect(reads()).toBe(2);
+
+  // A notice leads to the chat, whatever covered it.
+  page.model.openFile("a", "/work/app/a.ts");
+  page.emit(changed("a", { asking: true }));
+  page.model.navigate({ kind: "session", id: "b" });
+  page.notices.get("approval:a")?.open();
+  expect(page.path).toBe("/session/a");
+  expect(page.told()).toEqual([]);
+});
+
+test("on a phone a file is a page over the files, and both cover the chat", () => {
+  const page = new Page("/session/a");
+  page.narrow(true);
+  page.connect(snapshot(listed("a")));
+  page.model.togglePanel("a", "files");
+  page.emit(changed("a", { asking: true }));
+  expect(page.told()).toEqual(["a: Waiting for approval"]);
+  page.model.openFile("a", "/work/app/a.ts");
+  expect(page.previous).toEqual(["/session/a", "/session/a/files"]);
+  expect(page.told()).toHaveLength(1);
+  page.model.leavePanel();
+  expect(page.path).toBe("/session/a/files");
+  page.model.leavePanel();
+  expect(page.told()).toEqual([]);
+  // The other pages count as the chat.
+  page.model.togglePanel("a", "changes");
+  expect(page.told()).toEqual([]);
+  // Nor does a tab open in a wider window cover it.
+  page.emit(changed("a", {}));
+  page.narrow(false);
+  page.model.openFile("a", "/work/app/a.ts");
+  page.emit(changed("a", { asking: true }));
+  expect(page.told()).toHaveLength(1);
+  page.narrow(true);
+  expect(page.told()).toEqual([]);
+});
+
+test("each session keeps its tabs and open folders until it is deleted", () => {
+  const page = new Page("/session/a");
+  page.connect(snapshot(summary("a"), summary("b")));
+  page.model.openFile("a", "/work/app/a.ts");
+  page.model.toggleFolder("a", "/work/app/src");
+  const { tabs, openFolders } = page.state;
+  page.model.navigate({ kind: "session", id: "b" });
+  page.disconnect();
+  page.connect(snapshot(summary("a"), summary("b")));
+  page.model.navigate({ kind: "session", id: "a" });
+  expect(page.state.tabs).toEqual(tabs);
+  expect(page.state.openFolders).toEqual(openFolders);
+  page.model.toggleFolder("a", "/work/app/src");
+  expect(page.state.openFolders.get("a")?.size).toBe(0);
+  page.model.arrange("a", (tabs) => closeTab(tabs, "/work/app/a.ts"));
+  page.emit({ type: "sessions.deleted", sessions: ["a"] });
+  expect([page.state.tabs.size, page.state.openFolders.size]).toEqual([0, 0]);
 });
 
 test("the page asks to notify the user when they send a prompt", () => {

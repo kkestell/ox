@@ -394,6 +394,8 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   );
 
   await showChanges(draft, capture, tab);
+  await Bun.write(join(root, "points-detector/docs/blade.png"), chart);
+  await showFiles(capture, tab);
 
   const limited = await draft("timetable", "Check the timetable");
   await button("Send").click();
@@ -630,6 +632,41 @@ async function showChanges(
   await button("Changes").click();
   await button("Stop").click();
   await tab.getByPlaceholder("Ask anything", { exact: true }).waitFor();
+}
+
+/** The files of the session that `showChanges` leaves shown, in tabs. */
+async function showFiles(capture: Capture, tab: Page) {
+  const files = tab.getByRole("complementary", { name: "Files" });
+  const row = (name: RegExp) => files.getByRole("button", { name });
+  const opened = (name: string) => tab.getByRole("tab", { name });
+  await tab.getByRole("button", { name: "Files", exact: true }).click();
+  await row(/docs$/).click();
+  await row(/src$/).click();
+  await row(/^modified points\.ts$/).waitFor();
+  await capture("40-files", row(/how the detector/));
+  await row(/points\.ts$/).click();
+  await capture("41-file", tab.getByText("contact.closed"));
+  await row(/detector\.ts$/).dblclick();
+  await row(/blade\.png$/).click();
+  const image = tab.getByRole("img", { name: "blade.png" });
+  await image.evaluate((shown: HTMLImageElement) => shown.decode());
+  await capture("42-image", image);
+  const room = (await tab.getByRole("tabpanel").boundingBox())!;
+  const [x, y] = [room.x + room.width - 40, room.y + room.height / 2];
+  await opened("detector.ts").hover();
+  await tab.mouse.down();
+  await tab.mouse.move(x, y, { steps: 5 });
+  await capture("43-tab-drag", opened("detector.ts"));
+  await tab.mouse.up();
+  await opened("Chat").click();
+  await row(/points\.ts$/).click();
+  await opened("points.ts").hover();
+  await tab.mouse.down();
+  await tab.mouse.move(x, room.y + room.height - 40, { steps: 5 });
+  await tab.mouse.up();
+  await opened("Chat").click();
+  await capture("44-split", tab.getByText("contacts = 2"));
+  await tab.getByRole("button", { name: "Files", exact: true }).click();
 }
 
 /** Use a fresh daemon, browser context, and workspaces for each theme. */

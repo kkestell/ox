@@ -4,6 +4,7 @@
 import { sessionTitle } from "./groups";
 import type { State } from "./model";
 import type { SessionId, SessionSummary } from "./session";
+import { chatOnScreen } from "./tabs";
 
 export type Notice = {
   /**
@@ -18,8 +19,8 @@ export type Notice = {
 /** Shows `notice` for `session`, and returns what withdraws it. */
 export type Show = (notice: Notice, session: SessionId) => () => void;
 
-function waits(session: SessionSummary, { focused, route }: State) {
-  const viewed = focused && route.kind === "session" && route.id === session.id;
+function waits(session: SessionSummary, state: State) {
+  const viewed = state.focused && chatOnScreen(state) === session.id;
   return session.asking && !viewed;
 }
 
@@ -31,7 +32,7 @@ export class Notices {
 
   /**
    * Shows what the user should hear of the change from `before` to `after`: a
-   * call that began to wait for approval, unless in the session they view, and
+   * call that began to wait for approval, unless in the chat they view, and
    * what became unread, unless they use the page. Withdraws the notices that
    * no longer hold.
    */
@@ -41,7 +42,7 @@ export class Notices {
     if (
       known === listed &&
       before.focused === after.focused &&
-      before.route === after.route
+      chatOnScreen(before) === chatOnScreen(after)
     ) {
       return;
     }

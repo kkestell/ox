@@ -34,6 +34,9 @@ async function sharing(init?: RequestInit) {
   return (await reply.json()) as Sharing;
 }
 
+/** As App.module.css asks. */
+const onePane = matchMedia("(pointer: coarse) and (orientation: portrait)");
+
 export const store = new Model({
   path: () => location.pathname,
   push: (path) => history.pushState(null, "", path),
@@ -43,9 +46,11 @@ export const store = new Model({
     addEventListener("popstate", listener);
     return () => removeEventListener("popstate", listener);
   },
-  // As App.module.css asks.
-  onePane: () =>
-    matchMedia("(pointer: coarse) and (orientation: portrait)").matches,
+  onePane: () => onePane.matches,
+  onPanes(listener) {
+    onePane.addEventListener("change", listener);
+    return () => onePane.removeEventListener("change", listener);
+  },
   focused: () => document.hasFocus(),
   onFocus(listener) {
     addEventListener("focus", listener);
@@ -113,6 +118,17 @@ export function useRepositories() {
 export function usePlace(path: string) {
   const repositories = useRepositories();
   return useMemo(() => placeOf(repositories, path), [repositories, path]);
+}
+
+/**
+ * A number that changes when what is at `path` should be read again: at each
+ * of oxd's looks at the repository it is in, if any, and on a new connection.
+ * Null while there is no connection to read it over.
+ */
+export function useScan(path: string) {
+  const place = usePlace(path);
+  const linked = useStore((state) => state.link === "open");
+  return linked ? (place?.repository.scan ?? 0) : null;
 }
 
 /** None waiting, so a selector that reads none returns the same each time. */

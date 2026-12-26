@@ -169,6 +169,27 @@ export class Connection implements Socket {
         if (reply.type !== "diff") throw new Error(reply.type);
         return { diff: reply.diff };
       }
+      case "folder.list": {
+        const { path } = command;
+        const reply = await this.request({
+          type: "files",
+          request: "list",
+          path,
+        });
+        if (reply.type !== "folder") throw new Error(reply.type);
+        return { entries: reply.entries };
+      }
+      case "file.read": {
+        const { path } = command;
+        const reply = await this.request({
+          type: "files",
+          request: "read",
+          path,
+        });
+        if (reply.type === "text") return { contents: { text: reply.text } };
+        if (reply.type !== "image") throw new Error(reply.type);
+        return { contents: { image: reply.data } };
+      }
       case "models.chosen": {
         const { purpose } = command;
         const reply = await this.request({
@@ -564,6 +585,8 @@ export class Connection implements Socket {
       case "harness_models":
       case "pairing":
       case "image":
+      case "folder":
+      case "text":
       case "session":
       case "sessions_deleted":
       case "workspaces":

@@ -13,7 +13,7 @@ import {
   TriangleAlert,
   Zap,
 } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import type { SessionId } from "./session";
 import styles from "./App.module.css";
 import { Button, HeaderButtons, IconButton } from "./Button";
@@ -21,7 +21,11 @@ import { Changes, ChangesPanel, ChangesToggle } from "./Changes";
 import { DraftDetail, SessionDetail } from "./Detail";
 import { AppDialog } from "./Dialog";
 import { EmptyState } from "./EmptyState";
+import { nameOf, parentOf, relative } from "./files";
+import { FileView } from "./FileView";
+import { FilesPanel, FilesToggle } from "./FileTree";
 import { folderName, placeName, type Section, sessionTitle } from "./groups";
+import { panelWidths } from "./layout";
 import { Menu } from "./Menu";
 import { ProcessesPanel, ProcessesToggle } from "./Processes";
 import { unmergedText } from "./repositories";
@@ -32,6 +36,7 @@ import { sessionActions } from "./sessionActions";
 import { SettingsDialog } from "./SettingsDialog";
 import { Sidebar } from "./Sidebar";
 import { type State, store, usePlace, useStore } from "./store";
+import { TabArea } from "./TabArea";
 
 /** The title over the detail: what it shows. */
 function titleOf({ route, server, drafts }: State) {
@@ -61,7 +66,11 @@ function Main() {
   }
   if (route.kind === "session" && sessions.has(route.id)) {
     // Keyed, so files picked for one session never go to the next.
-    return <SessionDetail key={route.id} id={route.id} />;
+    return (
+      <TabArea key={route.id} session={route.id}>
+        <SessionDetail id={route.id} />
+      </TabArea>
+    );
   }
   if (route.kind === "checkout") {
     return (
@@ -192,8 +201,9 @@ const sections = [
 ] as const;
 
 const panels = {
-  processes: { name: "Processes", Content: ProcessesPanel },
+  files: { name: "Files", Content: FilesPanel },
   changes: { name: "Changes", Content: ChangesPanel },
+  processes: { name: "Processes", Content: ProcessesPanel },
 } as const;
 
 /** The branch session `id` is on, under a phone's heading for its changes. */
@@ -201,6 +211,51 @@ function SessionBranch({ id }: { id: SessionId }) {
   const cwd = useStore((state) => state.server?.sessions.get(id)?.cwd);
   const place = usePlace(cwd ?? "");
   return place && <p className={styles.subtitle}>{place.checkout.head}</p>;
+}
+
+/** The header of a panel or page, with a phone's button to what it is over. */
+function PageHeader({
+  back,
+  title,
+  children,
+}: {
+  /** What the page is over. */
+  back: string;
+  title: string;
+  /** What goes under the title. */
+  children: ReactNode;
+}) {
+  return (
+    <header className={styles.header}>
+      <HeaderButtons className={styles.back}>
+        <IconButton
+          icon={ChevronLeft}
+          label={back}
+          onClick={() => store.leavePanel()}
+        />
+      </HeaderButtons>
+      <div className={styles.heading}>
+        <h2 className={styles.title}>{title}</h2>
+        {children}
+      </div>
+    </header>
+  );
+}
+
+/** A phone's page of the file at `path`, over session `id`'s files. */
+function FilePage({ id, path }: { id: SessionId; path: string }) {
+  const cwd = useStore((state) => state.server?.sessions.get(id)?.cwd) ?? "";
+  const folder = parentOf(path);
+  return (
+    <section aria-label={nameOf(path)} className={styles.page}>
+      <PageHeader back="Files" title={nameOf(path)}>
+        <p className={styles.path}>
+          <bdi>{folder === cwd ? folderName(cwd) : relative(folder, cwd)}</bdi>
+        </p>
+      </PageHeader>
+      <FileView path={path} shown />
+    </section>
+  );
 }
 
 /** What shows beside a session's transcript, or on a phone over it. */
@@ -216,9 +271,7 @@ function SidePanel({
   /** The session's title. */
   title: string;
 }) {
-  const width = useStore((state) =>
-    panel === "changes" ? state.changesWidth : state.processesWidth,
-  );
+  const width = useStore((state) => state[panelWidths[panel]]);
   const { name, Content } = panels[panel];
   return (
     <aside
@@ -228,23 +281,13 @@ function SidePanel({
       data-panel={panel}
       style={{ width: width ?? undefined }}
     >
-      <header className={styles.header}>
-        <HeaderButtons className={styles.back}>
-          <IconButton
-            icon={ChevronLeft}
-            label="Transcript"
-            onClick={() => store.leavePanel()}
-          />
-        </HeaderButtons>
-        <div className={styles.heading}>
-          <h2 className={styles.title}>{name}</h2>
-          {panel === "changes" ? (
-            <SessionBranch id={session} />
-          ) : (
-            <p className={styles.subtitle}>{title}</p>
-          )}
-        </div>
-      </header>
+      <PageHeader back="Transcript" title={name}>
+        {panel === "changes" ? (
+          <SessionBranch id={session} />
+        ) : (
+          <p className={styles.subtitle}>{title}</p>
+        )}
+      </PageHeader>
       <div className={styles.panelContent}>
         {/* Keyed, so what is open on one session stays with it. */}
         <Content key={session} id={session} />
@@ -274,6 +317,10 @@ export function App() {
   const page = useStore(({ route }) =>
     route.kind === "session" ? (route.panel ?? null) : null,
   );
+  /** The file a phone shows as a page, over its session's files. */
+  const file = useStore(({ route, onePane }) =>
+    onePane && "file" in route ? route.file : null,
+  );
   const checkout = useStore(({ route }) =>
     route.kind === "checkout" ? route.id : null,
   );
@@ -289,6 +336,7 @@ export function App() {
       className={styles.window}
       data-route={route}
       data-page={sessionId !== null && page !== null}
+      data-file={sessionId !== null && file !== null}
     >
       <div className={styles.corner}>
         <IconButton
@@ -362,6 +410,7 @@ export function App() {
           </div>
           {sessionId !== null && (
             <HeaderButtons>
+              <FilesToggle id={sessionId} />
               <ChangesToggle id={sessionId} />
               <ProcessesToggle id={sessionId} />
               <SessionMenu key={sessionId} id={sessionId} />
@@ -393,6 +442,9 @@ export function App() {
             title={title}
           />
         </>
+      )}
+      {sessionId !== null && file !== null && (
+        <FilePage key={file} id={sessionId} path={file} />
       )}
       {settings && agents && (
         <SettingsDialog settings={settings} agents={agents} />

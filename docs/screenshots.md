@@ -22,8 +22,9 @@ images with the same names.
 The gallery covers connection and workspace states, errors, drafts, transcripts,
 tool calls, interruption, pending steers and queued prompts, the Processes panel, approvals,
 moved, unread and archived sessions, parent/child conversations, settings,
-the model picker, the skill menu, and Git changes. It captures selected desktop states, not every combination of
-menus and panels. It does not compare the images to golden files.
+the model picker, the skill menu, Git changes, and files in tabs and splits. It
+captures selected desktop states, not every combination of menus and panels. It
+does not compare the images to golden files.
 
 The driver launches a private daemon and an actual browser with temporary
 workspaces and the scripted agents from the daemon tests.

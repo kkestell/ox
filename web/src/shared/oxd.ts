@@ -219,6 +219,13 @@ export type Diff = {
   cut: boolean;
 };
 
+/** A file or folder in a folder. */
+export type FolderEntry = {
+  name: string;
+  /** Whether it is a folder, or a symlink to one. */
+  folder: boolean;
+};
+
 /** An image of a message or a tool call, whose contents `read_image` gets. */
 export type Image = { id: string };
 
@@ -426,7 +433,11 @@ export type RequestBody =
       comparison: Comparison;
       path: string;
       from: string | null;
-    };
+    }
+  /** Lists what is in the folder at an absolute path. */
+  | { type: "files"; request: "list"; path: string }
+  /** Reads the file at an absolute path, which is text or an image. */
+  | { type: "files"; request: "read"; path: string };
 
 /** Every response carries the ID of the request it answers. */
 export type Response = { id: number } & (
@@ -457,6 +468,9 @@ export type Response = { id: number } & (
   | { type: "waiting"; prompts: Prompt[] }
   /** An image's file in base64. */
   | { type: "image"; data: string }
+  /** What is in a folder, in no order. */
+  | { type: "folder"; entries: FolderEntry[] }
+  | { type: "text"; text: string }
   | { type: "approvals"; approvals: Approval[] }
   /**
    * What the call with the ID `call` did in `work`, the session's first being

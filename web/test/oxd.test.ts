@@ -114,6 +114,7 @@ class Page {
       back: () => {},
       onNavigate: () => () => {},
       onePane: () => false,
+      onPanes: () => () => {},
       focused: () => this.focused,
       onFocus: (listener) => {
         this.onFocus = listener;
@@ -724,6 +725,31 @@ test("the page shows what an agent changes in its checkout, and how", async () =
   expect(await page.model.listChanges(home, "branch")).toEqual({
     error: "not in a Git repository",
   });
+  page.stop();
+});
+
+test("the page browses a session's files, and says why one can't be shown", async () => {
+  const page = new Page();
+  await page.until(({ link }) => link === "open");
+  const { folder } = await page.start("browsing", "Hello");
+  mkdirSync(join(folder, "src"));
+  writeFileSync(join(folder, "src/a.ts"), "export const a = 1;\n");
+  const image = Uint8Array.fromHex("89504e470d0a1a0a00");
+  writeFileSync(join(folder, "a.png"), image);
+  const { model } = page;
+  const listed = await model.listFolder(join(folder, "src"));
+  expect(listed).toEqual({ value: [{ name: "a.ts", folder: false }] });
+  expect(await model.readFile(join(folder, "src/a.ts"))).toEqual({
+    value: { text: "export const a = 1;\n" },
+  });
+  expect(await model.readFile(join(folder, "a.png"))).toEqual({
+    value: { image: image.toBase64() },
+  });
+  const gone = join(folder, "gone");
+  for (const answer of [model.readFile(gone), model.listFolder(gone)]) {
+    const { error } = (await answer) as { error: string };
+    expect(error).toContain(gone);
+  }
   page.stop();
 });
 

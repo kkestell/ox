@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { keyStep, type Range, widthAfter, widthRange } from "./geometry";
-import styles from "./ResizeHandle.module.css";
+import { widthAfter, widthRange } from "./geometry";
+import { Separator } from "./Separator";
 
 /** An element's rendered width and the bounds its CSS gives it. */
 function span(element: HTMLElement) {
@@ -31,7 +31,7 @@ function panes(handle: HTMLElement, side: Side) {
 }
 
 /**
- * A focusable splitter between a column and the detail beside it. It resizes
+ * A splitter between a column and the detail beside it. It resizes
  * the column by drag or arrow keys, leaving the detail at least its minimum
  * width. The column is before it on the `start` side, after it on the `end`.
  */
@@ -50,12 +50,6 @@ export function ResizeHandle({
   /** How much rightward travel widens the column. */
   const grows = side === "start" ? 1 : -1;
   const ref = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ from: number; start: number; range: Range }>(null);
-  const begin = (handle: HTMLElement) => {
-    const { column, detail } = panes(handle, side);
-    const own = span(column);
-    return { start: own.width, range: widthRange(own, span(detail)) };
-  };
   // The width and the range a resize may give it, as laid out, in pixels.
   const [value, setValue] = useState({ now: 0, min: 0, max: 0 });
   useLayoutEffect(() => {
@@ -83,44 +77,19 @@ export function ResizeHandle({
     return () => observer.disconnect();
   }, [side]);
   return (
-    // A window splitter is a focusable separator, which <hr> is not.
-    <div
+    <Separator
       ref={ref}
-      role="separator"
-      tabIndex={0}
-      aria-orientation="vertical"
-      aria-label={label}
-      aria-controls={controls}
-      aria-valuenow={value.now}
-      aria-valuemin={value.min}
-      aria-valuemax={value.max}
-      className={styles.handle}
-      onPointerDown={(event) => {
-        if (event.button !== 0) return;
-        const started = begin(event.currentTarget);
-        // Preventing the default keeps text from selecting, and focus with it.
-        event.preventDefault();
-        event.currentTarget.focus();
-        event.currentTarget.setPointerCapture(event.pointerId);
-        drag.current = { from: event.clientX, ...started };
-      }}
-      onPointerMove={(event) => {
-        const d = drag.current;
-        if (d) {
-          onResize(
-            widthAfter(d.start, grows * (event.clientX - d.from), d.range),
-          );
-        }
-      }}
-      onLostPointerCapture={() => {
-        drag.current = null;
-      }}
-      onKeyDown={(event) => {
-        const travel = { ArrowLeft: -keyStep, ArrowRight: keyStep }[event.key];
-        if (travel === undefined) return;
-        event.preventDefault();
-        const started = begin(event.currentTarget);
-        onResize(widthAfter(started.start, grows * travel, started.range));
+      label={label}
+      controls={controls}
+      axis="x"
+      value={value}
+      onStart={() => {
+        if (!ref.current) throw new Error("The splitter is not in the page");
+        const { column, detail } = panes(ref.current, side);
+        const own = span(column);
+        const range = widthRange(own, span(detail));
+        return (travel) =>
+          onResize(widthAfter(own.width, grows * travel, range));
       }}
     />
   );
