@@ -199,7 +199,7 @@ struct ComposerView: View {
             }
             .overlay {
 #if os(macOS)
-                PromptEditor(text: text, label: label, placeholder: placeholder, inset: inset,
+                PromptEditor(text: text, focuses: store.chatShown, label: label, placeholder: placeholder, inset: inset,
                              submit: submitKey, menuKey: menuKey,
                              beginAttachment: { store.beginAttachment(session) })
 #else

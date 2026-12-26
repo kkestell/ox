@@ -8,12 +8,17 @@ import SwiftUI
 // new-session draft selected, it shows the draft, and with a checkout, what
 // changed there. A button shows each of the
 // session's panels: on the Mac in the inspector, one at a time, and on iPhone
-// pushed over the session.
+// pushed over the session. The files opened from its Files panel show on the Mac
+// in tabs beside the chat's, and on iPhone pushed over the panel.
 struct DetailView: View {
-    private enum Panel { case changes, processes }
-
     let store: Store
+#if os(macOS)
+    private enum Panel { case files, changes, processes }
+
     @State private var panel: Panel?
+#else
+    @State private var pages: [Page] = []
+#endif
 
     var body: some View {
 #if os(macOS)
@@ -21,6 +26,12 @@ struct DetailView: View {
             .sessionTitle(title)
             .navigationSubtitle(subtitle)
             .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Toggle(isOn: shows(.files)) { filesLabel }
+                        .help("Files")
+                        .accessibilityIdentifier("files")
+                        .disabled(session == nil)
+                }
                 ToolbarItem(placement: .primaryAction) {
                     Toggle(isOn: shows(.changes)) { changesLabel }
                         .help("Changes")
@@ -47,6 +58,10 @@ struct DetailView: View {
             // settle when the sidebar or inspector opens or closes, the window
             // resizes, or the divider moves. Each panel has an inspector of its
             // own, which keeps the width the user gives it.
+            .inspector(isPresented: shows(.files)) {
+                FilesView(store: store)
+                    .inspectorColumnWidth(min: 200, ideal: 260, max: 600)
+            }
             .inspector(isPresented: shows(.changes)) {
                 ChangesView(store: store)
                     .inspectorColumnWidth(min: 280, ideal: 480, max: 1000)
@@ -56,21 +71,32 @@ struct DetailView: View {
                     .inspectorColumnWidth(min: 200, ideal: 260, max: 400)
             }
 #else
-        NavigationStack {
+        NavigationStack(path: $pages) {
             content
                 .toolbar {
                     if session != nil {
                         ToolbarItemGroup(placement: .topBarTrailing) {
-                            Button { panel = .changes } label: { changesLabel }
+                            Button { pages = [.files] } label: { filesLabel }
+                            Button { pages = [.changes] } label: { changesLabel }
                             ProcessCount(starts: session?.processStarts ?? []) { count in
-                                Button { panel = .processes } label: { ProcessesButtonLabel(count: count) }
+                                Button { pages = [.processes] } label: { ProcessesButtonLabel(count: count) }
                             }
                             sessionMenu
                         }
                     }
                 }
-                .navigationDestination(item: $panel) { panel in
-                    switch panel {
+                .navigationDestination(for: Page.self) { page in
+                    switch page {
+                    case .files:
+                        FilesView(store: store)
+                            .navigationTitle("Files")
+                            .navigationSubtitle(session?.label ?? "")
+                            .navigationBarTitleDisplayMode(.inline)
+                    case .file(let path):
+                        FileView(store: store, path: path)
+                            .navigationTitle(folderName(path))
+                            .navigationSubtitle(folder(of: path))
+                            .navigationBarTitleDisplayMode(.inline)
                     case .changes:
                         ChangesView(store: store)
                             .navigationTitle("Changes")
@@ -83,7 +109,8 @@ struct DetailView: View {
                     }
                 }
         }
-        .onChange(of: store.selection) { panel = nil }
+        .onChange(of: store.selection) { pages = [] }
+        .onChange(of: pages) { store.chatCovered = pages.first == .files }
 #endif
     }
 
@@ -96,9 +123,7 @@ struct DetailView: View {
                 .id(path)
         } else {
 #if os(macOS)
-            SessionHostingView(store: store)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .ignoresSafeArea(.container, edges: .top)
+            PanesView(store: store)
 #else
             SessionContent(store: store)
                 .sessionTitle(session?.label ?? "Ox")
@@ -115,6 +140,10 @@ struct DetailView: View {
         }
         .menuIndicator(.hidden)
         .help("Session")
+    }
+
+    private var filesLabel: some View {
+        Label("Files", systemImage: "folder")
     }
 
     private var changesLabel: some View {
@@ -146,6 +175,16 @@ struct DetailView: View {
 
     private func folderName(_ path: String) -> String { URL(filePath: path).lastPathComponent }
 
+#if os(iOS)
+    // folder is the file's folder from where the session works, or that
+    // directory's own name.
+    private func folder(of path: String) -> String {
+        let folder = URL(filePath: path).deletingLastPathComponent().path
+        guard let directory = session?.directory, folder != directory else { return folderName(folder) }
+        return shortPath(folder, in: directory)
+    }
+#endif
+
     // subtitle is where the session works: its workspace, and its folder if
     // that is another. For a checkout it is its path.
     private var subtitle: String {
@@ -161,16 +200,48 @@ struct DetailView: View {
 #if os(macOS)
 // The split view assigns the detail its size. Keep the transcript's
 // content-driven layout and transactions out of the window's view graph.
-private struct SessionHostingView: NSViewRepresentable {
+// Hidden while a file covers it, the chat keeps its place, and its prompt
+// neither takes keys nor keeps the focus. It takes the focus once shown.
+struct SessionHostingView: NSViewRepresentable {
     let store: Store
+    let shown: Bool
 
-    func makeNSView(context: Context) -> NSHostingView<SessionContent> {
+    func makeNSView(context: Context) -> NSView {
         let view = NSHostingView(rootView: SessionContent(store: store))
         view.sizingOptions = []
         return view
     }
 
-    func updateNSView(_ view: NSHostingView<SessionContent>, context: Context) {}
+    func updateNSView(_ view: NSView, context: Context) {
+        // Hiding it in the middle of SwiftUI's update would leave tabs that open
+        // later out of place.
+        DispatchQueue.main.async {
+            guard view.isHidden == shown else { return }
+            // Hidden with the focus in it, the chat would pass that to a file, and
+            // so make that file's pane active.
+            if !shown, (view.window?.firstResponder as? NSView)?.isDescendant(of: view) == true {
+                view.window?.makeFirstResponder(nil)
+            }
+            view.isHidden = !shown
+            // A chat that shows because a file left for another pane leaves that
+            // pane active.
+            if store.panes.activePane.shown == .chat, let prompt = prompt(in: view) {
+                view.window?.makeFirstResponder(prompt)
+            }
+        }
+    }
+
+    private func prompt(in view: NSView) -> PromptTextView? {
+        view as? PromptTextView ?? view.subviews.lazy.compactMap(prompt).first
+    }
+}
+#else
+// Page is what the iPhone pushes over the session.
+enum Page: Hashable {
+    case files
+    case file(String)
+    case changes
+    case processes
 }
 #endif
 
@@ -230,7 +301,7 @@ private struct SessionContent: View {
             TranscriptView(
                 transcript: shown.transcript, awaiting: awaiting, acting: store.chat(shown.id).acting,
                 directory: store.listing?.sessions[shown.id]?.directory ?? "",
-                working: store.showsWorking(shown.id), readEarlier: store.readEarlier)
+                working: store.showsWorking(shown.id), covered: !store.chatShown, readEarlier: store.readEarlier)
                 .id(shown.id)
         } else {
             switch store.transcript {
@@ -416,6 +487,8 @@ struct TranscriptView: View {
     var directory = ""
     // working is whether the transcript says that the session works.
     var working = false
+    // covered is whether the user can't see the transcript for another view.
+    var covered = false
     // readEarlier asks for the rows before the transcript's first, while it
     // has any.
     var readEarlier: () -> Void = {}
@@ -499,7 +572,7 @@ struct TranscriptView: View {
                 if window.start(of: rows.count) == 0, new.height < 1.5 * viewport { readEarlier() }
             }
             var next = follow
-            let bottom = next.moved(from: old, to: new)
+            let bottom = next.moved(from: old, to: new, covered: covered)
             if next != follow { follow = next }
             if bottom {
                 position.scrollTo(edge: .bottom)

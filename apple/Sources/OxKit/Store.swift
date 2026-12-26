@@ -241,16 +241,24 @@ public final class Store {
     // app reports: on Mac, whether the main window is the key window; on
     // iPhone, whether the scene is active. An approval for the session the
     // user is looking at posts no notice, and a turn's notice posts only while
-    // this is false. A session the user sees is marked read.
+    // this is false. A session the user sees is marked read. The user looks at a
+    // session only while its chat shows.
     public var frontmost = false {
         didSet {
             guard frontmost != oldValue else { return }
             // The user may tick models on another device, and oxd doesn't tell.
             if frontmost { askTicked() }
-            markSeen()
-            withdrawNotices()
+            chatShownChanged()
         }
     }
+    // chatCovered is whether a page covers the selected session's chat, which
+    // the app reports on iPhone. On the Mac, the panes tell.
+    public var chatCovered = false {
+        didSet { if chatCovered != oldValue { chatShownChanged() } }
+    }
+    // browsing is what is open of each session's files, from the first the
+    // user opens.
+    private var browsing: [String: Browsing] = [:]
     // newSessions are the new-session drafts, oldest first.
     public private(set) var newSessions: [NewSession] = []
     // draftLabels are the sidebar titles of the drafts it lists: those whose
@@ -500,6 +508,12 @@ public final class Store {
     // select selects a session, or none, and loads its transcript.
     public func select(_ id: String?) {
         select(item: id.map(Selection.session))
+    }
+
+    // showChat selects a session and shows its chat, whatever covers it.
+    public func showChat(_ id: String) {
+        select(id)
+        if browsing[id] != nil { arrange { $0.show(.chat) } }
     }
 
     // select(item:) selects a session, draft or checkout, or none. The previous
@@ -1776,7 +1790,7 @@ public final class Store {
     // requests. A selected one leaves nothing selected.
     private func dropUnlisted() {
         guard let listing else { return }
-        let gone = Set(texts.keys).union(chats.keys)
+        let gone = Set(texts.keys).union(chats.keys).union(browsing.keys)
             .subtracting(listing.sessions.keys).subtracting(newSessions.map(\.id))
         forget {
             switch $0 {
@@ -1787,6 +1801,7 @@ public final class Store {
         for id in gone {
             chats.removeValue(forKey: id)
             texts.removeValue(forKey: id)
+            browsing.removeValue(forKey: id)
         }
         if let selectedSession, session(selectedSession) == nil { select(item: nil) }
         saveDrafts()
@@ -1839,15 +1854,19 @@ public final class Store {
         }
     }
 
-    // follow sends request for each of oxd's looks at the checkout, and again
-    // on a new connection. It waits for one reply before it asks again, so a
-    // later look's is always shown last, and looks meanwhile cost one request.
-    private func follow(_ checkout: String, _ request: Request, show: (Response) -> Void) async {
-        var shown: Int?
-        for await scan in Observations({ @MainActor in self.connection == nil ? nil : self.place(of: checkout)?.scan }) {
-            if scan == shown { continue }
-            shown = scan
-            guard scan != nil, let reply = await fetch(request), !Task.isCancelled else { continue }
+    // follow sends request at once, for each of oxd's looks at the repository
+    // that path is in, if it is in one, and again on a new connection. It waits
+    // for one reply before it asks again, so a later look's is always shown
+    // last, and looks meanwhile cost one request.
+    private func follow(_ path: String, _ request: Request, show: (Response) -> Void) async {
+        enum Look: Equatable { case none, scan(Int?) }
+        var shown = Look.none
+        for await look in Observations({ @MainActor in
+            self.connection == nil ? Look.none : .scan(self.place(of: path)?.scan)
+        }) {
+            if look == shown { continue }
+            shown = look
+            guard look != .none, let reply = await fetch(request), !Task.isCancelled else { continue }
             show(reply)
         }
     }
@@ -1857,6 +1876,55 @@ public final class Store {
     private func fetch(_ request: Request) async -> Response? {
         guard let connection else { return nil }
         return await withCheckedContinuation { fetches[connection.send(request)] = $0 }
+    }
+
+    // MARK: Files
+
+    // panes are the selected session's tabs.
+    public var panes: Panes { selectedSession.flatMap { browsing[$0] }?.panes ?? Panes() }
+
+    // arrange changes the selected session's tabs.
+    public func arrange(_ change: (inout Panes) -> Void) {
+        guard let selectedSession else { return }
+        change(&browsing[selectedSession, default: Browsing()].panes)
+        chatShownChanged()
+    }
+
+    // openFolders are the folders open in the selected session's tree.
+    public var openFolders: Set<String> { selectedSession.flatMap { browsing[$0] }?.openFolders ?? [] }
+
+    public func toggleFolder(_ path: String) {
+        guard let selectedSession else { return }
+        var folders = openFolders
+        if folders.remove(path) == nil { folders.insert(path) }
+        browsing[selectedSession, default: Browsing()].openFolders = folders
+    }
+
+    // chatShown is whether the selected session's chat is on screen, rather
+    // than covered by one of its files.
+    public var chatShown: Bool { !chatCovered && panes.shows(.chat) }
+
+    private func chatShownChanged() {
+        markSeen()
+        withdrawNotices()
+    }
+
+    // followFolder shows what the folder has, and again as follow says, until
+    // its task is cancelled.
+    public func followFolder(_ path: String, show: (Loaded<[FolderEntry]>) -> Void) async {
+        await follow(path, .listFolder(path)) {
+            if case .folder(let entries) = $0 { show(.value(inOrder(entries))) }
+            if case .failure(let message) = $0 { show(.failed(message)) }
+        }
+    }
+
+    // followFile shows what the file holds, as followFolder does a folder.
+    public func followFile(_ path: String, show: (Loaded<FileContents>) -> Void) async {
+        await follow(path, .readFile(path)) {
+            if case .text(let text) = $0 { show(.value(.text(text))) }
+            if case .image(let data) = $0 { show(.value(.image(data))) }
+            if case .failure(let message) = $0 { show(.failed(message)) }
+        }
     }
 
     // MARK: Workspaces
@@ -2065,7 +2133,7 @@ public final class Store {
         }
     }
 
-    private func isViewed(_ id: String) -> Bool { frontmost && selectedSession == id }
+    private func isViewed(_ id: String) -> Bool { frontmost && selectedSession == id && chatShown }
 
     // withdrawNotices withdraws each notice that no longer holds: its session
     // no longer asks, or the user is looking at it, or it is read on any
@@ -2091,7 +2159,7 @@ public final class Store {
     }
 
     // markSeen marks the selected session read when the user sees it: its
-    // transcript is live and the app is in front.
+    // transcript is live and shown, and the app is in front.
     private func markSeen() {
         guard case .live(let id, _) = transcript, isViewed(id), let unread = session(id)?.unread else { return }
         let mark = MarkRead(session: id, unread: unread)

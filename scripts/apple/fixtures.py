@@ -6,6 +6,7 @@ The UI test runners serve it over HTTP on 127.0.0.1:
   sessions. DELETE /oxd/<id> stops it and removes its files.
 - POST /oxd/<id>/call sends that oxd one request.
 - POST /oxd/<id>/wait-idle waits for a session's turn to end or to ask for approval.
+- POST /oxd/<id>/unread tells whether a session has something the user has yet to see.
 - POST /oxd/<id>/commit commits a workspace's changes on a new branch, as from a terminal.
 - POST /oxd/<id>/stop and /oxd/<id>/start stop and restart that oxd.
 
@@ -103,10 +104,10 @@ def git(directory, *args):
 
 
 def write_files(directory, files):
-    for name, text in files.items():
+    for name, contents in files.items():
         file = directory / name
         file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text(text)
+        file.write_bytes(contents if isinstance(contents, bytes) else contents.encode())
 
 
 def copy_app(destination, bundle_id):
@@ -271,6 +272,8 @@ class Handler(BaseHTTPRequestHandler):
                 return {}
             case ["oxd", id, "wait-idle"]:
                 return dict(state=Handler.fixtures[id].wait_idle(body["session"]))
+            case ["oxd", id, "unread"]:
+                return dict(unread=Handler.fixtures[id].listing()[body["session"]]["unread"] is not None)
             case ["oxd", id, "commit"]:
                 path = Handler.fixtures[id].workspaces[body["workspace"]]["id"]
                 git(path, "switch", "--quiet", "--create", "fix")

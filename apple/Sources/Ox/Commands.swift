@@ -2,9 +2,10 @@
 import OxKit
 import SwiftUI
 
-// OxCommands are New Session and Add Workspace in the File menu, and the
-// Session menu: the actions of the selected session or new-session draft, each
-// enabled by the rule its button uses in the store.
+// OxCommands are New Session, Add Workspace and Close in the File menu, the
+// commands of tabs in the Window menu, and the Session menu: the actions of the
+// selected session or new-session draft, each enabled by the rule its button
+// uses in the store.
 struct OxCommands: Commands {
     let store: Store
     let addWorkspace: () -> Void
@@ -16,6 +17,26 @@ struct OxCommands: Commands {
                 .disabled(!store.canNewSession)
             Button("Add Workspace…", action: addWorkspace)
                 .disabled(!store.canAddWorkspace)
+        }
+        // While the main window is key, ⌘W closes the file the active pane shows.
+        CommandGroup(replacing: .saveItem) {
+            if store.frontmost, case .file(let path) = store.panes.activePane.shown {
+                Button("Close Tab") { store.arrange { $0.close(path) } }
+                    .keyboardShortcut("w", modifiers: .command)
+                closeWindow("Close Window", modifiers: [.command, .shift])
+            } else {
+                closeWindow("Close", modifiers: .command)
+            }
+        }
+        CommandGroup(before: .windowList) {
+            Group {
+                Button("Show Previous Tab") { store.arrange { $0.showAdjacent(-1) } }
+                    .keyboardShortcut(.tab, modifiers: [.control, .shift])
+                Button("Show Next Tab") { store.arrange { $0.showAdjacent(1) } }
+                    .keyboardShortcut(.tab, modifiers: .control)
+            }
+            .disabled(!store.frontmost || store.panes.activePane.tabs.count < 2)
+            Divider()
         }
         CommandMenu("Session") {
             let id = store.selection?.chat
@@ -35,7 +56,8 @@ struct OxCommands: Commands {
                 ForEach(store.settingMenus(id), id: \.title) { SettingPicker(store: store, session: id, menu: $0) }
             }
             Divider()
-            let front = id.flatMap { id in store.front(id).map { (id, $0) } }
+            // An approval behind a file waits until its card shows.
+            let front = id.flatMap { id in store.chatShown ? store.front(id).map { (id, $0) } : nil }
             ActionButton("Allow", on: front, can: { store.canAllow($0.0, $0.1) }, act: { store.allow($0.0, $0.1) })
                 .keyboardShortcut(.return, modifiers: .command)
             ActionButton("Deny", on: front, can: { store.canAnswer($0.0, $0.1) }, act: { store.deny($0.0, $0.1) })
@@ -56,6 +78,11 @@ struct OxCommands: Commands {
                 .disabled(neighbors.next == nil)
         }
         SidebarCommands()
+    }
+
+    private func closeWindow(_ title: String, modifiers: EventModifiers) -> some View {
+        Button(title) { NSApp.keyWindow?.performClose(nil) }
+            .keyboardShortcut("w", modifiers: modifiers)
     }
 }
 

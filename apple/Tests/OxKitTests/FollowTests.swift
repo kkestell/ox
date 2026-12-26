@@ -133,6 +133,13 @@ private func fitting(_ spare: Double) -> Follow.Place { Follow.Place(gap: -spare
         #expect(!follow.holdsBottom)
     }
 
+    @Test func aCoveredViewMovedTowardTheTopScrollsToTheBottom() {
+        var follow = Follow()
+        let returns = follow.moved(from: at(2000), to: at(1916), covered: true)
+        #expect(returns)
+        #expect(follow.state == .following)
+    }
+
     @Test func aMoveTowardTheTopThatKeepsTheBottomInViewKeepsFollowing() {
         var follow = Follow()
         let first = follow.moved(from: at(2000), to: at(1996))

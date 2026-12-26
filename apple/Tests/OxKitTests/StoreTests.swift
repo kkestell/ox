@@ -293,6 +293,56 @@ private final class ShownFiles {
         await surveying.value
     }
 
+    // MARK: Files
+
+    // Outside a repository a file is read once, and again on a new connection.
+    // In one, it is read at each look.
+    @Test func aFileIsReadAsItsRepositoryIsLookedAt() async throws {
+        let h = try Harness()
+        try await h.connect()
+        let shown = ShownFiles()
+        let following = Task {
+            await h.store.followFile("/w/a") { if case .value(.text(let text)) = $0 { shown.paths.append([text]) } }
+        }
+        func reply(_ text: String) async throws {
+            let request = try await h.next("files")
+            #expect(request.fields["request"] as? String == "read" && request.fields["path"] as? String == "/w/a")
+            let count = shown.paths.count
+            try await h.peer.write(answer(request.id, "text", ["text": text]))
+            try await waitUntil { shown.paths.count == count + 1 }
+        }
+        try await reply("one")
+        try await h.reconnect()
+        try await h.list([])
+        try await reply("two")
+        try await h.look(scan: 1)
+        try await reply("three")
+        try await h.look(scan: 2)
+        try await reply("four")
+        following.cancel()
+        await following.value
+    }
+
+    @Test func aSessionKeepsItsTabsAndFoldersUntilItIsDeleted() async throws {
+        let h = try Harness()
+        try await h.connect()
+        try await h.open("1")
+        h.store.arrange { $0.open("/w/a") }
+        h.store.toggleFolder("/w/src")
+        try await h.open("2")
+        #expect(h.store.panes == Panes() && h.store.openFolders.isEmpty)
+        h.store.arrange { $0.open("/w/b") }
+        try await h.open("1")
+        #expect(h.store.panes.files == ["/w/a"] && h.store.openFolders == ["/w/src"])
+        h.store.toggleFolder("/w/src")
+        #expect(h.store.openFolders.isEmpty)
+        try await h.peer.write(answer(h.watch, "sessions_deleted", ["sessions": [1, 2]]))
+        try await waitUntil { h.store.selection == nil }
+        try await h.tell(sessionFields(2))
+        try await h.open("2")
+        #expect(h.store.panes == Panes())
+    }
+
     // MARK: Connection
 
     @Test func aLostConnectionIsDialedAgainAndKeepsWhatShows() async throws {
@@ -586,6 +636,26 @@ private final class ShownFiles {
         try await h.peer.write(answer(mark.id, "accepted"))
         try await h.tell(sessionFields(1))
         #expect(!h.store.isUnread("1"))
+    }
+
+    // A file over the chat, or the iPhone's page of files, leaves the session
+    // unread and lets its notices through until the chat shows.
+    @Test(arguments: [false, true]) func aCoveredChatIsNotViewed(byPage: Bool) async throws {
+        let h = try Harness()
+        try await h.connect()
+        h.store.frontmost = true
+        try await h.next("read_chosen_models")
+        try await h.open("1")
+        if byPage { h.store.chatCovered = true } else { h.store.arrange { $0.open("/w/a") } }
+        #expect(!h.store.chatShown)
+        try await h.tell(sessionFields(1, working, asking: true))
+        #expect(h.notices.posted.map(\.key) == [.approval("1")])
+        try await h.tell(sessionFields(1, unread: "u"))
+        #expect(h.store.isUnread("1"))
+        if byPage { h.store.chatCovered = false } else { h.store.showChat("1") }
+        #expect(h.store.chatShown)
+        // Nothing before asked to mark it.
+        #expect(try await h.next("mark_read").fields["unread"] as? String == "u")
     }
 
     // MARK: Follow-ups

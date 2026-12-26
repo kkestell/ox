@@ -5,8 +5,8 @@ import OxKit
 import UserNotifications
 
 // AppNotifier shows a Notice as a macOS notification and bounces the Dock icon
-// while the app is in the background. A click selects the notice's session
-// and brings its window forward.
+// while the app is in the background. A click shows the chat of the notice's
+// session and brings its window forward.
 // Outside an app bundle it does nothing: UNUserNotificationCenter raises an
 // exception without a bundle.
 @MainActor
@@ -24,10 +24,10 @@ final class AppNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate {
     // waiting are the notices that await the answer.
     private var waiting: Set<NoticeKey> = []
 
-    // attach selects a clicked notice's session in the store and shows the
+    // attach shows a clicked notice's session's chat in the store, and the
     // window with showWindow.
     func attach(_ store: Store, showWindow: @escaping () -> Void) {
-        select = { store.select($0) }
+        select = { store.showChat($0) }
         self.showWindow = showWindow
         guard let center else { return }
         center.delegate = self

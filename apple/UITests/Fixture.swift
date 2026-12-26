@@ -72,6 +72,11 @@ struct Fixture: Decodable {
         guard state == "idle" else { throw FixtureError("session \(session) ended in state \(state ?? "unknown")") }
     }
 
+    // unread is whether the session has something the user has yet to see.
+    func unread(_ session: String) throws -> Bool {
+        try call("unread", ["session": Int(session)!])["unread"] as? Bool == true
+    }
+
     @discardableResult
     private func call(_ path: String, _ body: [String: Any]) throws -> [String: Any] {
         let body = try JSONSerialization.data(withJSONObject: body)

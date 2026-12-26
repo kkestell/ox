@@ -88,8 +88,10 @@ public struct Follow: Sendable, Equatable {
     // into view follows again. Away, a scroll toward the bottom or a change
     // of the content that brings the bottom into view follows again; a change
     // of the view's size does not. None of Ox's own scrolls goes toward the top.
-    public mutating func moved(from old: Place, to new: Place) -> Bool {
-        let scrolled = abs(new.overflow - old.overflow) < 0.5
+    // A covered view moves toward the top as its insets change, and no scroll
+    // of the user's does that.
+    public mutating func moved(from old: Place, to new: Place, covered: Bool = false) -> Bool {
+        let scrolled = !covered && abs(new.overflow - old.overflow) < 0.5
         let up = scrolled && new.top < old.top
         switch state {
         case .following:

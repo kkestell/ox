@@ -623,6 +623,12 @@ public struct FileDiff: Sendable, Equatable, Decodable {
     public let cut: Bool
 }
 
+/// What a folder has.
+public struct FolderEntry: Sendable, Hashable, Decodable {
+    public let name: String
+    public let folder: Bool
+}
+
 /// What the user picked for a new session.
 public struct SessionStart: Sendable, Equatable {
     public let directory: String
@@ -670,6 +676,9 @@ public enum Request: Sendable, Equatable {
     case refreshRepositories(directories: [String])
     case listChanges(checkout: String, Comparison)
     case readDiff(checkout: String, Comparison, path: String, from: String?)
+    case listFolder(String)
+    /// Answered with `text` or `image`.
+    case readFile(String)
 
     /// The request as a line with the ID its responses will carry.
     func line(id: RequestID) -> Data {
@@ -696,6 +705,11 @@ private struct Line: Encodable {
         func workspace(_ request: String) throws {
             try open("workspace")
             try set("request", request)
+        }
+        func files(_ request: String, _ path: String) throws {
+            try open("files")
+            try set("request", request)
+            try set("path", path)
         }
         try set("id", id.value)
         switch request {
@@ -798,6 +812,8 @@ private struct Line: Encodable {
             try set("comparison", comparison)
             try set("path", path)
             try set("from", from)
+        case .listFolder(let path): try files("list", path)
+        case .readFile(let path): try files("read", path)
         }
     }
 }
@@ -843,6 +859,9 @@ public enum Response: Sendable, Equatable {
     /// By path.
     case changes([ChangedFile])
     case diff(FileDiff)
+    /// In no order.
+    case folder([FolderEntry])
+    case text(String)
     case accepted
     case failure(String)
 }
@@ -884,6 +903,8 @@ struct ResponseLine: Decodable {
             case "repository": .repository(try fields.get("repository"), scan: try fields.get("scan"))
             case "changes": .changes(try fields.get("files"))
             case "diff": .diff(try fields.get("diff"))
+            case "folder": .folder(try fields.get("entries"))
+            case "text": .text(try fields.get("text"))
             case "accepted": .accepted
             case "error": .failure(try fields.get("message"))
             default:

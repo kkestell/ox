@@ -144,9 +144,7 @@ private struct Call {
     func text(_ name: String) -> String { self[name]?.string ?? "" }
 
     /// `path` relative to the session's directory, if it is in it.
-    func short(_ path: String) -> String {
-        path.hasPrefix("\(directory)/") ? String(path.dropFirst(directory.count + 1)) : path
-    }
+    func short(_ path: String) -> String { shortPath(path, in: directory) }
 
     /// Where a search looked, unless everywhere in the working directory.
     var scope: String {
