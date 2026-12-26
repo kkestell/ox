@@ -33,18 +33,6 @@ async function prepareTranscript(directory: string) {
     harness: "ur",
     models: "test/",
     limits: [limit(5, 22, 1.75), limit(168, 64, 80), limit(720, 48, 700)],
-    resets: {
-      subscription: "Claude",
-      page: "https://example.com/usage",
-      offers: [
-        {
-          id: "holiday",
-          certain: false,
-          expires: { at: now.getTime() + 83 * hour * 1000, day: null },
-        },
-      ],
-      failure: null,
-    },
   };
   await script(directory, "events", [
     { Usage: { Ok: usage } },
@@ -178,10 +166,6 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
     "06-streaming",
     transcript.getByRole("heading", { name: "Build checks" }),
   );
-  const resets = tab.getByRole("list", { name: "Limit resets" });
-  await capture("06b-reset-to-claim", resets);
-  await resets.getByRole("button", { name: "Done" }).click();
-  await resets.waitFor({ state: "detached" });
   await button("Reasoning").click();
   await transcript.getByRole("button", { name: "Read Makefile" }).click();
   await capture(

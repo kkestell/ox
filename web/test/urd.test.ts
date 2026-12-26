@@ -138,7 +138,6 @@ class Page {
       share: () => Promise.resolve(unshared),
       layout: kept(),
       unsent: kept(),
-      resets: kept(),
     };
     this.model = new Model(host);
     this.stop = this.model.start();

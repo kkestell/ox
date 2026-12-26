@@ -24,7 +24,6 @@ import { draftTitle, folderName, placeName, sessionTitle } from "./groups";
 import { Menu } from "./Menu";
 import { ProcessesPanel, ProcessesToggle } from "./Processes";
 import { unmergedText } from "./repositories";
-import { ResetBanner } from "./ResetBanner";
 import { ResizeHandle } from "./ResizeHandle";
 import type { Panel } from "./route";
 import { SettingsDialog } from "./SettingsDialog";
@@ -276,15 +275,6 @@ function SidePanel({
 }
 
 export function App() {
-  return (
-    <div className={styles.app}>
-      <ResetBanner />
-      <Window />
-    </div>
-  );
-}
-
-function Window() {
   useEffect(() => store.start(), []);
   const link = useStore((state) => state.link);
   const title = useStore(titleOf);

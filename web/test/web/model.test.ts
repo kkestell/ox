@@ -15,8 +15,7 @@ import {
   type Stored,
 } from "../../src/web/model";
 import { picksOf, settingsOf } from "../../src/web/offer";
-import { resetNotices } from "../../src/web/resets";
-import type { Model as Offered, Setting, Usage } from "../../src/shared/urd";
+import type { Model as Offered, Setting } from "../../src/shared/urd";
 
 const work = "/work/app";
 
@@ -122,7 +121,6 @@ class Page {
     path = "/",
     readonly layout = new Kept(),
     readonly unsent = new Kept(),
-    readonly resets = new Kept(),
   ) {
     this.path = path;
     const host: Host = {
@@ -172,7 +170,6 @@ class Page {
       share: () => Promise.resolve(unshared),
       layout,
       unsent,
-      resets,
     };
     this.model = new Model(host);
     this.initialRoute = this.model.state.route;
@@ -950,36 +947,6 @@ test("a draft keeps the settings it showed across a reload, whatever ran since",
   again.connect(snapshot(before, ran("b", 2, "deep", "high")));
   await answer(again);
   expect(picks(again, id)).toEqual(["small", "low"]);
-});
-
-test("what the user said of a reset outlasts a reload, and of a failure its end", () => {
-  const page = new Page();
-  page.connect(snapshot());
-  const usage = (failure: string | null): Usage[] => [
-    {
-      harness: "test",
-      models: "",
-      limits: [],
-      resets: {
-        subscription: "Test",
-        page: "https://example.com",
-        offers: [{ id: "one", certain: false, expires: null }],
-        failure,
-      },
-    },
-  ];
-  const shown = ({ state }: Page) =>
-    resetNotices(state.server?.usage ?? [], state.resetAnswers, 0);
-  page.emit({ type: "usage", usage: usage("offline") });
-  for (const { id } of shown(page)) page.model.answerReset(id, "done");
-  expect(shown(page)).toEqual([]);
-
-  const again = new Page("/", new Kept(), new Kept(), page.resets);
-  again.connect({ ...snapshot(), usage: usage("offline") });
-  expect(shown(again)).toEqual([]);
-  again.emit({ type: "usage", usage: usage(null) });
-  again.emit({ type: "usage", usage: usage("offline") });
-  expect(shown(again).map(({ kind }) => kind)).toEqual(["failure"]);
 });
 
 test("the layout persists through storage", () => {
