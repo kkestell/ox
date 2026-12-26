@@ -7,7 +7,7 @@ final class PhoneFilesTests: OxUITestCase {
     func testAFileOpensFromTheTreeAndGoesBackToIt() throws {
         try launch(Spec(
             workspaces: [WorkspaceSpec(
-                name: "alpha", files: ["src/lib/new.swift": "let new = 1\n", "a10.txt": "ten"],
+                name: "alpha", files: ["src/lib/new.swift": "let new = 1\n", "a10.txt": "ten", "b.md": "# Title\n"],
                 committed: ["src/old.txt": "old", "a9.txt": "nine", "a10.txt": "10"])],
             sessions: [SessionSpec(workspace: "alpha", prompt: "Hello")]), selecting: 0)
         expectExists(app.prompt)
@@ -34,6 +34,12 @@ final class PhoneFilesTests: OxUITestCase {
         expectExists(app.prompt)
         app.navigationBars.buttons["Files"].tap()
         expectExists(new, "the folders stay open while the session shows")
+        app.element("b.md").tap()
+        expectExists(app.text("Title"), "Markdown shows as a preview")
+        app.navigationBars.buttons["Show Source"].tap()
+        expect(app.textViews["source"], "value CONTAINS '# Title'")
+        app.navigationBars.buttons["Show Preview"].tap()
+        expectExists(app.text("Title"))
     }
 
     // A session is read once its transcript shows, not behind its files.

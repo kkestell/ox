@@ -65,7 +65,6 @@ export function Composer({
   readOnly = false,
   mode = { kind: "prompt" },
   sendDisabled,
-  focuses = true,
   onChange,
   onSubmit,
   children,
@@ -78,8 +77,6 @@ export function Composer({
   mode?: Mode;
   /** Whether a prompt cannot be sent now; it stays editable. */
   sendDisabled: boolean;
-  /** Whether the prompt takes the keyboard as it appears. */
-  focuses?: boolean;
   onChange: (change: Partial<Composed>) => void;
   onSubmit: (submit: Submit) => void;
   children?: ReactNode;
@@ -151,7 +148,7 @@ export function Composer({
         rows={1}
         readOnly={readOnly}
         // Not on a phone, where the keyboard would cover the conversation.
-        autoFocus={focuses && !keyboardOnScreen()}
+        autoFocus={!keyboardOnScreen()}
         onChange={(event) => onChange({ text: event.target.value })}
         onPaste={(event) => {
           const files = pasted(event.clipboardData);

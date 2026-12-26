@@ -19,6 +19,23 @@ md.renderer.rules.link_open = (tokens, index, options, _env, renderer) => {
   return renderer.renderToken(tokens, index, options);
 };
 
+// A link to anything but the web or a mail address shows as its text: the page
+// can't open it.
+md.core.ruler.push("web_links", ({ tokens }) => {
+  for (const token of tokens) {
+    if (!token.children) continue;
+    let dropped = false;
+    token.children = token.children.filter((child) => {
+      if (child.type === "link_open") {
+        const href = String(child.attrGet("href"));
+        dropped = !/^(https?|mailto):/i.test(href);
+        return !dropped;
+      }
+      return child.type !== "link_close" || !dropped;
+    });
+  }
+});
+
 // For text in a button, which can't hold links.
 const label = new MarkdownIt({ html: false });
 label.renderer.rules.image = md.renderer.rules.image;
@@ -48,6 +65,16 @@ export type Preview = {
  */
 export function renderMarkdown(text: string): Block {
   return { start: 0, html: { __html: md.render(text) } };
+}
+
+/**
+ * The Markdown file `text`, with the YAML that it may start with, between
+ * lines of three dashes, as a block of code.
+ */
+export function withFrontMatter(text: string) {
+  const matter = /^---[ \t]*\r?\n(.*?\n)---[ \t]*(?:\r?\n|$)/s.exec(text);
+  if (!matter) return text;
+  return `~~~~yaml\n${matter[1]}~~~~\n\n${text.slice(matter[0].length)}`;
 }
 
 /**

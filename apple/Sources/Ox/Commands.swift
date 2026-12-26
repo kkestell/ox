@@ -20,7 +20,7 @@ struct OxCommands: Commands {
         }
         // While the main window is key, ⌘W closes the file the active pane shows.
         CommandGroup(replacing: .saveItem) {
-            if store.frontmost, case .file(let path) = store.panes.activePane.shown {
+            if store.frontmost, let path = store.panes.activePane?.shown {
                 Button("Close Tab") { store.arrange { $0.close(path) } }
                     .keyboardShortcut("w", modifiers: .command)
                 closeWindow("Close Window", modifiers: [.command, .shift])
@@ -35,7 +35,7 @@ struct OxCommands: Commands {
                 Button("Show Next Tab") { store.arrange { $0.showAdjacent(1) } }
                     .keyboardShortcut(.tab, modifiers: .control)
             }
-            .disabled(!store.frontmost || store.panes.activePane.tabs.count < 2)
+            .disabled(!store.frontmost || (store.panes.activePane?.tabs.count ?? 0) < 2)
             Divider()
         }
         CommandMenu("Session") {
@@ -56,8 +56,7 @@ struct OxCommands: Commands {
                 ForEach(store.settingMenus(id), id: \.title) { SettingPicker(store: store, session: id, menu: $0) }
             }
             Divider()
-            // An approval behind a file waits until its card shows.
-            let front = id.flatMap { id in store.chatShown ? store.front(id).map { (id, $0) } : nil }
+            let front = id.flatMap { id in store.front(id).map { (id, $0) } }
             ActionButton("Allow", on: front, can: { store.canAllow($0.0, $0.1) }, act: { store.allow($0.0, $0.1) })
                 .keyboardShortcut(.return, modifiers: .command)
             ActionButton("Deny", on: front, can: { store.canAnswer($0.0, $0.1) }, act: { store.deny($0.0, $0.1) })

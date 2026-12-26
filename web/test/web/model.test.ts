@@ -15,7 +15,7 @@ import {
   sendable,
   type Stored,
 } from "../../src/web/model";
-import { chat, closeTab, moveTab, showTab } from "../../src/web/tabs";
+import { closeTab } from "../../src/web/tabs";
 import { folderName } from "../../src/web/groups";
 import { picksOf, settingsOf } from "../../src/web/offer";
 import type { Images } from "../../src/web/unsent";
@@ -1299,35 +1299,14 @@ test("a call waiting for approval shows a notice unless the user views its sessi
   expect(page.told()).toEqual([]);
 });
 
-test("a file over the chat leaves the session unread, and its approvals give notice", () => {
+test("a file beside the chat hides nothing of it", () => {
   const page = new Page("/session/a");
-  page.connect(snapshot(listed("a"), listed("b")));
+  page.connect(snapshot(listed("a")));
   page.emit(reset(listed("a")));
-  const reads = () =>
-    page.commands().filter(({ type }) => type === "session.read").length;
   page.model.openFile("a", "/work/app/a.ts");
   page.emit(changed("a", { unread: "one", asking: true }));
-  expect(reads()).toBe(0);
-  expect(page.told()).toEqual(["a: Waiting for approval"]);
-  page.model.arrange("a", (tabs) => showTab(tabs, chat));
-  expect(reads()).toBe(1);
-  expect(page.told()).toEqual([]);
-
-  // Beside the chat, a file hides nothing.
-  page.model.openFile("a", "/work/app/b.ts");
-  page.model.arrange("a", (tabs) =>
-    moveTab(tabs, "/work/app/b.ts", 1, "right"),
-  );
-  page.model.arrange("a", (tabs) => showTab(tabs, chat));
-  page.emit(changed("a", { unread: "two" }));
-  expect(reads()).toBe(2);
-
-  // A notice leads to the chat, whatever covered it.
-  page.model.openFile("a", "/work/app/a.ts");
-  page.emit(changed("a", { asking: true }));
-  page.model.navigate({ kind: "session", id: "b" });
-  page.notices.get("approval:a")?.open();
-  expect(page.path).toBe("/session/a");
+  const reads = page.commands().filter(({ type }) => type === "session.read");
+  expect(reads).toHaveLength(1);
   expect(page.told()).toEqual([]);
 });
 
@@ -1348,12 +1327,12 @@ test("on a phone a file is a page over the files, and both cover the chat", () =
   // The other pages count as the chat.
   page.model.togglePanel("a", "changes");
   expect(page.told()).toEqual([]);
-  // Nor does a tab open in a wider window cover it.
+  // Nor does a file open in a wider window cover it.
   page.emit(changed("a", {}));
   page.narrow(false);
   page.model.openFile("a", "/work/app/a.ts");
   page.emit(changed("a", { asking: true }));
-  expect(page.told()).toHaveLength(1);
+  expect(page.told()).toEqual([]);
   page.narrow(true);
   expect(page.told()).toEqual([]);
 });

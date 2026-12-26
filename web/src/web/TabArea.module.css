@@ -1,9 +1,22 @@
 @import "./tokens.css";
 
 .area {
-  position: relative;
+  display: flex;
   flex: 1;
   min-height: 0;
+}
+
+.chat {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.files {
+  position: relative;
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
 }
 
@@ -24,7 +37,7 @@
 }
 
 /* The room the bar takes. */
-.slot[data-under-bar="true"]::before {
+.slot::before {
   flex: none;
   height: var(--tab-bar-height);
   content: "";
@@ -38,13 +51,29 @@
   min-height: 0;
 }
 
-.bar {
+.header {
+  --icon-button-color: var(--color-label-secondary);
   display: flex;
   height: var(--tab-bar-height);
-  overflow-x: auto;
-  scrollbar-width: none;
   border-bottom: 1px solid var(--color-pane-separator);
   background: var(--color-sidebar);
+}
+
+.header svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.header > button {
+  height: 100%;
+}
+
+.bar {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .entry {
@@ -85,11 +114,8 @@
   padding-inline-end: var(--space-1);
 }
 
-.tab svg,
-.close svg {
+.tab svg {
   flex: none;
-  width: var(--icon-sm);
-  height: var(--icon-sm);
 }
 
 .name {

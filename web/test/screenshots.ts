@@ -611,7 +611,25 @@ async function showChanges(
   await rm(join(detector, "src/legacy.ts"));
   await callTool(server, "write", {
     path: "docs/how the detector tells that a blade is home.md",
-    content: "Both contacts close.\n",
+    content: [
+      "---",
+      "status: draft",
+      "---",
+      "# Knowing a blade is home",
+      "",
+      "Both contacts close. See [the source](../src/detector.ts) and",
+      "[the standard](https://example.com).",
+      "",
+      "| Contact | Closes at |",
+      "| --- | --- |",
+      "| Toe | 3 mm |",
+      "| Heel | 5 mm |",
+      "",
+      "```ts",
+      "export const contacts = 2;",
+      "```",
+      "",
+    ].join("\n"),
   });
   await callTool(server, "write", {
     path: "src/points.ts",
@@ -634,7 +652,7 @@ async function showChanges(
   await tab.getByPlaceholder("Ask anything", { exact: true }).waitFor();
 }
 
-/** The files of the session that `showChanges` leaves shown, in tabs. */
+/** The files of the session that `showChanges` leaves shown, beside its chat. */
 async function showFiles(capture: Capture, tab: Page) {
   const files = tab.getByRole("complementary", { name: "Files" });
   const row = (name: RegExp) => files.getByRole("button", { name });
@@ -658,23 +676,28 @@ async function showFiles(capture: Capture, tab: Page) {
   await tab.mouse.move(x, y, { steps: 5 });
   await capture("43-tab-drag", opened("detector.ts"));
   await tab.mouse.up();
-  await opened("Chat").click();
   await row(/points\.ts$/).click();
   await opened("points.ts").hover();
   await tab.mouse.down();
   await tab.mouse.move(x, room.y + room.height - 40, { steps: 5 });
   await tab.mouse.up();
-  await opened("Chat").click();
+  await tab.getByRole("textbox", { name: "Prompt" }).waitFor();
   await capture("44-split", tab.getByText("contacts = 2"));
-  // Shown again, the session still opens files in the pane last used, and so
-  // not over its chat.
+  // Shown again, the session still opens files in the pane last used.
   await tab.getByText("contacts = 2").click();
   await tab.goBack();
-  await opened("Chat").waitFor({ state: "detached" });
+  await opened("detector.ts").waitFor({ state: "detached" });
   await tab.goForward();
   await row(/how the detector/).click();
-  await tab.getByText("Both contacts close.").waitFor();
-  await tab.getByRole("textbox", { name: "Prompt" }).waitFor();
+  await opened("detector.ts").waitFor({ state: "visible" });
+  await image.waitFor();
+  await capture(
+    "45-preview",
+    tab.getByRole("heading", { name: "Knowing a blade is home" }),
+  );
+  await tab.getByRole("button", { name: "Show Source" }).click();
+  await capture("46-source", tab.getByText("# Knowing a blade is home"));
+  await tab.getByRole("button", { name: "Show Preview" }).click();
   await tab.getByRole("button", { name: "Files", exact: true }).click();
 }
 

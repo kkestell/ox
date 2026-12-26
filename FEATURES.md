@@ -299,19 +299,24 @@ cannot message each other.
 - View a file as highlighted source or as an image. Ox says why it can't show
   one, such as text over 1 MiB or an image over 10 MiB. On a phone, a file is a
   page over the tree.
-- On a desktop, files open in tabs beside the chat's.
+- Read a Markdown file as a preview, with the YAML it may start with as code. A
+  button switches between the preview and the source, for that file until you
+  close it.
+- On a desktop, files open right of the chat, which always shows. Drag the line
+  between them to resize it, for that session until you reload the page or quit
+  the app.
   - Click a file to open it in the pane you used last, in a tab that the next one
     opened there replaces, with its name in italics. Double-click the file or its
     tab, or drag the tab, to keep it.
   - Drag a tab to reorder it, to move it to another pane, or to a pane's edge to
     split it. Drag the line between two panes to resize them.
   - Each session keeps its tabs until you reload the page or quit the app.
-  - In the Mac app, Command-W closes the file in front, and Control-Tab shows the
-    next tab.
+  - In the Mac app, Command-W closes the file shown in the pane you used last, and
+    Control-Tab shows the next tab there, also while you type in the chat.
 - The tree and open files keep up as agents work in a Git repository. Elsewhere
   they are read again each time you show them.
-- A session whose chat is behind a file isn't seen: a turn that ends leaves it
-  unread, and an approval notifies you.
+- On a phone, a session whose chat is behind its files isn't seen: a turn that
+  ends leaves it unread, and an approval notifies you.
 
 ### Git changes
 

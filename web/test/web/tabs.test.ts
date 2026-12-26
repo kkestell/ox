@@ -1,30 +1,29 @@
 import { expect, test } from "bun:test";
 import {
   activeTab,
-  anyFile,
-  chat,
-  chatAlone,
-  chatShown,
   closeTab,
   keepTab,
   moveTab,
+  noTabs,
   openFile,
   placeAt,
   placements,
+  resizeChat,
   resizeSplit,
   shareAfter,
   showTab,
   type Tab,
   type Tabs,
+  toggleSource,
 } from "../../src/web/tabs";
 
-const [a, b, c] = ["/a", "/b", "/c"];
+const [a, b, c, d] = ["/a", "/b", "/c", "/d"];
 
 /** The tabs after opening each of `files` to stay. */
 function having(...files: Tab[]) {
   return files.reduce(
     (tabs, file) => keepTab(openFile(tabs, file), file),
-    chatAlone,
+    noTabs,
   );
 }
 
@@ -44,53 +43,54 @@ function boxes(tabs: Tabs) {
   return placements(tabs).panes.map(({ box }) => Object.values(box));
 }
 
-/** The chat beside `a` over `b`, whose panes are 1, 2 and 4. */
-const three = moveTab(moveTab(having(a, b), a, 1, "right"), b, 2, "bottom");
+/** `d` beside `a` over `b`, whose panes are 1, 2 and 4. */
+const three = moveTab(moveTab(having(d, a, b), a, 1, "right"), b, 2, "bottom");
 
 test("a file opens after the tab shown, and the next one takes its place", () => {
-  expect(anyFile(chatAlone)).toBe(false);
-  const one = openFile(chatAlone, a);
-  expect(shape(one)).toEqual(["chat [/a]"]);
-  expect(chatShown(one)).toBe(false);
+  expect(shape(noTabs)).toEqual([]);
+  const one = openFile(noTabs, a);
+  expect(shape(one)).toEqual(["[/a]"]);
   expect(ephemerals(one)).toEqual([a]);
+  expect(shape(openFile(one, b))).toEqual(["[/b]"]);
   const kept = openFile(showTab(having(a, b), a), c);
-  expect(shape(kept)).toEqual(["chat /a [/c] /b"]);
+  expect(shape(kept)).toEqual(["/a [/c] /b"]);
 });
 
 test("a file opens in the pane last used, and leaves the others be", () => {
-  const both = openFile(showTab(openFile(three, c), chat), "/d");
-  expect(shape(both)).toEqual(["chat [/d]", "[/a]", "/b [/c]"]);
-  expect(activeTab(both)).toBe("/d");
-  expect(ephemerals(both)).toEqual(["/d", null, c]);
-  const next = openFile(showTab(both, b), "/e");
-  expect(shape(next)).toEqual(["chat [/d]", "[/a]", "/b [/e]"]);
-  expect(ephemerals(keepTab(next, "/d"))).toEqual([null, null, "/e"]);
-  expect(ephemerals(closeTab(next, "/e"))).toEqual(["/d", null, null]);
+  const both = openFile(showTab(openFile(three, c), d), "/e");
+  expect(shape(both)).toEqual(["/d [/e]", "[/a]", "/b [/c]"]);
+  expect(activeTab(both)).toBe("/e");
+  expect(ephemerals(both)).toEqual(["/e", null, c]);
+  const next = openFile(showTab(both, b), "/f");
+  expect(shape(next)).toEqual(["/d [/e]", "[/a]", "/b [/f]"]);
+  expect(ephemerals(keepTab(next, "/e"))).toEqual([null, null, "/f"]);
+  expect(ephemerals(closeTab(next, "/f"))).toEqual(["/e", null, null]);
 });
 
 test("a file already open is shown where it is, and replaces nothing", () => {
   const tabs = openFile(having(a), b);
   const shown = openFile(tabs, a);
-  expect(shape(shown)).toEqual(["chat [/a] /b"]);
+  expect(shape(shown)).toEqual(["[/a] /b"]);
   expect(ephemerals(shown)).toEqual([b]);
   expect(showTab(shown, a)).toBe(shown);
-  expect(activeTab(openFile(showTab(three, chat), b))).toBe(b);
+  expect(activeTab(openFile(showTab(three, d), b))).toBe(b);
 });
 
 test("a file kept stays as the next one opens", () => {
-  const kept = keepTab(openFile(chatAlone, a), a);
-  expect(shape(openFile(kept, b))).toEqual(["chat /a [/b]"]);
+  const kept = keepTab(openFile(noTabs, a), a);
+  expect(shape(openFile(kept, b))).toEqual(["/a [/b]"]);
   expect(keepTab(kept, b)).toBe(kept);
 });
 
-test("closing a tab shows the next, or else the one before, and never closes the chat", () => {
+test("closing a tab shows the next, or else the one before", () => {
   const tabs = having(a, b, c);
-  expect(shape(closeTab(showTab(tabs, b), b))).toEqual(["chat /a [/c]"]);
-  expect(shape(closeTab(tabs, c))).toEqual(["chat /a [/b]"]);
-  expect(shape(closeTab(tabs, a))).toEqual(["chat /b [/c]"]);
-  expect(closeTab(tabs, chat)).toBe(tabs);
-  const last = closeTab(openFile(chatAlone, a), a);
-  expect(last).toEqual(chatAlone);
+  expect(shape(closeTab(showTab(tabs, b), b))).toEqual(["/a [/c]"]);
+  expect(shape(closeTab(tabs, c))).toEqual(["/a [/b]"]);
+  expect(shape(closeTab(tabs, a))).toEqual(["/b [/c]"]);
+  const none = closeTab(having(a), a);
+  expect(none.root).toBeNull();
+  expect(activeTab(none)).toBeUndefined();
+  expect(shape(openFile(none, b))).toEqual(["[/b]"]);
 });
 
 test("a pane left empty gives its room to the rest, and its use to the one before", () => {
@@ -101,21 +101,30 @@ test("a pane left empty gives its room to the rest, and its use to the one befor
   ]);
   expect(activeTab(closed)).toBe(a);
   expect(boxes(closeTab(closed, a))).toEqual([[0, 0, 1, 1]]);
-  expect(activeTab(closeTab(showTab(three, a), a))).toBe(chat);
-  const first = moveTab(openFile(chatAlone, a), a, 1, "left");
-  expect(activeTab(closeTab(first, a))).toBe(chat);
+  expect(activeTab(closeTab(showTab(three, a), a))).toBe(d);
+  const first = moveTab(having(d, a), a, 1, "left");
+  expect(activeTab(closeTab(first, a))).toBe(d);
+});
+
+test("a file shows its source until it closes, wherever its tab is", () => {
+  const tabs = toggleSource(openFile(having(a), b), b);
+  expect([...tabs.asSource]).toEqual([b]);
+  expect([...toggleSource(tabs, b).asSource]).toEqual([]);
+  expect([...moveTab(tabs, b, 1, "right").asSource]).toEqual([b]);
+  expect([...closeTab(tabs, a).asSource]).toEqual([b]);
+  expect([...closeTab(tabs, b).asSource]).toEqual([]);
+  // Another file takes its place.
+  expect([...openFile(tabs, c).asSource]).toEqual([]);
 });
 
 test("a tab moves among the tabs of any pane, and stays there", () => {
   const tabs = openFile(having(a, b), c);
-  const first = moveTab(tabs, c, 1, { before: chat });
-  expect(shape(first)).toEqual(["[/c] chat /a /b"]);
+  const first = moveTab(tabs, c, 1, { before: a });
+  expect(shape(first)).toEqual(["[/c] /a /b"]);
   expect(ephemerals(first)).toEqual([null]);
-  expect(shape(moveTab(tabs, chat, 1, { before: null }))).toEqual([
-    "/a /b /c [chat]",
-  ]);
-  expect(shape(moveTab(three, chat, 2, { before: a }))).toEqual([
-    "[chat] /a",
+  expect(shape(moveTab(tabs, a, 1, { before: null }))).toEqual(["/b /c [/a]"]);
+  expect(shape(moveTab(three, d, 2, { before: a }))).toEqual([
+    "[/d] /a",
     "[/b]",
   ]);
 });
@@ -125,11 +134,13 @@ test("a move that would change nothing does nothing", () => {
   expect(moveTab(tabs, a, 1, { before: a })).toBe(tabs);
   expect(moveTab(tabs, a, 1, { before: b })).toBe(tabs);
   expect(moveTab(tabs, b, 1, { before: null })).toBe(tabs);
+  const one = having(a);
+  expect(moveTab(one, a, 1, "left")).toBe(one);
   expect(moveTab(three, a, 2, "left")).toBe(three);
   // Beside the pane it is beside already, however the row was split.
   expect(moveTab(three, b, 2, "bottom")).toBe(three);
   const row = moveTab(three, b, 2, "right");
-  const other = moveTab(moveTab(having(a, b), b, 1, "right"), a, 1, "right");
+  const other = moveTab(moveTab(having(d, a, b), b, 1, "right"), a, 1, "right");
   expect(moveTab(row, b, 2, "right")).toBe(row);
   expect(moveTab(other, a, 1, "right")).toBe(other);
   expect(moveTab(row, a, 1, "right")).toBe(row);
@@ -144,11 +155,10 @@ test("a tab dropped at an edge splits off there, and splits nest", () => {
     bottom: { ...half, top: 0.5, height: 0.5 },
   };
   for (const edge of ["left", "right", "top", "bottom"] as const) {
-    const split = moveTab(openFile(chatAlone, a), a, 1, edge);
-    expect(shape(split)).toEqual(["[chat]", "[/a]"]);
+    const split = moveTab(having(d, a), a, 1, edge);
+    expect(shape(split)).toEqual(["[/d]", "[/a]"]);
     expect(placements(split).panes[1]?.box).toEqual(taken[edge]);
     expect(activeTab(split)).toBe(a);
-    expect(chatShown(split)).toBe(true);
   }
   expect(boxes(three)).toEqual([
     [0, 0, 0.5, 1],
@@ -182,4 +192,20 @@ test("a divider stops where a pane on either side would get too small", () => {
   expect(shareAfter(whole.split, 1000, 1000)).toBeCloseTo(0.6);
   const resized = resizeSplit(three, outer.split.id, 0.6);
   expect(boxes(resized)[0]).toEqual([0, 0, 0.6, 1]);
+});
+
+test("the chat grows until a pane beside it, or it, would get too small", () => {
+  const share = (tabs: Tabs, travel: number, size = 1000) =>
+    resizeChat(tabs, tabs, travel, size).chatShare;
+  const one = having(a);
+  expect(share(one, 100)).toBeCloseTo(0.6);
+  expect(share(one, -1000)).toBeCloseTo(0.32);
+  expect(share(one, 1000)).toBeCloseTo(0.8);
+  // Two panes side by side need the room of both.
+  expect(share(three, 1000)).toBeCloseTo(0.6);
+  // With no room to give, it stays.
+  expect(share(one, 50, 300)).toBe(0.5);
+  // It is as wide once files open again.
+  const resized = closeTab(resizeChat(one, one, 100, 1000), a);
+  expect(openFile(resized, b).chatShare).toBeCloseTo(0.6);
 });

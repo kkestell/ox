@@ -3,9 +3,10 @@ import Testing
 @testable import OxKit
 
 @Suite struct PanesTests {
-    private let room = CGRect(x: 0, y: 0, width: 1001, height: 630)
+    // The panes get the right 1001 points, past the chat and a divider.
+    private let room = CGRect(x: 0, y: 0, width: 2003, height: 630)
 
-    // opened is the chat with each file kept in a tab after it.
+    // opened is each file kept in a tab after the last.
     private func opened(_ paths: String...) -> Panes {
         var panes = Panes()
         for path in paths {
@@ -15,7 +16,7 @@ import Testing
         return panes
     }
 
-    private func tabs(_ panes: Panes) -> [[PaneTab]] { panes.panes.map(\.tabs) }
+    private func tabs(_ panes: Panes) -> [[String]] { panes.panes.map(\.tabs) }
 
     private func ephemerals(_ panes: Panes) -> [String?] { panes.panes.map(\.ephemeral) }
 
@@ -27,119 +28,144 @@ import Testing
 
     @Test func oneFileAtATimeIsEphemeral() {
         var panes = Panes()
+        #expect(tabs(panes) == [] && panes.activePane == nil)
         panes.open("a")
-        #expect(tabs(panes) == [[.chat, .file("a")]] && ephemerals(panes) == ["a"] && !panes.shows(.chat))
-        panes.show(.chat)
+        #expect(tabs(panes) == [["a"]] && ephemerals(panes) == ["a"])
         panes.open("b")
-        #expect(tabs(panes) == [[.chat, .file("b")]] && panes.shows(.file("b")))
+        #expect(tabs(panes) == [["b"]] && panes.shows("b"))
         panes.keep("b")
-        panes.show(.chat)
+        panes.open("d")
+        panes.keep("d")
+        panes.show("b")
         panes.open("c")
-        #expect(tabs(panes) == [[.chat, .file("c"), .file("b")]], "it opens after the tab shown")
+        #expect(tabs(panes) == [["b", "c", "d"]], "it opens after the tab shown")
         panes.open("b")
-        #expect(tabs(panes) == [[.chat, .file("c"), .file("b")]] && ephemerals(panes) == ["c"], "an open file is shown")
+        #expect(tabs(panes) == [["b", "c", "d"]] && ephemerals(panes) == ["c"], "an open file is shown")
         panes.close("c")
-        #expect(ephemerals(panes) == [nil] && panes.shows(.file("b")))
+        #expect(ephemerals(panes) == [nil] && panes.shows("b"))
     }
 
     @Test func eachPaneHasItsOwnEphemeralTab() {
         var panes = opened("a", "b")
-        panes.drop(.file("b"), on: .split(pane: 0, .right))
+        panes.drop("b", on: .split(pane: 0, .right))
         panes.open("c")
-        panes.show(.file("a"))
+        panes.show("a")
         panes.open("d")
-        #expect(tabs(panes) == [[.chat, .file("a"), .file("d")], [.file("b"), .file("c")]], "it opens in the pane last used")
-        #expect(panes.activePane.shown == .file("d") && ephemerals(panes) == ["d", "c"])
-        panes.show(.file("b"))
+        #expect(tabs(panes) == [["a", "d"], ["b", "c"]], "it opens in the pane last used")
+        #expect(panes.activePane?.shown == "d" && ephemerals(panes) == ["d", "c"])
+        panes.show("b")
         panes.open("e")
-        #expect(tabs(panes) == [[.chat, .file("a"), .file("d")], [.file("b"), .file("e")]])
-        panes.drop(.file("e"), on: .tabs(pane: 0, index: 0))
+        #expect(tabs(panes) == [["a", "d"], ["b", "e"]])
+        panes.drop("e", on: .tabs(pane: 0, index: 0))
         #expect(ephemerals(panes) == ["d", nil], "a dragged tab is kept")
-        #expect(tabs(panes) == [[.file("e"), .chat, .file("a"), .file("d")], [.file("b")]])
+        #expect(tabs(panes) == [["e", "a", "d"], ["b"]])
     }
 
     @Test func aClosedTabGivesWayToTheOneThatTakesItsPlace() {
         var panes = opened("a", "b", "c")
-        panes.show(.file("b"))
+        panes.show("b")
         panes.close("b")
-        #expect(panes.activePane.shown == .file("c"))
+        #expect(panes.activePane?.shown == "c")
         panes.close("c")
-        #expect(panes.activePane.shown == .file("a"))
-        panes.show(.chat)
+        #expect(panes.activePane?.shown == "a")
         panes.close("a")
-        #expect(tabs(panes) == [[.chat]] && panes.shows(.chat))
+        #expect(tabs(panes) == [] && panes.activePane == nil)
+        panes.open("b")
+        #expect(tabs(panes) == [["b"]] && panes.activePane?.shown == "b")
+    }
+
+    @Test func aFileShowsItsSourceUntilItCloses() {
+        var panes = opened("a")
+        panes.open("b")
+        panes.toggleSource("b")
+        #expect(panes.asSource == ["b"])
+        panes.open("c")
+        #expect(panes.asSource == [], "another file took its place")
+        panes.toggleSource("c")
+        panes.drop("c", on: .split(pane: 0, .right))
+        #expect(panes.asSource == ["c"])
+        panes.close("c")
+        #expect(panes.asSource == [])
+        panes.toggleSource("a")
+        panes.toggleSource("a")
+        #expect(panes.asSource == [])
     }
 
     @Test func splitsNestAndGoWithTheirPanes() {
         var panes = opened("a", "b", "c")
-        panes.drop(.file("a"), on: .split(pane: 0, .right))
+        panes.drop("a", on: .split(pane: 0, .right))
         let right = panes.active
-        panes.drop(.file("b"), on: .split(pane: right, .bottom))
-        #expect(tabs(panes) == [[.chat, .file("c")], [.file("a")], [.file("b")]])
+        panes.drop("b", on: .split(pane: right, .bottom))
+        #expect(tabs(panes) == [["c"], ["a"], ["b"]])
         #expect(sizes(panes) == [
             CGSize(width: 500, height: 600), CGSize(width: 500, height: 284.5), CGSize(width: 500, height: 284.5),
         ])
         // The pane beside the one that goes takes its room.
         panes.close("a")
         #expect(sizes(panes) == [CGSize(width: 500, height: 600), CGSize(width: 500, height: 600)])
-        panes.show(.file("b"))
+        panes.show("b")
         panes.close("b")
         #expect(sizes(panes) == [CGSize(width: 1001, height: 600)])
         #expect(panes.active == 0)
     }
 
     @Test func aSplitHalvesThePaneAndLeavesOthersBe() {
-        var panes = opened("a", "b")
-        panes.drop(.file("a"), on: .split(pane: 0, .right))
-        panes.drop(.file("b"), on: .split(pane: 0, .left))
-        #expect(tabs(panes) == [[.file("b")], [.chat], [.file("a")]])
+        var panes = opened("a", "b", "c")
+        panes.drop("a", on: .split(pane: 0, .right))
+        panes.drop("b", on: .split(pane: 0, .left))
+        #expect(tabs(panes) == [["b"], ["c"], ["a"]])
         #expect(sizes(panes).map(\.width) == [249.75, 249.75, 499.5])
     }
 
     @Test func aTabLandsWhereItIsDropped() {
-        var panes = opened("a", "b")
-        panes.drop(.file("b"), on: .split(pane: 0, .right))
+        var panes = opened("d", "a", "b")
+        panes.drop("b", on: .split(pane: 0, .right))
         let layout = panes.layout(in: room, bar: 30)
-        let frames: [PaneTab: CGRect] = [
-            .chat: CGRect(x: 0, y: 0, width: 80, height: 30), .file("a"): CGRect(x: 80, y: 0, width: 80, height: 30),
-            .file("b"): CGRect(x: 501, y: 0, width: 80, height: 30),
+        // The panes begin right of the chat.
+        let left: CGFloat = 1002
+        let frames = [
+            "d": CGRect(x: left, y: 0, width: 80, height: 30), "a": CGRect(x: left + 80, y: 0, width: 80, height: 30),
+            "b": CGRect(x: left + 501, y: 0, width: 80, height: 30),
         ]
-        func target(_ tab: PaneTab, _ x: CGFloat, _ y: CGFloat) -> TabTarget? {
-            panes.target(of: tab, at: CGPoint(x: x, y: y), in: layout, tabs: frames)
+        func target(_ tab: String, _ x: CGFloat, _ y: CGFloat) -> TabTarget? {
+            panes.target(of: tab, at: CGPoint(x: left + x, y: y), in: layout, tabs: frames)
         }
         let right = panes.panes[1].id
-        #expect(target(.file("b"), 90, 10) == .tabs(pane: 0, index: 1))
-        #expect(target(.file("b"), 400, 10) == .tabs(pane: 0, index: 2))
-        #expect(target(.file("b"), 250, 330) == .pane(0))
-        #expect(target(.chat, 250, 330) == .pane(0), "the end of its own pane")
-        #expect(target(.file("a"), 20, 330) == .split(pane: 0, .left))
-        #expect(target(.file("a"), 250, 40) == .split(pane: 0, .top))
-        #expect(target(.file("a"), 990, 330) == .split(pane: right, .right))
-        #expect(target(.file("a"), 750, 620) == .split(pane: right, .bottom))
-        #expect(layout.area(of: .split(pane: 0, .right)) == CGRect(x: 250, y: 30, width: 250, height: 600))
+        #expect(target("b", 90, 10) == .tabs(pane: 0, index: 1))
+        #expect(target("b", 400, 10) == .tabs(pane: 0, index: 2))
+        #expect(target("b", 250, 330) == .pane(0))
+        #expect(target("d", 250, 330) == .pane(0), "the end of its own pane")
+        #expect(target("a", 20, 330) == .split(pane: 0, .left))
+        #expect(target("a", 250, 40) == .split(pane: 0, .top))
+        #expect(target("a", 990, 330) == .split(pane: right, .right))
+        #expect(target("a", 750, 620) == .split(pane: right, .bottom))
+        #expect(layout.area(of: .split(pane: 0, .right)) == CGRect(x: left + 250, y: 30, width: 250, height: 600))
         // These change nothing.
-        #expect(target(.file("a"), 100, 10) == nil)
-        #expect(target(.file("a"), 400, 10) == nil)
-        #expect(target(.file("a"), 250, 330) == nil)
-        #expect(target(.file("b"), 990, 330) == nil)
-        #expect(target(.file("b"), 480, 330) == nil, "it is to the right of the chat's pane already")
-        #expect(target(.file("b"), 250, 700) == nil)
+        #expect(target("a", 100, 10) == nil)
+        #expect(target("a", 400, 10) == nil)
+        #expect(target("a", 250, 330) == nil)
+        #expect(target("b", 990, 330) == nil)
+        #expect(target("b", 480, 330) == nil, "it is to the right of that pane already")
+        #expect(target("b", 250, 700) == nil)
+        #expect(target("b", -500, 330) == nil, "the chat takes no tab")
     }
 
     @Test func aMovedTabLandsBeforeTheOneItWasDroppedOn() {
-        var panes = opened("a", "b")
-        panes.drop(.chat, on: .tabs(pane: 0, index: 2))
-        #expect(tabs(panes) == [[.file("a"), .chat, .file("b")]] && panes.shows(.chat))
-        panes.drop(.file("b"), on: .tabs(pane: 0, index: 0))
-        #expect(tabs(panes) == [[.file("b"), .file("a"), .chat]])
+        var panes = opened("d", "a", "b")
+        panes.drop("d", on: .tabs(pane: 0, index: 2))
+        #expect(tabs(panes) == [["a", "d", "b"]] && panes.shows("d"))
+        panes.drop("b", on: .tabs(pane: 0, index: 0))
+        #expect(tabs(panes) == [["b", "a", "d"]])
     }
 
     @Test func dividersLeaveEachPaneItsLeastRoom() {
-        var panes = opened("a", "b")
-        panes.drop(.file("a"), on: .split(pane: 0, .right))
-        panes.drop(.file("b"), on: .split(pane: panes.active, .right))
+        var panes = opened("c", "a", "b")
+        panes.drop("a", on: .split(pane: 0, .right))
+        panes.drop("b", on: .split(pane: panes.active, .right))
         func drag(_ index: Int, to x: CGFloat) -> [CGFloat] {
-            panes.move(panes.layout(in: room, bar: 30).dividers[index], to: CGPoint(x: x, y: 300))
+            let layout = panes.layout(in: room, bar: 30)
+            // The first is the chat's.
+            panes.move(layout.dividers[index + 1], to: CGPoint(x: layout.chatWidth + 1 + x, y: 300))
             return sizes(panes).map { $0.width.rounded() }
         }
         #expect(drag(0, to: 300) == [300, 449, 250])
@@ -148,11 +174,42 @@ import Testing
         #expect(drag(0, to: 5000) == [599, 200, 200])
     }
 
+    @Test func theChatGivesUpRoomOnlyWhileAFileIsOpen() {
+        var panes = Panes()
+        func chat() -> CGFloat { panes.layout(in: room, bar: 30).chatWidth.rounded() }
+        func drag(to x: CGFloat) -> CGFloat {
+            panes.move(panes.layout(in: room, bar: 30).dividers[0], to: CGPoint(x: x, y: 300))
+            return chat()
+        }
+        #expect(chat() == 2003)
+        panes.open("a")
+        #expect(chat() == 1001)
+        #expect(drag(to: 0) == 320)
+        #expect(drag(to: 5000) == 1802, "the pane keeps its least room")
+        #expect(drag(to: 700) == 700)
+        panes.close("a")
+        #expect(chat() == 2003)
+        panes.open("b")
+        #expect(chat() == 700, "it is as wide as it was")
+    }
+
+    @Test func aDividerNeverJumpsToMakeRoom() {
+        var panes = opened("a")
+        func drag(to x: CGFloat, of width: CGFloat) -> CGFloat {
+            let room = CGRect(x: 0, y: 0, width: width, height: 630)
+            panes.move(panes.layout(in: room, bar: 30).dividers[0], to: CGPoint(x: x, y: 300))
+            return panes.layout(in: room, bar: 30).chatWidth.rounded()
+        }
+        #expect(drag(to: 200, of: 531) == 265, "narrower than its least, the chat stays")
+        #expect(drag(to: 300, of: 531) == 300)
+        #expect(drag(to: 200, of: 301) == 170, "with no room to give, both stay")
+    }
+
     @Test func theNextTabGoesAroundTheEnds() {
         var panes = opened("a", "b")
         panes.showAdjacent(1)
-        #expect(panes.shows(.chat))
+        #expect(panes.shows("a"))
         panes.showAdjacent(-1)
-        #expect(panes.shows(.file("b")))
+        #expect(panes.shows("b"))
     }
 }

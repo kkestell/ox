@@ -61,7 +61,7 @@ private struct FileTree: View {
 #if os(macOS)
     private var list: some View {
         List(selection: Binding(
-            get: { if case .file(let path) = store.panes.activePane.shown { path } else { nil } },
+            get: { store.panes.activePane?.shown },
             set: { path in if let path { store.arrange { $0.open(path) } } }
         )) { rows }
             .listStyle(.sidebar)

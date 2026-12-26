@@ -638,22 +638,20 @@ private final class ShownFiles {
         #expect(!h.store.isUnread("1"))
     }
 
-    // A file over the chat, or the iPhone's page of files, leaves the session
-    // unread and lets its notices through until the chat shows.
-    @Test(arguments: [false, true]) func aCoveredChatIsNotViewed(byPage: Bool) async throws {
+    // The iPhone's page of files leaves the session unread and lets its notices
+    // through until the chat shows.
+    @Test func aCoveredChatIsNotViewed() async throws {
         let h = try Harness()
         try await h.connect()
         h.store.frontmost = true
         try await h.next("read_chosen_models")
         try await h.open("1")
-        if byPage { h.store.chatCovered = true } else { h.store.arrange { $0.open("/w/a") } }
-        #expect(!h.store.chatShown)
+        h.store.chatCovered = true
         try await h.tell(sessionFields(1, working, asking: true))
         #expect(h.notices.posted.map(\.key) == [.approval("1")])
         try await h.tell(sessionFields(1, unread: "u"))
         #expect(h.store.isUnread("1"))
-        if byPage { h.store.chatCovered = false } else { h.store.showChat("1") }
-        #expect(h.store.chatShown)
+        h.store.chatCovered = false
         // Nothing before asked to mark it.
         #expect(try await h.next("mark_read").fields["unread"] as? String == "u")
     }

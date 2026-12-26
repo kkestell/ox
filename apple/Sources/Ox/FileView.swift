@@ -2,11 +2,13 @@ import OxKit
 import SwiftUI
 
 // FileView is what the file at path holds, or why it can't be shown. It reads
-// the file while shown, and keeps what it read while not.
+// the file while shown, and keeps what it read while not. Markdown shows as a
+// preview unless asSource.
 struct FileView: View {
     let store: Store
     let path: String
     var shown = true
+    let asSource: Bool
     @State private var contents: Loaded<FileContents>?
 
     var body: some View {
@@ -15,6 +17,7 @@ struct FileView: View {
             switch contents {
             case nil: ProgressView()
             case .failed(let message): CannotOpen(message: message)
+            case .value(.text(let text)) where isMarkdown(path) && !asSource: MarkdownPreview(text: text)
             case .value(.text(let text)): SourceView(text: text, path: path, shown: shown)
             case .value(.image(let data)): FileImageView(data: data)
             }
@@ -26,6 +29,67 @@ struct FileView: View {
         }
     }
 }
+
+// MarkdownPreview is a Markdown file as the chat shows a reply. Text that
+// changes takes the place of the last once it is parsed.
+private struct MarkdownPreview: View {
+    let text: String
+    @State private var blocks: [MarkdownBlock] = []
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 10) {
+                ForEach(blocks.indices, id: \.self) { BlockView(block: blocks[$0]) }
+            }
+            .textSelection(.enabled)
+            .frame(maxWidth: 800, alignment: .leading)
+            .padding()
+            .frame(maxWidth: .infinity)
+        }
+        .task(id: text) {
+            let parsed = await parsed(text)
+            if !Task.isCancelled { blocks = parsed }
+        }
+    }
+}
+
+@concurrent
+private func parsed(_ text: String) async -> [MarkdownBlock] { parseMarkdownFile(text) }
+
+// PreviewToggle has a Markdown file show its source, or its preview again.
+struct PreviewToggle: View {
+    let asSource: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        let title = asSource ? "Show Preview" : "Show Source"
+        Button(action: toggle) {
+            Label(title, systemImage: asSource ? "eye" : "chevron.left.forwardslash.chevron.right")
+        }
+        .help(title)
+        .accessibilityIdentifier("preview-toggle")
+    }
+}
+
+#if os(iOS)
+// FilePage is a file as a page of its own.
+struct FilePage: View {
+    let store: Store
+    let path: String
+    @State private var asSource = false
+
+    var body: some View {
+        FileView(store: store, path: path, asSource: asSource)
+            .toolbar {
+                if isMarkdown(path) {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        PreviewToggle(asSource: asSource) { asSource.toggle() }
+                    }
+                }
+            }
+    }
+}
+#endif
 
 struct CannotOpen: View {
     let message: String

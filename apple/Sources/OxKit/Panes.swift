@@ -1,19 +1,13 @@
 import Foundation
 
-// How the Mac arranges a session's chat and the files opened from it: tabs in panes, split side by
-// side or one above another, nested. `web/src/web/tabs.ts` is the web client's.
+// How the Mac arranges the files opened beside a session's chat: tabs in panes, split side by side or
+// one above another, nested. `web/src/web/tabs.ts` is the web client's.
 
-/// What a tab shows: the session's chat, or the file at a path.
-public enum PaneTab: Hashable, Sendable {
-    case chat
-    case file(String)
-}
-
-/// A row of tabs with the one it shows beneath it.
+/// A row of tabs, each the path of a file, with the file it shows beneath it.
 public struct Pane: Sendable, Equatable, Identifiable {
     public let id: Int
-    public fileprivate(set) var tabs: [PaneTab]
-    public fileprivate(set) var shown: PaneTab
+    public fileprivate(set) var tabs: [String]
+    public fileprivate(set) var shown: String
     /// The file whose tab the next one opened in the pane replaces, if any.
     public fileprivate(set) var ephemeral: String?
 }
@@ -32,8 +26,8 @@ public enum TabTarget: Sendable, Equatable {
     case split(pane: Int, Edge)
 }
 
-/// The panes of a session. The chat is always in one. A pane without tabs goes, and a split with one
-/// child gives way to it. A split never holds another along its own axis.
+/// The panes of a session, right of its chat, and none with no file open. A pane without tabs goes, and
+/// a split with one child gives way to it. A split never holds another along its own axis.
 public struct Panes: Sendable, Equatable {
     fileprivate indirect enum Node: Sendable, Equatable {
         case pane(Pane)
@@ -52,11 +46,15 @@ public struct Panes: Sendable, Equatable {
         }
     }
 
-    private var root = Node.pane(Pane(id: 0, tabs: [.chat], shown: .chat))
+    private var root: Node?
     /// The pane last clicked or focused, which files open in.
     public private(set) var active = 0
     /// Panes and splits share their IDs.
-    private var nextID = 1
+    private var nextID = 0
+    /// The share of the width the chat has while a file is open.
+    private var chatShare = 0.5
+    /// The open Markdown files that show their source, not a preview.
+    public private(set) var asSource: Set<String> = []
 
     public init() {}
 
@@ -68,76 +66,88 @@ public struct Panes: Sendable, Equatable {
             case .split(let split): split.children.flatMap { collect($0.node) }
             }
         }
-        return collect(root)
+        return root.map(collect) ?? []
     }
 
     /// The files with a tab.
-    public var files: [String] {
-        panes.flatMap(\.tabs).compactMap { if case .file(let path) = $0 { path } else { nil } }
-    }
+    public var files: [String] { panes.flatMap(\.tabs) }
 
-    public var activePane: Pane { panes.first { $0.id == active }! }
+    /// Nil only with no file open.
+    public var activePane: Pane? { panes.first { $0.id == active } }
 
-    /// Whether the tab is the one its pane shows.
-    public func shows(_ tab: PaneTab) -> Bool { panes.contains { $0.shown == tab } }
+    /// Whether the file is the one its pane shows.
+    public func shows(_ path: String) -> Bool { panes.contains { $0.shown == path } }
 
-    fileprivate func pane(of tab: PaneTab) -> Pane? { panes.first { $0.tabs.contains(tab) } }
+    fileprivate func pane(of path: String) -> Pane? { panes.first { $0.tabs.contains(path) } }
 
     public mutating func activate(_ pane: Int) {
         if panes.contains(where: { $0.id == pane }) { active = pane }
     }
 
-    /// Shows an open tab, and makes its pane the active one.
-    public mutating func show(_ tab: PaneTab) {
-        guard let pane = pane(of: tab) else { return }
-        update(pane.id) { $0.shown = tab }
+    /// Shows an open file, and makes its pane the active one.
+    public mutating func show(_ path: String) {
+        guard let pane = pane(of: path) else { return }
+        update(pane.id) { $0.shown = path }
         active = pane.id
     }
 
     /// Shows the tab that many places from the one the active pane shows, around its ends.
     public mutating func showAdjacent(_ offset: Int) {
-        let (tabs, shown) = (activePane.tabs, activePane.shown)
-        let place = tabs.firstIndex(of: shown)! + offset
+        guard let pane = activePane else { return }
+        let tabs = pane.tabs
+        let place = tabs.firstIndex(of: pane.shown)! + offset
         show(tabs[(place % tabs.count + tabs.count) % tabs.count])
     }
 
     /// Shows the file. One without a tab gets an ephemeral one in the active pane, in place of the
     /// ephemeral tab there or else after the tab shown.
     public mutating func open(_ path: String) {
-        let tab = PaneTab.file(path)
-        if pane(of: tab) == nil {
-            update(active) {
-                if let old = $0.ephemeral {
-                    $0.tabs[$0.tabs.firstIndex(of: .file(old))!] = tab
-                } else {
-                    $0.tabs.insert(tab, at: $0.tabs.firstIndex(of: $0.shown)! + 1)
+        if let pane = activePane {
+            if self.pane(of: path) == nil {
+                if let old = pane.ephemeral { asSource.remove(old) }
+                update(active) {
+                    if let old = $0.ephemeral {
+                        $0.tabs[$0.tabs.firstIndex(of: old)!] = path
+                    } else {
+                        $0.tabs.insert(path, at: $0.tabs.firstIndex(of: $0.shown)! + 1)
+                    }
+                    $0.ephemeral = path
                 }
-                $0.ephemeral = path
             }
+        } else {
+            active = nextID
+            root = .pane(Pane(id: nextID, tabs: [path], shown: path, ephemeral: path))
+            nextID += 1
         }
-        show(tab)
+        show(path)
     }
 
     /// Makes the file's tab one that opening another doesn't replace.
     public mutating func keep(_ path: String) {
-        guard let pane = pane(of: .file(path)), pane.ephemeral == path else { return }
+        guard let pane = pane(of: path), pane.ephemeral == path else { return }
         update(pane.id) { $0.ephemeral = nil }
     }
 
     /// Closes the file's tab. Its pane shows the tab that takes its place, or else the one before.
     public mutating func close(_ path: String) {
         keep(path)
-        take(.file(path))
+        asSource.remove(path)
+        take(path)
         prune()
     }
 
+    /// Shows the source of an open Markdown file, or its preview again.
+    public mutating func toggleSource(_ path: String) {
+        if asSource.remove(path) == nil { asSource.insert(path) }
+    }
+
     /// Moves a dragged tab, shows it, and keeps it. A target whose pane is gone changes nothing.
-    public mutating func drop(_ tab: PaneTab, on target: TabTarget) {
+    public mutating func drop(_ tab: String, on target: TabTarget) {
         let id = switch target {
         case .tabs(let pane, _), .pane(let pane), .split(let pane, _): pane
         }
         guard let source = pane(of: tab), let pane = panes.first(where: { $0.id == id }) else { return }
-        if case .file(let path) = tab { keep(path) }
+        keep(tab)
         switch target {
         case .tabs(_, let index):
             let before = source.id == id ? pane.tabs.prefix(index).count { $0 == tab } : 0
@@ -149,7 +159,7 @@ public struct Panes: Sendable, Equatable {
         case .split(_, let edge):
             take(tab)
             let new = Pane(id: nextID, tabs: [tab], shown: tab)
-            root = Self.splitting(root, id, at: edge, with: new, splitID: nextID + 1)
+            root = Self.splitting(root!, id, at: edge, with: new, splitID: nextID + 1)
             nextID += 2
         }
         show(tab)
@@ -157,7 +167,7 @@ public struct Panes: Sendable, Equatable {
     }
 
     /// Removes the tab from its pane, which can be left empty.
-    private mutating func take(_ tab: PaneTab) {
+    private mutating func take(_ tab: String) {
         guard let pane = pane(of: tab) else { return }
         update(pane.id) {
             let place = $0.tabs.firstIndex(of: tab)!
@@ -180,7 +190,7 @@ public struct Panes: Sendable, Equatable {
                 node = .split(split)
             }
         }
-        visit(&root)
+        if root != nil { visit(&root!) }
     }
 
     /// `node` with `new` at the edge of the pane with the ID.
@@ -202,10 +212,10 @@ public struct Panes: Sendable, Equatable {
     /// first, becomes active.
     private mutating func prune() {
         let before = panes
-        root = Self.pruned(root)!
-        guard !panes.contains(where: { $0.id == active }) else { return }
+        root = root.flatMap(Self.pruned)
+        guard !panes.contains(where: { $0.id == active }), let first = panes.first else { return }
         let left = before.prefix { $0.id != active }.last { !$0.tabs.isEmpty }
-        active = left?.id ?? panes[0].id
+        active = left?.id ?? first.id
     }
 
     private static func pruned(_ node: Node) -> Node? {
@@ -228,12 +238,14 @@ public struct Panes: Sendable, Equatable {
     }
 }
 
-/// Where panes are in the room they have.
+/// Where the chat and the panes are in the room they have.
 public struct PaneLayout: Sendable, Equatable {
-    /// A line between two children of a split, which the user drags to resize them.
+    /// A line between two children of a split, or the chat and the panes, which the user drags to
+    /// resize them.
     public struct Divider: Sendable, Equatable, Identifiable {
         public struct ID: Hashable, Sendable {
-            let split: Int
+            /// Nil for the one beside the chat.
+            let split: Int?
             /// That of the child after it.
             let index: Int
         }
@@ -244,21 +256,23 @@ public struct PaneLayout: Sendable, Equatable {
         public let frame: CGRect
         /// Where the child before it begins.
         fileprivate let start: CGFloat
-        /// Where it can go, leaving each child its least room.
+        /// Where it can go, leaving each child its least room, or what it has if that is less.
         fileprivate let range: ClosedRange<CGFloat>
         /// The length the split's children share.
         fileprivate let length: CGFloat
     }
 
+    /// The chat is at the left, as tall as the room.
+    public fileprivate(set) var chatWidth: CGFloat = 0
     /// By the pane's ID, without its bar.
     public fileprivate(set) var contents: [Int: CGRect] = [:]
     /// Each pane's bar of tabs, by its ID.
     public fileprivate(set) var bars: [Int: CGRect] = [:]
     public fileprivate(set) var dividers: [Divider] = []
 
-    /// The room of the tab's pane, less its bar.
-    public func contents(of tab: PaneTab, in panes: Panes) -> CGRect {
-        panes.pane(of: tab).flatMap { contents[$0.id] } ?? .zero
+    /// The room of the file's pane, less its bar.
+    public func contents(of path: String, in panes: Panes) -> CGRect {
+        panes.pane(of: path).flatMap { contents[$0.id] } ?? .zero
     }
 
     /// The pane at the point, by its ID.
@@ -286,9 +300,10 @@ public struct PaneLayout: Sendable, Equatable {
 extension Panes {
     /// The least room a divider leaves a pane.
     private static let least = CGSize(width: 200, height: 160)
+    private static let leastChat: CGFloat = 320
     private static let dividerWidth: CGFloat = 1
 
-    /// How the panes share `room`, each under a bar of that height.
+    /// How the chat and the panes share `room`, each pane under a bar of that height.
     public func layout(in room: CGRect, bar: CGFloat) -> PaneLayout {
         var layout = PaneLayout()
         func place(_ node: Node, in frame: CGRect) {
@@ -319,12 +334,24 @@ extension Panes {
                     layout.dividers.append(PaneLayout.Divider(
                         id: .init(split: split.id, index: index + 1), vertical: vertical,
                         frame: part(from: end, Self.dividerWidth), start: start,
-                        range: low <= high ? low...high : end...end, length: length))
+                        range: min(low, end)...max(high, end), length: length))
                     start = end + Self.dividerWidth
                 }
             }
         }
-        place(root, in: room)
+        guard let root else {
+            layout.chatWidth = room.width
+            return layout
+        }
+        let length = max(0, room.width - Self.dividerWidth)
+        layout.chatWidth = length * chatShare
+        let (_, rest) = room.divided(atDistance: layout.chatWidth, from: .minXEdge)
+        let (divider, files) = rest.divided(atDistance: Self.dividerWidth, from: .minXEdge)
+        let (low, high) = (room.minX + Self.leastChat, room.maxX - Self.dividerWidth - Self.least(root).width)
+        layout.dividers.append(PaneLayout.Divider(
+            id: .init(split: nil, index: 1), vertical: false, frame: divider, start: room.minX,
+            range: min(low, divider.minX)...max(high, divider.minX), length: length))
+        place(root, in: files)
         return layout
     }
 
@@ -342,6 +369,10 @@ extension Panes {
         let wanted = divider.vertical ? point.y : point.x
         let end = min(max(wanted, divider.range.lowerBound), divider.range.upperBound)
         guard divider.length > 0 else { return }
+        guard divider.id.split != nil else {
+            chatShare = (end - divider.start) / divider.length
+            return
+        }
         func visit(_ node: inout Node) {
             guard case .split(var split) = node else { return }
             if split.id == divider.id.split {
@@ -354,19 +385,19 @@ extension Panes {
             }
             node = .split(split)
         }
-        visit(&root)
+        if root != nil { visit(&root!) }
     }
 
     /// Where the tab lands if dropped at the point, or `nil` where that would change nothing. `tabs`
     /// are where the tabs are in the layout.
-    public func target(of tab: PaneTab, at point: CGPoint, in layout: PaneLayout, tabs: [PaneTab: CGRect]) -> TabTarget? {
+    public func target(of tab: String, at point: CGPoint, in layout: PaneLayout, tabs: [String: CGRect]) -> TabTarget? {
         guard let target = target(at: point, in: layout, tabs: tabs) else { return nil }
         var after = self
         after.drop(tab, on: target)
         return after.arrangement == arrangement ? nil : target
     }
 
-    private func target(at point: CGPoint, in layout: PaneLayout, tabs: [PaneTab: CGRect]) -> TabTarget? {
+    private func target(at point: CGPoint, in layout: PaneLayout, tabs: [String: CGRect]) -> TabTarget? {
         for pane in panes {
             if layout.bars[pane.id]?.contains(point) == true {
                 return .tabs(pane: pane.id, index: pane.tabs.count { (tabs[$0]?.midX ?? .infinity) < point.x })
@@ -383,17 +414,17 @@ extension Panes {
 
     /// Which tabs are where, whatever the sizes of their panes.
     private indirect enum Arrangement: Equatable {
-        case tabs([PaneTab])
+        case tabs([String])
         case split(vertical: Bool, [Arrangement])
     }
 
-    private var arrangement: Arrangement {
+    private var arrangement: Arrangement? {
         func of(_ node: Node) -> Arrangement {
             switch node {
             case .pane(let pane): .tabs(pane.tabs)
             case .split(let split): .split(vertical: split.vertical, split.children.map { of($0.node) })
             }
         }
-        return of(root)
+        return root.map(of)
     }
 }

@@ -21,8 +21,8 @@ import { Changes, ChangesPanel, ChangesToggle } from "./Changes";
 import { DraftDetail, SessionDetail } from "./Detail";
 import { AppDialog } from "./Dialog";
 import { EmptyState } from "./EmptyState";
-import { nameOf, parentOf, relative } from "./files";
-import { FileView } from "./FileView";
+import { isMarkdown, nameOf, parentOf, relative } from "./files";
+import { FileView, PreviewToggle } from "./FileView";
 import { FilesPanel, FilesToggle } from "./FileTree";
 import { folderName, placeName, type Section, sessionTitle } from "./groups";
 import { panelWidths } from "./layout";
@@ -217,11 +217,14 @@ function SessionBranch({ id }: { id: SessionId }) {
 function PageHeader({
   back,
   title,
+  action,
   children,
 }: {
   /** What the page is over. */
   back: string;
   title: string;
+  /** A button for what the page shows. */
+  action?: ReactNode;
   /** What goes under the title. */
   children: ReactNode;
 }) {
@@ -238,6 +241,7 @@ function PageHeader({
         <h2 className={styles.title}>{title}</h2>
         {children}
       </div>
+      {action && <HeaderButtons>{action}</HeaderButtons>}
     </header>
   );
 }
@@ -246,14 +250,26 @@ function PageHeader({
 function FilePage({ id, path }: { id: SessionId; path: string }) {
   const cwd = useStore((state) => state.server?.sessions.get(id)?.cwd) ?? "";
   const folder = parentOf(path);
+  const [asSource, setAsSource] = useState(false);
   return (
     <section aria-label={nameOf(path)} className={styles.page}>
-      <PageHeader back="Files" title={nameOf(path)}>
+      <PageHeader
+        back="Files"
+        title={nameOf(path)}
+        action={
+          isMarkdown(path) && (
+            <PreviewToggle
+              asSource={asSource}
+              onClick={() => setAsSource(!asSource)}
+            />
+          )
+        }
+      >
         <p className={styles.path}>
           <bdi>{folder === cwd ? folderName(cwd) : relative(folder, cwd)}</bdi>
         </p>
       </PageHeader>
-      <FileView path={path} shown />
+      <FileView path={path} shown asSource={asSource} />
     </section>
   );
 }

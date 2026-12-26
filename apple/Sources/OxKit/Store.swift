@@ -248,13 +248,13 @@ public final class Store {
             guard frontmost != oldValue else { return }
             // The user may tick models on another device, and oxd doesn't tell.
             if frontmost { askTicked() }
-            chatShownChanged()
+            viewedChanged()
         }
     }
     // chatCovered is whether a page covers the selected session's chat, which
-    // the app reports on iPhone. On the Mac, the panes tell.
+    // the app reports on iPhone. On the Mac, nothing does.
     public var chatCovered = false {
-        didSet { if chatCovered != oldValue { chatShownChanged() } }
+        didSet { if chatCovered != oldValue { viewedChanged() } }
     }
     // browsing is what is open of each session's files, from the first the
     // user opens.
@@ -508,12 +508,6 @@ public final class Store {
     // select selects a session, or none, and loads its transcript.
     public func select(_ id: String?) {
         select(item: id.map(Selection.session))
-    }
-
-    // showChat selects a session and shows its chat, whatever covers it.
-    public func showChat(_ id: String) {
-        select(id)
-        if browsing[id] != nil { arrange { $0.show(.chat) } }
     }
 
     // select(item:) selects a session, draft or checkout, or none. The previous
@@ -1880,14 +1874,13 @@ public final class Store {
 
     // MARK: Files
 
-    // panes are the selected session's tabs.
+    // panes are the files open beside the selected session's chat.
     public var panes: Panes { selectedSession.flatMap { browsing[$0] }?.panes ?? Panes() }
 
-    // arrange changes the selected session's tabs.
+    // arrange changes the selected session's panes.
     public func arrange(_ change: (inout Panes) -> Void) {
         guard let selectedSession else { return }
         change(&browsing[selectedSession, default: Browsing()].panes)
-        chatShownChanged()
     }
 
     // openFolders are the folders open in the selected session's tree.
@@ -1898,15 +1891,6 @@ public final class Store {
         var folders = openFolders
         if folders.remove(path) == nil { folders.insert(path) }
         browsing[selectedSession, default: Browsing()].openFolders = folders
-    }
-
-    // chatShown is whether the selected session's chat is on screen, rather
-    // than covered by one of its files.
-    public var chatShown: Bool { !chatCovered && panes.shows(.chat) }
-
-    private func chatShownChanged() {
-        markSeen()
-        withdrawNotices()
     }
 
     // followFolder shows what the folder has, and again as follow says, until
@@ -2133,7 +2117,12 @@ public final class Store {
         }
     }
 
-    private func isViewed(_ id: String) -> Bool { frontmost && selectedSession == id && chatShown }
+    private func isViewed(_ id: String) -> Bool { frontmost && selectedSession == id && !chatCovered }
+
+    private func viewedChanged() {
+        markSeen()
+        withdrawNotices()
+    }
 
     // withdrawNotices withdraws each notice that no longer holds: its session
     // no longer asks, or the user is looking at it, or it is read on any

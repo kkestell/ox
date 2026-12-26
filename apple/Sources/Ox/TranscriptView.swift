@@ -9,7 +9,7 @@ import SwiftUI
 // changed there. A button shows each of the
 // session's panels: on the Mac in the inspector, one at a time, and on iPhone
 // pushed over the session. The files opened from its Files panel show on the Mac
-// in tabs beside the chat's, and on iPhone pushed over the panel.
+// in tabs beside the chat, and on iPhone pushed over the panel.
 struct DetailView: View {
     let store: Store
 #if os(macOS)
@@ -93,7 +93,7 @@ struct DetailView: View {
                             .navigationSubtitle(session?.label ?? "")
                             .navigationBarTitleDisplayMode(.inline)
                     case .file(let path):
-                        FileView(store: store, path: path)
+                        FilePage(store: store, path: path)
                             .navigationTitle(folderName(path))
                             .navigationSubtitle(folder(of: path))
                             .navigationBarTitleDisplayMode(.inline)
@@ -200,40 +200,16 @@ struct DetailView: View {
 #if os(macOS)
 // The split view assigns the detail its size. Keep the transcript's
 // content-driven layout and transactions out of the window's view graph.
-// Hidden while a file covers it, the chat keeps its place, and its prompt
-// neither takes keys nor keeps the focus. It takes the focus once shown.
 struct SessionHostingView: NSViewRepresentable {
     let store: Store
-    let shown: Bool
 
-    func makeNSView(context: Context) -> NSView {
+    func makeNSView(context: Context) -> NSHostingView<SessionContent> {
         let view = NSHostingView(rootView: SessionContent(store: store))
         view.sizingOptions = []
         return view
     }
 
-    func updateNSView(_ view: NSView, context: Context) {
-        // Hiding it in the middle of SwiftUI's update would leave tabs that open
-        // later out of place.
-        DispatchQueue.main.async {
-            guard view.isHidden == shown else { return }
-            // Hidden with the focus in it, the chat would pass that to a file, and
-            // so make that file's pane active.
-            if !shown, (view.window?.firstResponder as? NSView)?.isDescendant(of: view) == true {
-                view.window?.makeFirstResponder(nil)
-            }
-            view.isHidden = !shown
-            // A chat that shows because a file left for another pane leaves that
-            // pane active.
-            if store.panes.activePane.shown == .chat, let prompt = prompt(in: view) {
-                view.window?.makeFirstResponder(prompt)
-            }
-        }
-    }
-
-    private func prompt(in view: NSView) -> PromptTextView? {
-        view as? PromptTextView ?? view.subviews.lazy.compactMap(prompt).first
-    }
+    func updateNSView(_ view: NSHostingView<SessionContent>, context: Context) {}
 }
 #else
 // Page is what the iPhone pushes over the session.
@@ -246,7 +222,7 @@ enum Page: Hashable {
 #endif
 
 // SessionContent is the selected session's transcript and composer.
-private struct SessionContent: View {
+struct SessionContent: View {
     let store: Store
 
     var body: some View {
@@ -261,8 +237,7 @@ private struct SessionContent: View {
                     if let session, composing {
                         ComposerView(store: store, session: session.id)
                             // Each session gets its own editor, which takes focus
-                            // as soon as the session is selected, unless a file
-                            // was last used there.
+                            // as soon as the session is selected.
                             .id(session.id)
                     }
                 }
@@ -302,7 +277,7 @@ private struct SessionContent: View {
             TranscriptView(
                 transcript: shown.transcript, awaiting: awaiting, acting: store.chat(shown.id).acting,
                 directory: store.listing?.sessions[shown.id]?.directory ?? "",
-                working: store.showsWorking(shown.id), covered: !store.chatShown, readEarlier: store.readEarlier)
+                working: store.showsWorking(shown.id), covered: store.chatCovered, readEarlier: store.readEarlier)
                 .id(shown.id)
         } else {
             switch store.transcript {

@@ -39,6 +39,11 @@ public func changesByPath(_ files: [ChangedFile], in checkout: String) -> [Strin
     return changes
 }
 
+/// Whether the file is Markdown, which shows as a preview at first.
+public func isMarkdown(_ path: String) -> Bool {
+    ["md", "markdown"].contains(URL(filePath: path).pathExtension.lowercased())
+}
+
 /// `path` relative to `directory`, if it is in it.
 public func shortPath(_ path: String, in directory: String) -> String {
     path.hasPrefix("\(directory)/") ? String(path.dropFirst(directory.count + 1)) : path
