@@ -1,0 +1,55 @@
+import XCTest
+
+// The files of a session, pushed over it.
+final class PhoneFilesTests: OxUITestCase {
+    // The tree is as it was after a look at a file, and so is the session after
+    // the tree.
+    func testAFileOpensFromTheTreeAndGoesBackToIt() throws {
+        try launch(Spec(
+            workspaces: [WorkspaceSpec(
+                name: "alpha", files: ["src/lib/new.swift": "let new = 1\n", "a10.txt": "ten"],
+                committed: ["src/old.txt": "old", "a9.txt": "nine", "a10.txt": "10"])],
+            sessions: [SessionSpec(workspace: "alpha", prompt: "Hello")]), selecting: 0)
+        expectExists(app.prompt)
+        app.navigationBars.buttons["Files"].tap()
+        expectTitle("Files")
+        let src = app.element("src")
+        expectExists(src)
+        XCTAssertLessThan(src.frame.minY, app.element("a9.txt").frame.minY, "folders come first")
+        XCTAssertLessThan(app.element("a9.txt").frame.minY, app.element("a10.txt").frame.minY)
+        expect(app.element("a10.txt"), "value CONTAINS 'Modified'")
+        expect(src, "value CONTAINS 'Added'")
+        src.tap()
+        expectExists(app.element("old.txt"))
+        app.element("lib").tap()
+        let new = app.element("new.swift")
+        expectExists(new)
+        new.tap()
+        expectExists(app.navigationBars["new.swift"].staticTexts["src/lib"], "the title bar names the folder")
+        expect(app.textViews["source"], "value CONTAINS 'let new = 1'")
+        back()
+        expectTitle("Files")
+        expectExists(new, "the folders stay open")
+        back()
+        expectExists(app.prompt)
+        app.navigationBars.buttons["Files"].tap()
+        expectExists(new, "the folders stay open while the session shows")
+    }
+
+    // A session is read once its transcript shows, not behind its files.
+    func testATurnThatEndsBehindTheFilesIsUnread() throws {
+        let fixture = try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha", files: ["a.txt": "one"])],
+            sessions: [SessionSpec(workspace: "alpha", prompt: "Hello")]), selecting: 0)
+        let id = fixture.sessions[0].id
+        expectExists(app.prompt)
+        app.navigationBars.buttons["Files"].tap()
+        expectExists(app.element("a.txt"))
+        try fixture.send("Again", to: id)
+        try fixture.waitIdle(id)
+        XCTAssertTrue(try fixture.unread(id))
+        back()
+        expectExists(app.text("You said: Again"))
+        eventually("the session is read") { (try? fixture.unread(id)) == false }
+    }
+}

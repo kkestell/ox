@@ -687,9 +687,9 @@ struct FadingText: View {
 
 #if os(macOS)
 // RefusesFirstResponder keeps the table it sits in from taking keyboard focus
-// when clicked. The sidebar is used with the pointer, and a table without
-// focus draws its selection gray rather than in the accent color.
-private struct RefusesFirstResponder: NSViewRepresentable {
+// when clicked. The lists beside a session are used with the pointer, and a
+// table without focus draws its selection gray rather than in the accent color.
+struct RefusesFirstResponder: NSViewRepresentable {
     // Hidden, the view stays out of hit testing, which would otherwise find
     // it in place of the row's title.
     func makeNSView(context: Context) -> NSView {

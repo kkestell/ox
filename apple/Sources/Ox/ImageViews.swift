@@ -174,6 +174,42 @@ struct ShownImageView: View {
     }
 }
 
+// FileImageView is an image file fitted to the room it has, never enlarged.
+// It keeps out of the cache of images, as a file changes under the same path.
+struct FileImageView: View {
+    let data: Data
+    @State private var decoded: Decoded?
+
+    private enum Decoded {
+        case image(DisplayImage)
+        case failed
+    }
+
+    // maxPixels bounds the memory a huge image takes.
+    private static let maxPixels: CGFloat = 4096
+
+    var body: some View {
+        ZStack {
+            switch decoded {
+            case .image(let shown):
+                shown.image
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: shown.size.width, maxHeight: shown.size.height)
+                    .padding(16)
+            case .failed: CannotOpen(message: "The image is damaged.")
+            case nil: ProgressView()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .task(id: data) {
+            let maxPixels = Self.maxPixels
+            let shown = await decodeImage(data) { _ in maxPixels }
+            if !Task.isCancelled { decoded = shown.map(Decoded.image) ?? .failed }
+        }
+    }
+}
+
 // LoadedImage is a stored image fitted to 240 by 160 points or, whole, to the
 // width it is offered and 480 points of height, never enlarged.
 // It decodes in the background and shows the same spinner as a loading image

@@ -16,9 +16,10 @@ enum MenuKey {
 // dropping images, or files, attaches them; text and web links paste and
 // drop as text. label and placeholder name the editor to accessibility. inset
 // is the space around the text, which belongs to the editor, so a press there
-// selects text.
+// selects text. focuses is whether it takes focus when it first appears.
 struct PromptEditor: NSViewRepresentable {
     @Binding var text: String
+    let focuses: Bool
     let label: String
     let placeholder: String?
     let inset: CGSize
@@ -30,6 +31,7 @@ struct PromptEditor: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSScrollView {
         let view = PromptTextView()
+        view.focuses = focuses
         view.isRichText = false
         view.importsGraphics = false
         view.allowsUndo = true
@@ -108,10 +110,10 @@ struct PromptEditor: NSViewRepresentable {
 }
 
 // PromptTextView takes images from a paste or a drop before NSTextView sees
-// them and takes focus when it first appears.
+// them and, if it focuses, takes focus when it first appears.
 final class PromptTextView: NSTextView {
     var beginAttachment: @MainActor () -> AttachmentCompletion = { { _ in } }
-    private var focused = false
+    var focuses = false
 
     // Image types make Paste available for a copied image.
     override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
@@ -136,8 +138,8 @@ final class PromptTextView: NSTextView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        guard let window, !focused else { return }
-        focused = true
+        guard let window, focuses else { return }
+        focuses = false
         window.makeFirstResponder(self)
     }
 }

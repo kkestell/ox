@@ -43,10 +43,13 @@ private final class Daemon {
     }
 }
 
-// Shown is what the app shows of a checkout.
+// Shown is what the app shows of a checkout and its files.
 @MainActor
 @Observable
 private final class Shown {
+    var folder: Loaded<[FolderEntry]>?
+    var file: Loaded<FileContents>?
+    var image: Loaded<FileContents>?
     var files: Loaded<[ChangedFile]>?
     var diff: Loaded<FileDiff>?
 }
@@ -219,6 +222,39 @@ private final class App {
             ]) && shown.diff == .value(FileDiff(hunks: [.init(old: 1, new: 1, lines: [" one", "-two", "+three"])], cut: false))
         }
         #expect(app.store.place(of: work)?.checkout.changed == true)
+    }
+
+    // Folders and files show what they have, outside a repository too, and
+    // again as an agent changes them in one.
+    @Test func filesShowAsAnAgentWorks() async throws {
+        let app = try await App(turns: ["edit": [["call", "write", ["path": "src/b.txt", "content": "new\n"]]]])
+        let work = app.daemon.work
+        try FileManager.default.createDirectory(atPath: work + "/src", withIntermediateDirectories: true)
+        try "old\n".write(toFile: work + "/src/b.txt", atomically: true, encoding: .utf8)
+        try png.write(to: URL(filePath: work + "/a.png"))
+        let shown = Shown()
+        let following = [
+            Task { await app.store.followFolder(work) { shown.folder = $0 } },
+            Task { await app.store.followFile(work + "/src/b.txt") { shown.file = $0 } },
+            Task { await app.store.followFile(work + "/a.png") { shown.image = $0 } },
+        ]
+        defer { following.forEach { $0.cancel() } }
+        let entries = [FolderEntry(name: "src", folder: true), FolderEntry(name: "a.png", folder: false)]
+        try await waitUntil {
+            shown.folder == .value(entries) && shown.file == .value(.text("old\n")) && shown.image == .value(.image(png))
+        }
+        try git(["init", "--quiet", "--initial-branch=main"], in: work)
+        try git(["add", "src"], in: work)
+        try git(["commit", "--quiet", "--message=a"], in: work)
+        _ = try await app.begin("edit")
+        try await waitUntil { shown.file == .value(.text("new\n")) && shown.folder == .value(entries) }
+
+        for path in [work + "/missing", work + "/src"] {
+            let failed = Shown()
+            let reading = Task { await app.store.followFile(path) { failed.file = $0 } }
+            defer { reading.cancel() }
+            try await waitUntil { if case .failed? = failed.file { true } else { false } }
+        }
     }
 
     // ToolDisplay knows how to show every tool agents have, and no other.

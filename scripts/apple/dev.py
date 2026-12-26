@@ -19,8 +19,10 @@ the running Mac app as text with ax.swift.
 import argparse
 import json
 import signal
+import struct
 import subprocess
 import sys
+import zlib
 
 import fixtures
 from fixtures import APPLE, IOS_BUNDLE_ID, SCRIPTS
@@ -158,6 +160,19 @@ PLAN = "\n\n".join(
     for week in range(1, 13))
 
 
+def png(width, height):
+    """A picture that fades from blue to orange."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    row = b"\0" + b"".join(bytes([40 + 200 * x // width, 120, 220 - 180 * x // width]) for x in range(width))
+    return b"".join([b"\x89PNG\r\n\x1a\n", chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)),
+                     chunk(b"IDAT", zlib.compress(row * height)), chunk(b"IEND", b"")])
+
+
+LOGO = png(480, 300)
+
+
 def shell(command, description):
     """A step that calls Ox's shell tool."""
     return ["call", "shell", dict(command=command, description=description)]
@@ -174,7 +189,10 @@ def say(text):
 
 SCENARIO = dict(
     workspaces=[
-        dict(name="api", committed={"main.go": GO_SERVER, "client.py": PYTHON_CLIENT, "README.md": "# api\n"}),
+        dict(name="api", committed={"main.go": GO_SERVER, "client.py": PYTHON_CLIENT, "README.md": "# api\n",
+                                    "samples/request2.json": '{ "next": "/a" }\n',
+                                    "samples/request10.json": '{ "next": "/" }\n', "docs/logo.png": LOGO},
+             files={"web/src/Header.tsx": TSX_HEADER, "docs/notes.zip": b"PK\0\0"}),
         dict(name="web", files={"src/Header.tsx": TSX_HEADER, "src/Header.module.css": CSS_HEADER,
                                 "package.json": '{ "name": "web" }\n'}),
         dict(name="notes", files={"todo.md": "- ship it\n"}),
