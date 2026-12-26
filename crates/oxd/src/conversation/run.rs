@@ -1046,9 +1046,11 @@ impl Sessions {
         thread::spawn(move || sessions.resume(id));
     }
 
-    /// Save `session` and any reports it made, and wake the parent they are for.
+    /// Save `session` and any reports it makes, and wake the parent they are for.
     fn save(self: &Arc<Self>, id: i64, session: &mut Session) -> Result<()> {
-        if let Some(parent) = session.save(|session| self.store.save(id, session))? {
+        // Before the save looks for messages of ended commands, so it misses none that ends now.
+        let running = self.awaited_processes(id);
+        if let Some(parent) = session.save(|session| self.store.save(id, session, running))? {
             self.wake(parent);
         }
         Ok(())

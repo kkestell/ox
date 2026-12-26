@@ -691,8 +691,8 @@ pub enum RequestBody {
         image: String,
     },
     /// Start a child of the session whose agent is `caller` and send it its first message.
-    /// Each of the child's turns reports to its parent, whose approval mode it starts in. In
-    /// `Manual` the user must first approve a directory outside the parent's.
+    /// The child reports to its parent, whose approval mode it starts in. In `Manual` the user
+    /// must first approve a directory outside the parent's.
     StartChild {
         /// The agent that asks, and its call.
         caller: Caller,

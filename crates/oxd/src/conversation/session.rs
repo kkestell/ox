@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::iter;
 use std::ops::Range;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Weak};
@@ -157,26 +158,59 @@ fn turns(items: &[Item]) -> Vec<&[Item]> {
         .collect()
 }
 
-/// What a child tells its parent of the turn that ends `items`: how it ended and its answers.
-/// Once the user takes part those are the user's, and the parent learns only that it ended. A
-/// turn only the user took part in is none of the parent's. The end of a shell command is for
-/// whoever took part in the turn that started it.
-pub(super) fn report(items: &[Item]) -> Option<String> {
-    let (Item::Outcome(outcome), items) = items.split_last()? else {
+/// What a child tells its parent once the turn that ends `items` has: how it ended and the
+/// child's answers since it last told. Once the user takes part in a turn its answers are the
+/// user's, and the parent learns only that it ended. A turn only the user took part in is none
+/// of the parent's. The end of a shell command is for whoever took part in the turn that started
+/// it. A completed turn tells nothing while there is such an end for the parent to come, as it
+/// begins another turn. `awaited` has the work that started each command whose end is to come.
+pub(super) fn report(items: &[Item], awaited: &[usize]) -> Option<String> {
+    let (Item::Outcome(outcome), before) = items.split_last()? else {
         return None;
     };
-    let turns = turns(items);
-    let part = parts(&turns).pop().unwrap_or_default();
-    if part.user {
-        return part
-            .parent
-            .then(|| "Turn ended. The user took part, so the answer went to them.".into());
+    let turns = turns(before);
+    let parts = parts(&turns);
+    let outcomes: Vec<_> = (items.iter())
+        .filter_map(|item| match item {
+            Item::Outcome(outcome) => Some(outcome),
+            _ => None,
+        })
+        .collect();
+    // The work that started each command and the turn that heard of its end.
+    let mut commands: Vec<_> = awaited.iter().map(|&work| (work, usize::MAX)).collect();
+    for (turn, items) in turns.iter().enumerate() {
+        commands.extend(items.iter().filter_map(|item| match item {
+            Item::Message(Message {
+                from: Author::Command { work, .. },
+                ..
+            }) => Some((*work, turn)),
+            _ => None,
+        }));
+    }
+    commands.retain(|&(work, _)| !parts[work - 1].user);
+    let held = |turn: usize| {
+        let awaits = |&(work, heard): &(usize, usize)| work <= turn + 1 && turn < heard;
+        *outcomes[turn] == Outcome::Completed && !parts[turn].user && commands.iter().any(awaits)
+    };
+    let users = |turn: usize| parts[turn].user && !parts[turn].parent;
+    let last = turns.len() - 1;
+    if users(last) || held(last) {
+        return None;
     }
     // Work Ox had to continue after a restart is one turn with what came before.
-    let continued = |turn: &&[Item]| matches!(turn.first(), Some(Item::Message(message)) if message.from == Author::Ox);
-    let start = turns.iter().rposition(|turn| !continued(turn));
-    let mut report = outcome.to_string();
-    for item in turns[start.unwrap_or(0)..].iter().copied().flatten() {
+    let continued = |turn: usize| matches!(turns[turn].first(), Some(Item::Message(message)) if message.from == Author::Ox);
+    let untold = (0..last)
+        .rev()
+        .filter(|&turn| !users(turn))
+        .take_while(|&turn| held(turn) || continued(turn + 1));
+    let mut answers: Vec<_> = iter::once(last).chain(untold).collect();
+    answers.retain(|&turn| !parts[turn].user);
+    let mut report = if parts[last].user {
+        "Turn ended. The user took part, so the answer went to them.".into()
+    } else {
+        outcome.to_string()
+    };
+    for item in answers.iter().rev().flat_map(|&turn| turns[turn]) {
         if let Item::Text {
             text,
             thinking: false,
@@ -240,8 +274,10 @@ pub(super) struct Unsaved {
     pub taken: Vec<i64>,
     /// Whether to delete the user's prompts waiting and record a pause.
     pub paused: bool,
-    /// Reports of ended turns, to give the parent.
-    pub reports: Vec<String>,
+    /// Positions of the outcomes of a child's ended turns, to report to its parent.
+    pub ended: Vec<usize>,
+    /// Why the messages waiting reached no agent, to tell the parent.
+    pub undelivered: Option<String>,
 }
 
 /// Leave for a tool call to run, which its turn takes back by ending.
@@ -288,7 +324,7 @@ enum Update {
 }
 
 pub(super) struct Session {
-    /// The session to report each turn to.
+    /// The session to report to.
     pub parent: Option<i64>,
     pub state: State,
     /// Present while the state is `Working`.
@@ -399,11 +435,12 @@ impl Session {
         &self.unsaved
     }
 
-    /// Have `write` save the session. Returns the parent if that gave it reports to take.
-    pub fn save(&mut self, write: impl FnOnce(&Self) -> Result<()>) -> Result<Option<i64>> {
-        write(self)?;
-        let saved = std::mem::take(&mut self.unsaved);
-        Ok(self.parent.filter(|_| !saved.reports.is_empty()))
+    /// Have `write` save the session and return whether that gave its parent a report to take.
+    /// Returns the parent if so.
+    pub fn save(&mut self, write: impl FnOnce(&Self) -> Result<bool>) -> Result<Option<i64>> {
+        let reported = write(self)?;
+        self.unsaved = Unsaved::default();
+        Ok(self.parent.filter(|_| reported))
     }
 
     pub fn summarize(&self, info: &mut SessionInfo) {
@@ -862,10 +899,10 @@ impl Session {
         if !self.stopped && (notify || failed || self.part().user) {
             self.mark();
         }
-        self.add(Item::Outcome(outcome), Update::Whole);
         if self.parent.is_some() {
-            self.unsaved.reports.extend(report(&self.items));
+            self.unsaved.ended.push(self.items.len());
         }
+        self.add(Item::Outcome(outcome), Update::Whole);
         if let State::Stopping { working, .. } = &mut self.state {
             *working = false;
         } else {
@@ -924,7 +961,7 @@ impl Session {
         if user {
             self.mark();
         }
-        self.unsaved.reports.extend(report);
+        self.unsaved.undelivered = report;
         true
     }
 }

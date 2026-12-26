@@ -331,6 +331,16 @@ impl Sessions {
         Ok(())
     }
 
+    /// The work that started each command of session `id` whose end will become a message.
+    pub(super) fn awaited_processes(&self, id: i64) -> Vec<usize> {
+        let processes = self.processes(id);
+        let list = processes.list.lock().unwrap();
+        let awaited = |process: &&Process| {
+            process.running() && process.caller.is_none() && !process.abandoned
+        };
+        list.iter().filter(awaited).map(|p| p.work).collect()
+    }
+
     /// Stop the running commands of session `id`, only those of `work` if it is given. No message
     /// tells of their end.
     pub(super) fn abandon_processes(&self, id: i64, work: Option<usize>) {

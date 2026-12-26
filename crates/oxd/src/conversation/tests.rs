@@ -229,7 +229,8 @@ fn create(store: &store::Store, parent: Option<i64>, message: &Message<ImageData
 }
 
 fn save(store: &store::Store, id: i64, session: &mut Session) -> Option<i64> {
-    session.save(|session| store.save(id, session)).unwrap()
+    let write = |session: &Session| store.save(id, session, Vec::new());
+    session.save(write).unwrap()
 }
 
 #[test]
@@ -735,7 +736,7 @@ fn a_report_carries_the_answers_of_a_turn_without_the_user() {
     };
     let ended = |outcome| Item::Outcome(outcome);
     let failed = || ended(Outcome::Failed("raw error".into()));
-    let report = |items: &[Item]| super::session::report(items);
+    let report = |items: &[Item]| super::session::report(items, &[]);
     let earlier = [asked.clone(), text("old", true), ended(Outcome::Completed)];
     let turn = [asked.clone(), text("a", true), thought, text("b", true)];
     let with = |last| [&earlier[..], &turn, &[text("cut", false), last]].concat();
@@ -767,12 +768,16 @@ fn a_report_carries_the_answers_of_a_turn_without_the_user() {
     };
     assert_eq!(split(asked.clone()).unwrap(), "Turn completed.\n\na\n\nb");
     assert_eq!(split(user("me")), None);
-    // The end of a command begins a turn of its own, for whoever had the command run, no matter
-    // whose turns came between.
-    let woken = |by: Item, between: Item| {
-        let ended = Item::Message(Message {
+}
+
+#[test]
+fn a_report_waits_for_the_ends_of_the_parents_commands_and_carries_all_since_the_last() {
+    let asked = || Item::Message(from_session("parent", "go"));
+    // Word that a command the turn numbered `work` started has ended.
+    let heard = |work| {
+        Item::Message(Message {
             from: Author::Command {
-                work: 1,
+                work,
                 description: "Build".into(),
                 process: "p".into(),
                 exit: ChildExit::Code(0),
@@ -781,22 +786,43 @@ fn a_report_carries_the_answers_of_a_turn_without_the_user() {
             text: "built".into(),
             images: Vec::new(),
             skill: None,
-        });
-        report(&[
-            by,
-            text("a", true),
-            Item::Outcome(Outcome::Completed),
-            between,
-            text("c", true),
-            Item::Outcome(Outcome::Completed),
-            ended,
-            text("b", true),
-            Item::Outcome(Outcome::Completed),
-        ])
+        })
     };
-    let ours = woken(asked.clone(), user("me"));
-    assert_eq!(ours.unwrap(), "Turn completed.\n\nb");
-    assert_eq!(woken(user("me"), asked), None);
+    let turn = |by, answer, outcome| vec![by, text(answer, true), Item::Outcome(outcome)];
+    let done = |by, answer| turn(by, answer, Outcome::Completed);
+    let report =
+        |turns: &[Vec<Item>], awaited: &[usize]| super::session::report(&turns.concat(), awaited);
+    let first = || done(asked(), "a");
+    assert_eq!(report(&[first()], &[1]), None);
+    let all = "Turn completed.\n\na\n\nb";
+    let second = [first(), done(heard(1), "b")];
+    assert_eq!(report(&second, &[]).unwrap(), all);
+    assert_eq!(report(&second, &[1]), None);
+    // What was told is not told again.
+    let [one, two] = second;
+    let third = [one, two, done(asked(), "c")];
+    assert_eq!(report(&third, &[]).unwrap(), "Turn completed.\n\nc");
+    // A failure doesn't wait, nor does what came before it.
+    let failed = [first(), turn(asked(), "b", Outcome::Failed("raw".into()))];
+    let told = report(&failed, &[1]);
+    assert_eq!(told.unwrap(), "Turn failed: raw\n\na\n\nb");
+    let after = [&failed[..], &[done(heard(1), "c")]].concat();
+    assert_eq!(report(&after, &[]).unwrap(), "Turn completed.\n\nc");
+
+    // The user's turns and commands are their own, whenever they come.
+    let between = [first(), done(user("me"), "x"), done(heard(1), "b")];
+    assert_eq!(report(&between[..2], &[1]), None);
+    assert_eq!(report(&between, &[]).unwrap(), all);
+    let theirs = [done(user("me"), "x"), first()];
+    assert_eq!(report(&theirs, &[1]).unwrap(), "Turn completed.\n\na");
+    let theirs = [done(user("me"), "x"), first(), done(heard(1), "y")];
+    assert_eq!(report(&theirs, &[]), None);
+    // If they join, the parent still gets what it was yet to hear.
+    let joined = [first(), [vec![heard(1)], done(user("me"), "x")].concat()];
+    assert_eq!(
+        report(&joined, &[]).unwrap(),
+        "Turn ended. The user took part, so the answer went to them.\n\na"
+    );
 }
 
 #[test]

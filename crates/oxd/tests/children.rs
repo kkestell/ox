@@ -132,6 +132,25 @@ fn a_child_reports_each_turn_to_its_parent_and_takes_its_messages() {
 }
 
 #[test]
+fn a_child_reports_once_the_commands_it_started_have_ended() {
+    let (_dir, paths) = roots();
+    let _daemon = scripted(&paths, &[]);
+    start(&paths, "parent");
+    child(&paths, "tests", "wait");
+    received(&paths, "tests", 1);
+    let wait = json!({"command":"until [ -e go ]; do sleep 0.01; done; echo built",
+        "description":"Build", "background":true});
+    call(&paths, "tests", "shell", &wait).unwrap();
+    message(&paths, "tests", "building").unwrap();
+    common::idle(&paths, session(&paths, "tests").id);
+    fs::write(paths.state().join("tests/go"), []).unwrap();
+    let told = told(&paths, 1);
+    let [report] = &*told else { panic!("{told:?}") };
+    let [building, built] = ["building", "exit code 0"].map(|text| report.find(text).unwrap());
+    assert!(building < built, "{report}");
+}
+
+#[test]
 fn a_parent_chooses_a_childs_model_and_effort_from_those_the_user_allows() {
     let (_dir, paths) = roots();
     let daemon = scripted(&paths, &[]);
@@ -357,7 +376,8 @@ fn a_childs_agent_messages_its_parent_and_acts_only_while_it_runs() {
         call(&paths, "parent", "create_session", &arguments).unwrap()
     });
     let heading = "Message from parent-1, the session that started you, not from the user. \
-        Your answers go to it when your turn ends:";
+        Your answers go to it when your turn ends, but not while shell commands you started \
+        still run. Stop any you no longer need, and use send_message for what can’t wait:";
     let taken = received(&paths, "kid", 1);
     assert_eq!(taken, [format!("{heading}\\n\\none")]);
     let done = report("kid", "Turn completed.\\n\\nok");

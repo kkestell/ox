@@ -241,7 +241,10 @@ Every harness has ten Ox session tools:
 - `notify_user` — notify the user when the turn ends, if it would end quietly.
   Refused in a child's turn that answers its parent.
 
-Children report each turn's answers, failures, or interruptions to their parent.
+Children report their answers, failures, and interruptions to their parent when
+a turn ends. A child that ends a turn with its shell commands still running
+reports once they have ended and it has followed up, with everything it said
+since its last report. Failures and interruptions don't wait.
 If you join a delegated turn, you get the reply and the parent gets a completion
 notice. Children cannot start further sessions, and unrelated top-level sessions
 cannot message each other.

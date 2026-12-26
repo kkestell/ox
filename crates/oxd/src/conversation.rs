@@ -85,7 +85,8 @@ impl Conversation {
         // A child has no children, so a child's messages are its parent's.
         let sender = if self.session.parent.is_some() {
             "the session that started you, not from the user. Your answers go to it when your \
-             turn ends"
+             turn ends, but not while shell commands you started still run. Stop any you no \
+             longer need, and use send_message for what can’t wait"
         } else {
             "a session you started, not from the user"
         };

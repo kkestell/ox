@@ -135,6 +135,20 @@ fn items(db: &Connection, id: i64) -> Result<Vec<Item>> {
     Ok(items)
 }
 
+/// The work of session `id` that started each command whose end waits for its agent, even while
+/// it is paused.
+fn commands(db: &Connection, id: i64) -> Result<Vec<usize>> {
+    let mut query = db.prepare(
+        "SELECT json_extract(message, '$.from.Command.work') FROM inbox
+            WHERE session=? AND json_type(message, '$.from.Command') IS NOT NULL",
+    )?;
+    let mut works = Vec::new();
+    for work in query.query_map([id], |row| row.get::<_, i64>(0))? {
+        works.push(usize::try_from(work?)?);
+    }
+    Ok(works)
+}
+
 fn outputs(db: &Connection, id: i64) -> Result<Outputs> {
     let mut query = db.prepare("SELECT work, call, body FROM outputs WHERE session=?")?;
     let mut rows = query.query([id])?;
@@ -360,7 +374,8 @@ impl Store {
                     )?;
                     // Continued work reports once it ends.
                     if !matches!(state, State::Working(_))
-                        && let Some(text) = super::session::report(&items(&tx, id)?)
+                        && let Some(text) =
+                            super::session::report(&items(&tx, id)?, &commands(&tx, id)?)
                     {
                         report(&tx, id, &text)?;
                     }
@@ -770,7 +785,10 @@ impl Store {
         Ok(tx.commit()?)
     }
 
-    pub fn save(&self, id: i64, session: &Session) -> Result<()> {
+    /// Save `session`, whose ID is `id`, and any report to its parent. `running` has the work that
+    /// started each of its commands whose end is yet to become a message. Returns whether there
+    /// was a report.
+    pub fn save(&self, id: i64, session: &Session, running: Vec<usize>) -> Result<bool> {
         let unsaved = session.unsaved();
         let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
@@ -815,10 +833,21 @@ impl Store {
         if unsaved.paused {
             pause(&tx, id)?;
         }
-        for text in &unsaved.reports {
+        let mut reports = Vec::new();
+        if !unsaved.ended.is_empty() {
+            let mut awaited = running;
+            awaited.extend(commands(&tx, id)?);
+            let ended = unsaved.ended.iter();
+            reports.extend(ended.filter_map(|&outcome| {
+                super::session::report(&session.items[..=outcome], &awaited)
+            }));
+        }
+        reports.extend(unsaved.undelivered.clone());
+        for text in &reports {
             report(&tx, id, text)?;
         }
-        Ok(tx.commit()?)
+        tx.commit()?;
+        Ok(!reports.is_empty())
     }
 }
 
