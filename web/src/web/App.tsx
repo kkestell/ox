@@ -100,40 +100,19 @@ function Main() {
   );
 }
 
-/**
- * Where the detail's session or checkout is: on a phone `short`, or else its
- * path, and otherwise its branch, and its name if the session moved.
- */
-function Location({
-  cwd,
-  moved,
-  short,
-}: {
-  cwd: string;
-  moved: boolean;
-  short?: string;
-}) {
+/** The branch checked out at `cwd`, if it is in a repository. */
+function Branch({ cwd }: { cwd: string }) {
   const place = usePlace(cwd);
+  if (!place) return null;
+  const { head, unmerged } = place.checkout;
   return (
-    <div className={styles.location}>
-      {place && (
-        <p
-          className={styles.branch}
-          title={
-            place.checkout.unmerged > 0
-              ? `${place.checkout.head}, ${unmergedText(place)}`
-              : place.checkout.head
-          }
-        >
-          <GitBranch aria-label="Branch" />
-          <span>{place.checkout.head}</span>
-        </p>
-      )}
-      <p className={styles.directory} data-moved={moved} title={cwd}>
-        <span className={styles.folder}>in {folderName(cwd)}</span>
-        <bdi className={styles.path}>{short ?? cwd}</bdi>
-      </p>
-    </div>
+    <p
+      className={styles.branch}
+      title={unmerged > 0 ? `${head}, ${unmergedText(place)}` : head}
+    >
+      <GitBranch aria-label="Branch" />
+      <span>{head}</span>
+    </p>
   );
 }
 
@@ -142,9 +121,15 @@ function SessionLocation({ id }: { id: SessionId }) {
   const sessions = useStore((state) => state.server?.sessions);
   const session = sessions?.get(id);
   if (!sessions || !session) return null;
-  const { cwd, origin } = session;
-  const short = placeName(session, sessions);
-  return <Location cwd={cwd} moved={cwd !== origin} short={short} />;
+  const { cwd } = session;
+  return (
+    <>
+      <p className={styles.place} title={cwd}>
+        {placeName(session, sessions)}
+      </p>
+      <Branch cwd={cwd} />
+    </>
+  );
 }
 
 /**
@@ -364,7 +349,14 @@ export function App() {
           <div className={styles.heading}>
             <h1 className={styles.title}>{title}</h1>
             {sessionId !== null && <SessionLocation id={sessionId} />}
-            {checkout !== null && <Location cwd={checkout} moved={false} />}
+            {checkout !== null && (
+              <>
+                <p className={styles.path} title={checkout}>
+                  <bdi>{checkout}</bdi>
+                </p>
+                <Branch cwd={checkout} />
+              </>
+            )}
           </div>
           {sessionId !== null && (
             <HeaderButtons>

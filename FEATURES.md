@@ -172,8 +172,8 @@ stopping the work.
   children all start there from the next call on.
   - The agent program keeps running where the session started, with the
     instruction files it loaded there. Commands already running stay put.
-  - The sidebar keeps the session in its workspace. The header names the
-    directory it moved to.
+  - The sidebar keeps the session in its workspace. The header names
+    the workspace, and the directory if that is another.
   - A move outlasts parking and restarts of urd.
 
 ### Approvals
@@ -385,7 +385,7 @@ checklist.
 
 ### Transcript, usage, and notifications
 
-- Render Markdown in user prompts and highlight TOML.
+- Highlight TOML.
 - Show elapsed turn time.
 - Restore scroll position and expanded entries when reloading a transcript.
 - Show context usage and token counts.

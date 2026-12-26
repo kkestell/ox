@@ -127,16 +127,12 @@
   text-overflow: ellipsis;
 }
 
-.heading,
-.location {
+.heading {
   display: contents;
 }
 
-.directory[data-moved="false"] {
-  display: none;
-}
-
-.directory,
+.place,
+.path,
 .branch,
 .subtitle {
   flex: 0 1 auto;
@@ -244,29 +240,21 @@
     padding-inline: 0;
   }
 
-  .heading :is(.directory, .subtitle) {
+  .heading :is(.place, .path, .subtitle) {
     display: block;
     margin-block-start: var(--space-1);
     font-size: var(--text-xs);
   }
 
-  /* The path needs the room. The page of changes has it. */
+  /* The place needs the room. The page of changes has it. */
   .branch {
     display: none;
   }
 
   /* A path too long for the line loses its start, not the folder it ends in. */
-  .heading .directory {
+  .heading .path {
     direction: rtl;
     text-align: left;
-  }
-
-  .folder {
-    display: none;
-  }
-
-  .path {
-    display: inline;
   }
 
   .detail {

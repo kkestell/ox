@@ -257,7 +257,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   const checkout = join(root, "checks-plan");
   await mkdir(checkout);
   await callTool(server, "set_directory", { directory: checkout });
-  await tab.getByText("in checks-plan", { exact: true }).waitFor();
+  await tab.getByText(/ · checks-plan$/).waitFor();
   const command = "sleep 1000 # until stopped";
   await callTool(server, "shell", {
     command,
