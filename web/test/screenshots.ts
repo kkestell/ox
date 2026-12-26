@@ -214,8 +214,13 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   const fail = join(root, "data/ur/fail");
   await Bun.write(fail, "Not logged in\n");
   await draft("unlisted", "Check the model list");
+  // A failed refresh leaves the last list usable. Reload without that list.
+  await model.filter({ hasText: "Fixture" }).waitFor();
+  await tab.reload();
   await capture("17-models-error", button("Retry"));
   await rm(fail);
+  await button("Retry").click();
+  await model.filter({ hasText: "Fixture" }).waitFor();
 
   await button("Settings").click();
   const settings = tab.getByRole("dialog", { name: "Settings" });

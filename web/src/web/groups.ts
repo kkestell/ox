@@ -1,6 +1,6 @@
 // How the sidebar lays out sessions: grouped by workspace. No DOM here.
 
-import type { Offered, Picks } from "./offer";
+import type { Picks } from "./offer";
 import type { AgentId, SessionPhase, SessionSummary } from "./session";
 import type { ApprovalMode } from "../shared/urd";
 
@@ -11,8 +11,6 @@ export type Draft = {
   cwd: string;
   /** The agent it will start on. */
   agent: AgentId;
-  /** What each agent asked for it offers, so a model of any can be picked. */
-  offers: ReadonlyMap<AgentId, Offered>;
   /**
    * What the session will start on, once its agent says what it offers. Until
    * then, what the user last saw picked, if anything.

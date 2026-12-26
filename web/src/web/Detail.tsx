@@ -12,6 +12,7 @@ import { sendable } from "./model";
 import { ModelPicker } from "./ModelPicker";
 import { ModePicker } from "./ModePicker";
 import {
+  missingModel,
   modelGroups,
   narrowSettings,
   settingsAfter,
@@ -193,7 +194,7 @@ export function SessionDetail({ id }: { id: SessionId }) {
               groups={[{ agent, models, note: null }]}
               settings={picking}
               disabled={archived || !linked}
-              onOpen={() => void store.askEfforts(on)}
+              onOpen={() => void store.askAgent(on)}
               onModel={(_, model) => void store.switchModel(id, model)}
               onEffort={(effort) => void store.configure(id, "effort", effort)}
             />
@@ -219,7 +220,10 @@ export function DraftDetail({ draft }: { draft: Draft }) {
   const chosen = useStore((state) => state.server?.chosen) ?? [];
   const menu = useId();
   const current = places.find((place) => place.path === draft.cwd);
-  const offer = draft.offers.get(draft.agent);
+  const offers = useStore((state) => state.offers);
+  const offer = offers.get(draft.agent);
+  const missing = missingModel(offer, draft.picks);
+  const ready = useStore((state) => sendable(draft, state));
   const settings = narrowSettings(
     settingsOf(offer, draft.picks),
     draft.agent,
@@ -240,12 +244,18 @@ export function DraftDetail({ draft }: { draft: Draft }) {
     <div className={styles.detail} {...drop}>
       <div className={styles.spacer} />
       <div className={styles.bottom}>
+        {missing !== undefined && (
+          <p role="status" className={styles.notice}>
+            {missing} is no longer available. Choose another model to send this
+            draft.
+          </p>
+        )}
         {offer?.state === "failed" && (
           <div role="status" className={styles.notice}>
             <p>{offer.message}</p>
             <Button
               disabled={pending || !linked}
-              onClick={() => store.askModels(draft.id)}
+              onClick={() => store.askModels()}
             >
               Retry
             </Button>
@@ -298,7 +308,7 @@ export function DraftDetail({ draft }: { draft: Draft }) {
           directory={draft.cwd}
           placeholder="What should this session do?"
           readOnly={pending}
-          sendDisabled={!sendable(draft, agents) || !linked}
+          sendDisabled={!ready || !linked}
           onChange={(change) => store.editDraft(draft.id, change)}
           onSubmit={() => void store.submitDraft(draft.id)}
         />
@@ -306,11 +316,11 @@ export function DraftDetail({ draft }: { draft: Draft }) {
           <div className={styles.pickers}>
             <ModelPicker
               agent={agentOf(agents, draft.agent)}
-              groups={modelGroups(agents, draft.offers, chosen)}
+              groups={modelGroups(agents, offers, chosen)}
               settings={settings}
               busy={offer?.state === "asking" && "Loading models"}
               disabled={pending}
-              onOpen={() => store.askModels(draft.id)}
+              onOpen={() => store.askModels()}
               onModel={(agent, model) =>
                 store.chooseModel(draft.id, agent, model)
               }

@@ -188,8 +188,7 @@ class Page {
     const { route } = this.model.state;
     if (route.kind !== "draft") throw new Error("expected a draft");
     this.model.editDraft(route.id, { text: prompt });
-    const offer = () =>
-      this.model.state.drafts.get(route.id)?.offers.get(agent);
+    const offer = () => this.model.state.offers.get(agent);
     await this.until(() => offer()?.state === "offered");
     const models = offer();
     const first = models?.state === "offered" ? models.models[0]?.id : "";
@@ -577,9 +576,9 @@ test("a child nests under its parent, and each shows the other’s messages", as
   await page.until((state) => state.server?.watched?.phase === "running");
   // The user allows its model in the settings first.
   page.model.showSettings();
-  const offered = ({ settings }: State) =>
+  const offered = ({ settings, offers }: State) =>
     settings?.chosen.children.saved
-      ? rowsOf(settings.chosen.children, settings.offers.get("ur"), "ur").find(
+      ? rowsOf(settings.chosen.children, offers.get("ur"), "ur").find(
           ({ model }) => model.id === "test/reflect",
         )
       : undefined;

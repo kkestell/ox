@@ -32,7 +32,6 @@ export type Settings = {
   /** Tells one opening of the settings from the next. */
   id: number;
   chosen: Readonly<Record<Purpose, Chosen>>;
-  offers: ReadonlyMap<AgentId, Offered>;
   pairing: Pairing;
   /** Null until the server says. */
   sharing: Sharing | null;
@@ -49,11 +48,8 @@ export function keyOf({ harness, id }: HarnessModel) {
   return JSON.stringify([harness, id]);
 }
 
-/** The settings of `agents` as they open, with nothing known yet. */
-export function opened(id: number, agents: Iterable<AgentId>): Settings {
-  const offers = new Map<AgentId, Offered>(
-    [...agents].map((agent) => [agent, { state: "asking" }]),
-  );
+/** The settings as they open, with nothing known yet. */
+export function opened(id: number): Settings {
   const unread: Chosen = {
     saved: null,
     ticked: new Map(),
@@ -63,7 +59,6 @@ export function opened(id: number, agents: Iterable<AgentId>): Settings {
   return {
     id,
     chosen: { sessions: unread, children: unread },
-    offers,
     pairing: { state: "asking" },
     sharing: null,
   };

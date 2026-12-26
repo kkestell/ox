@@ -423,8 +423,10 @@ function shown(page: Page, id: string) {
 
 /** The value of each setting draft `id` will start on. */
 function picks(page: Page, id: string) {
-  const { agent, offers, picks } = shown(page, id);
-  return settingsOf(offers.get(agent), picks).map(({ value }) => value);
+  const { agent, picks } = shown(page, id);
+  return settingsOf(page.state.offers.get(agent), picks).map(
+    ({ value }) => value,
+  );
 }
 
 /** The session.create commands sent so far. */
@@ -490,8 +492,8 @@ test("a draft waits for its agent to say what it offers, and asks again on reque
   const page = new Page();
   page.connect(snapshot());
   const id = asking(page, "Go");
-  const ready = () => sendable(shown(page, id), page.state.server?.agents);
-  const offer = () => shown(page, id).offers.get("test");
+  const ready = () => sendable(shown(page, id), page.state);
+  const offer = () => page.state.offers.get("test");
   expect(offer()).toEqual({ state: "asking" });
   expect(ready()).toBeFalse();
   void page.model.submitDraft(id);
@@ -505,8 +507,8 @@ test("a draft waits for its agent to say what it offers, and asks again on reque
   expect(page.state.dialog).toBeNull();
   expect(ready()).toBeFalse();
 
-  page.model.askModels(id);
-  page.model.askModels(id);
+  page.model.askModels();
+  page.model.askModels();
   expect(asked(page)).toEqual(["test", "test"]);
   page.model.editDraft(id, { text: "Go on" });
   await answer(page);
@@ -518,7 +520,7 @@ test("a draft waits for its agent to say what it offers, and asks again on reque
 test("a session's agent is asked for its efforts once, and again after a failure", async () => {
   const page = new Page("/session/a");
   page.connect(snapshot(summary("a", "ready")));
-  const ask = () => void page.model.askEfforts("test");
+  const ask = () => void page.model.askAgent("test");
   ask();
   ask();
   expect(asked(page)).toEqual(["test"]);
@@ -599,7 +601,7 @@ test("a draft can take a model of any agent that has answered, on the effort las
   page.last("agent.models", "ur").resolve({ models: ofUr });
   await settled();
   expect(shown(page, id).picks).toEqual({});
-  expect(sendable(shown(page, id), page.state.server?.agents)).toBeFalse();
+  expect(sendable(shown(page, id), page.state)).toBeFalse();
   page.model.chooseModel(id, "ur", "ur/one");
   expect(picks(page, id)).toEqual(["ur/one", "high"]);
   own.resolve({ models });
@@ -617,18 +619,82 @@ test("a draft can take a model of any agent that has answered, on the effort las
   expect(asked(page)).toEqual(["test", "ur"]);
 });
 
-test("a new connection asks what the last one left unanswered", async () => {
+test("drafts, pickers and Settings share one request per agent", async () => {
+  const page = new Page();
+  page.connect({ ...snapshot(), agents: [agent, ur] });
+  const first = asking(page, "First");
+  const second = asking(page, "Second");
+  page.model.showSettings();
+  void page.model.askAgent("test");
+  expect(asked(page)).toEqual(["test", "ur"]);
+  await answer(page);
+  expect(page.state.offers.get("ur")).toEqual({ state: "offered", models });
+  expect(shown(page, first).picks).toEqual({});
+  page.model.closeSettings();
+  expect(picks(page, first)).toEqual(["small", "low"]);
+  expect(picks(page, second)).toEqual(picks(page, first));
+});
+
+test("a new draft can start during a refresh and a failed refresh keeps the list", async () => {
   const page = new Page();
   page.connect(snapshot());
-  const kept = await draft(page, "Answered");
-  const id = asking(page, "Unanswered");
-  page.disconnect();
-  page.last("agent.models").reject(new Error("The connection closed"));
-  await Bun.sleep(0);
+  const first = await draft(page, "First");
+  const id = asking(page, "Next");
+  expect(picks(page, id)).toEqual(["small", "low"]);
+  page.model.askModels();
+  expect(asked(page)).toEqual(["test", "test"]);
+  void page.model.submitDraft(id);
+  await settled();
+  expect(creates(page)).toMatchObject([
+    { settings: { model: "small", effort: "low" } },
+  ]);
+  page.last("agent.models").reject(new Error("Unavailable"));
+  await settled();
+  expect(sendable(shown(page, first), page.state)).toBeTrue();
+  expect(page.state.offers.get("test")).toEqual({ state: "offered", models });
+});
+
+test("a removed model waits for a replacement without changing another draft", async () => {
+  const page = new Page();
   page.connect(snapshot());
-  expect(asked(page)).toHaveLength(3);
+  const first = await draft(page, "First");
+  page.model.chooseModel(first, "test", "deep");
+  const other = asking(page, "Other");
+  page.model.chooseEffort(other, "high");
+  page
+    .last("agent.models")
+    .resolve({ models: models.filter(({ id }) => id !== "deep") });
+  await settled();
+  expect(shown(page, first).picks).toEqual({ model: "deep", effort: "medium" });
+  expect(picks(page, other)).toEqual(["small", "high"]);
+  expect(sendable(shown(page, other), page.state)).toBeTrue();
+  await page.model.submitDraft(first);
+  expect(creates(page)).toEqual([]);
+  page.model.chooseModel(first, "test", "plain");
+  expect(picks(page, first)).toEqual(["plain"]);
+  expect(sendable(shown(page, first), page.state)).toBeTrue();
+});
+
+test("a reconnect retries a lost first list once but keeps a list being refreshed", async () => {
+  const page = new Page();
+  page.connect(snapshot());
+  const first = asking(page, "First");
+  const second = asking(page, "Second");
+  const reconnect = async () => {
+    page.disconnect();
+    page.last("agent.models").reject(new Error("The connection closed"));
+    await settled();
+    page.connect(snapshot());
+  };
+  await reconnect();
+  expect(asked(page)).toEqual(["test", "test"]);
   await answer(page);
-  expect(picks(page, id)).toEqual(picks(page, kept));
+  expect(picks(page, first)).toEqual(["small", "low"]);
+  expect(picks(page, second)).toEqual(picks(page, first));
+  asking(page, "Refresh");
+  await reconnect();
+  expect(asked(page)).toHaveLength(3);
+  expect(sendable(shown(page, first), page.state)).toBeTrue();
 });
 
 test("an agent that offers no choice of model starts on its own", () => {
@@ -667,8 +733,10 @@ test("a draft's mode is what it sends, and New Session reuses only an untouched 
 test("a draft waits for the workspace it asked for, and keeps its own if refused", async () => {
   const page = new Page();
   page.connect(snapshot());
-  const id = await draft(page, "Go");
+  const id = asking(page, "Go");
   const added = page.model.addWorkspace("/other", id);
+  await answer(page);
+  expect(shown(page, id).picks).toEqual({});
   expect(page.last("workspace.add").command).toEqual({
     type: "workspace.add",
     path: "/other",
@@ -687,6 +755,7 @@ test("a draft waits for the workspace it asked for, and keeps its own if refused
 
   page.last("workspace.add").resolve({ path: "/other" });
   await added;
+  expect(picks(page, id)).toEqual(["small", "low"]);
   expect(page.state.drafts.get(id)).toMatchObject({
     cwd: "/other",
     pending: false,
@@ -1141,12 +1210,12 @@ test("a tick in the settings saves at once, one at a time, and is undone if refu
 
   page.model.closeSettings();
   page.model.showSettings();
-  // An answer to the first opening is not this one's.
-  page.sent
-    .find(({ command }) => command.type === "agent.models")
-    ?.resolve({ models });
-  await settled();
-  expect(page.state.settings?.offers.get("test")).toEqual({ state: "asking" });
+  // A save belongs to the first opening, but the model list is shared.
+  page.last("models.choose").reject(new Error("disk full"));
+  expect(asked(page)).toEqual(["test"]);
+  await answer(page);
+  expect(page.state.settings?.chosen.children.error).toBeNull();
+  expect(page.state.offers.get("test")).toEqual({ state: "offered", models });
 });
 
 /** The models chosen of an agent, as urd has them. */

@@ -10,7 +10,7 @@ import {
   type Settings,
   type Ticked,
 } from "./settings";
-import { store } from "./store";
+import { store, useStore } from "./store";
 import type { Purpose } from "../shared/urd";
 
 /** A model to choose and, once it is, the efforts it takes. */
@@ -103,7 +103,7 @@ function ModelList({
   agents,
 }: PageProps & { purpose: Purpose; description: string }) {
   const [filter, setFilter] = useState("");
-  const { offers } = settings;
+  const offers = useStore((state) => state.offers);
   const chosen = settings.chosen[purpose];
   const { saved, ticked, error } = chosen;
   return (

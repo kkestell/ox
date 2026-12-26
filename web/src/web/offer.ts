@@ -6,11 +6,18 @@ import type { Choice, HarnessModel, Model, Setting } from "../shared/urd";
 /** What an agent answers when asked which models it offers. */
 export type Offered =
   | { state: "asking" }
-  | { state: "offered"; models: readonly Model[] }
+  | { state: "offered"; models: readonly Model[]; refreshing?: true }
   | { state: "failed"; message: string };
 
 /** Values by setting ID. */
 export type Picks = Readonly<Record<string, string>>;
+
+/** The draft's model if its agent no longer offers it. */
+export function missingModel(offer: Offered | undefined, picks: Picks) {
+  const model = picks["model"];
+  if (model === undefined || offer?.state !== "offered") return undefined;
+  return offer.models.some(({ id }) => id === model) ? undefined : model;
+}
 
 /**
  * What to run on of `models`: the model `wanted`, or the first if it isn't
