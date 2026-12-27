@@ -37,6 +37,8 @@ fn a_family_leaves_nothing_behind_but_its_files() {
         &paths,
         starting(&paths, "other", HARNESS, &[], ApprovalMode::Yolo, "stay"),
     ));
+    // The session is also idle before its agent takes the first prompt.
+    received(&paths, "other", 1);
     common::idle(&paths, other);
     let kept = rows(&paths);
 
