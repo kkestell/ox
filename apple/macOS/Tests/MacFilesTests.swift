@@ -105,6 +105,9 @@ final class MacFilesTests: OxUITestCase {
         let dividers = app.descendants(matching: .any).matching(identifier: "pane-divider")
         drag("c.txt", to: at(app.prompt.frame.midX, window.midY))
         XCTAssertEqual(dividers.count, 1, "the chat takes no tab")
+        let narrow = app.prompt.frame.width
+        app.checkBoxes["files"].click()
+        eventually("the chat gets half of the room the panel leaves") { app.prompt.frame.width > narrow + 60 }
         let divider = dividers.firstMatch
         let x = divider.frame.midX
         divider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))

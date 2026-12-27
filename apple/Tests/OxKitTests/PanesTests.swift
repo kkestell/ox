@@ -193,16 +193,22 @@ import Testing
         #expect(chat() == 700, "it is as wide as it was")
     }
 
-    @Test func aDividerNeverJumpsToMakeRoom() {
+    @Test func theChatStaysUsableAsTheRoomChanges() {
         var panes = opened("a")
-        func drag(to x: CGFloat, of width: CGFloat) -> CGFloat {
-            let room = CGRect(x: 0, y: 0, width: width, height: 630)
-            panes.move(panes.layout(in: room, bar: 30).dividers[0], to: CGPoint(x: x, y: 300))
-            return panes.layout(in: room, bar: 30).chatWidth.rounded()
+        func room(_ width: CGFloat) -> CGRect { CGRect(x: 0, y: 0, width: width, height: 630) }
+        func chat(in width: CGFloat) -> CGFloat { panes.layout(in: room(width), bar: 30).chatWidth.rounded() }
+        func drag(to x: CGFloat, in width: CGFloat) {
+            panes.move(panes.layout(in: room(width), bar: 30).dividers[0], to: CGPoint(x: x, y: 300))
         }
-        #expect(drag(to: 200, of: 531) == 265, "narrower than its least, the chat stays")
-        #expect(drag(to: 300, of: 531) == 300)
-        #expect(drag(to: 200, of: 301) == 170, "with no room to give, both stay")
+        drag(to: 400, in: 1001)
+        #expect(chat(in: 1001) == 400)
+        #expect(chat(in: 531) == 320)
+        #expect(chat(in: 261) == 160, "with too little room for both, each has its part")
+        #expect(chat(in: 1001) == 400, "it is as wide as it was")
+        drag(to: 5000, in: 1001)
+        #expect(chat(in: 601) == 400, "the pane keeps its least room")
+        drag(to: 325, in: 531)
+        #expect(chat(in: 531) == 325, "a drag goes on from where it is")
     }
 
     @Test func theNextTabGoesAroundTheEnds() {

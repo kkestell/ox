@@ -663,7 +663,6 @@ export class Model {
     const changed = change(tabs);
     if (changed === tabs) return;
     this.set({ tabs: new Map(this.state.tabs).set(session, changed) });
-    this.reconcile();
   }
 
   private async answered<T>(ask: () => Promise<T>): Promise<Answer<T>> {

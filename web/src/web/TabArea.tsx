@@ -16,6 +16,7 @@ import type { SessionId } from "./session";
 import { store, useStore } from "./store";
 import styles from "./TabArea.module.css";
 import {
+  chatWidth,
   closeTab,
   keepTab,
   moveTab,
@@ -83,12 +84,14 @@ export function TabArea({
     state.onePane ? noTabs : tabsOf(state, session),
   );
   const area = useRef<HTMLDivElement>(null);
+  const chat = useRef<HTMLDivElement>(null);
   const { root, chatShare } = tabs;
   return (
     <div ref={area} className={styles.area}>
       <div
+        ref={chat}
         className={styles.chat}
-        style={{ flexBasis: percent(root ? chatShare : 1) }}
+        style={{ flexBasis: root ? chatWidth(tabs) : "100%" }}
       >
         {children}
       </div>
@@ -100,9 +103,10 @@ export function TabArea({
             value={{ now: Math.round(chatShare * 100), min: 0, max: 100 }}
             onStart={() => {
               const size = area.current?.getBoundingClientRect().width ?? 0;
+              const width = chat.current?.getBoundingClientRect().width ?? 0;
               return (travel) =>
-                store.arrange(session, (now) =>
-                  resizeChat(now, tabs, travel, size),
+                store.arrange(session, (tabs) =>
+                  resizeChat(tabs, width, travel, size),
                 );
             }}
           />

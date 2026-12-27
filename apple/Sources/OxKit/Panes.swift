@@ -303,6 +303,13 @@ extension Panes {
     private static let leastChat: CGFloat = 320
     private static let dividerWidth: CGFloat = 1
 
+    /// The width of the chat beside files, of the length they share: its share, but its least width
+    /// and that of a pane where both fit, and as much of less room as those are to each other.
+    private func chatWidth(of length: CGFloat) -> CGFloat {
+        let part = Self.leastChat / (Self.leastChat + Self.least.width)
+        return max(min(Self.leastChat, length * part), min(length * chatShare, length - Self.least.width))
+    }
+
     /// How the chat and the panes share `room`, each pane under a bar of that height.
     public func layout(in room: CGRect, bar: CGFloat) -> PaneLayout {
         var layout = PaneLayout()
@@ -344,7 +351,7 @@ extension Panes {
             return layout
         }
         let length = max(0, room.width - Self.dividerWidth)
-        layout.chatWidth = length * chatShare
+        layout.chatWidth = chatWidth(of: length)
         let (_, rest) = room.divided(atDistance: layout.chatWidth, from: .minXEdge)
         let (divider, files) = rest.divided(atDistance: Self.dividerWidth, from: .minXEdge)
         let (low, high) = (room.minX + Self.leastChat, room.maxX - Self.dividerWidth - Self.least(root).width)

@@ -103,15 +103,11 @@
   align-items: center;
   min-width: 0;
   height: 100%;
-  padding: 0 var(--space-5);
+  padding: 0 var(--space-1) 0 var(--space-5);
   border: none;
   background: transparent;
   color: inherit;
   font: inherit;
-}
-
-.tab:not(:last-child) {
-  padding-inline-end: var(--space-1);
 }
 
 .tab svg {
@@ -129,7 +125,6 @@
 }
 
 .close {
-  --icon-button-color: var(--color-label-secondary);
   height: 100%;
 }
 

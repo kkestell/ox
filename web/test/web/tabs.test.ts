@@ -115,6 +115,7 @@ test("a file shows its source until it closes, wherever its tab is", () => {
   expect([...closeTab(tabs, b).asSource]).toEqual([]);
   // Another file takes its place.
   expect([...openFile(tabs, c).asSource]).toEqual([]);
+  expect(activeTab(toggleSource(three, d))).toBe(d);
 });
 
 test("a tab moves among the tabs of any pane, and stays there", () => {
@@ -196,7 +197,7 @@ test("a divider stops where a pane on either side would get too small", () => {
 
 test("the chat grows until a pane beside it, or it, would get too small", () => {
   const share = (tabs: Tabs, travel: number, size = 1000) =>
-    resizeChat(tabs, tabs, travel, size).chatShare;
+    resizeChat(tabs, size / 2, travel, size).chatShare;
   const one = having(a);
   expect(share(one, 100)).toBeCloseTo(0.6);
   expect(share(one, -1000)).toBeCloseTo(0.32);
@@ -206,6 +207,6 @@ test("the chat grows until a pane beside it, or it, would get too small", () => 
   // With no room to give, it stays.
   expect(share(one, 50, 300)).toBe(0.5);
   // It is as wide once files open again.
-  const resized = closeTab(resizeChat(one, one, 100, 1000), a);
+  const resized = closeTab(resizeChat(one, 500, 100, 1000), a);
   expect(openFile(resized, b).chatShare).toBeCloseTo(0.6);
 });

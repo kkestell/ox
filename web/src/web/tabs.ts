@@ -215,10 +215,14 @@ export function closeTab(tabs: Tabs, tab: Tab): Tabs {
   return pane ? forget(without(tabs, pane, tab), tab) : tabs;
 }
 
-/** Shows the source of the open Markdown file `tab`, or its preview again. */
+/**
+ * Shows the source of the open Markdown file `tab`, or its preview again, and
+ * makes its pane the active one.
+ */
 export function toggleSource(tabs: Tabs, tab: Tab): Tabs {
-  if (tabs.asSource.has(tab)) return forget(tabs, tab);
-  return { ...tabs, asSource: new Set(tabs.asSource).add(tab) };
+  const shown = showTab(tabs, tab);
+  if (tabs.asSource.has(tab)) return forget(shown, tab);
+  return { ...shown, asSource: new Set(tabs.asSource).add(tab) };
 }
 
 /**
@@ -328,18 +332,28 @@ export function shareAfter(split: Split, travel: number, size: number) {
 }
 
 /**
- * `tabs` with the chat, which had the share it has in `before`, grown by
- * `travel` of the `size` pixels it and the files share.
+ * The CSS width of the chat beside files: its share, but its least width and
+ * that of a pane where both fit, and as much of less room as those are to
+ * each other.
+ */
+export function chatWidth({ chatShare }: Tabs) {
+  const part = leastChat / (leastChat + least.x);
+  return `max(min(${leastChat}px, ${part * 100}%), min(${chatShare * 100}%, 100% - ${least.x}px))`;
+}
+
+/**
+ * `tabs` with the chat, which was `width` pixels wide, grown by `travel` of the
+ * `size` pixels it and the files share.
  */
 export function resizeChat(
   tabs: Tabs,
-  before: Tabs,
+  width: number,
   travel: number,
   size: number,
 ): Tabs {
   const files = tabs.root ? leastOf(tabs.root, "x") : 0;
   const both = [leastChat, files] as const;
-  return { ...tabs, chatShare: grown(before.chatShare, travel, size, both) };
+  return { ...tabs, chatShare: grown(width / size, travel, size, both) };
 }
 
 /** Gives the first part of the split with the ID `id` the share `share`. */
