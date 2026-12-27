@@ -304,6 +304,8 @@ public final class Store {
     @ObservationIgnored private var reader: Task<Void, Never>?
     // pace is how long reader waits after each apply before taking the
     // lines read meanwhile, so a burst costs at most one view update per pace.
+    // It doesn't wait while a part of a conversation loads, which shows only
+    // once all of it is here.
     private static let pace: Duration = .milliseconds(50)
     @ObservationIgnored private let retryDelay: Duration
     @ObservationIgnored private let notifier: (any Notifier)?
@@ -362,7 +364,7 @@ public final class Store {
                 self?.connected(connection)
                 while let lines = await connection.next() {
                     self?.apply(lines, from: connection)
-                    try await Task.sleep(for: Store.pace)
+                    if self?.isLoadingConversation != true { try await Task.sleep(for: Store.pace) }
                 }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -551,6 +553,12 @@ public final class Store {
         guard case .live(let id, let live) = transcript, live.hasEarlier, earlier == nil, let connection else { return }
         let span = Span.earlier(before: live.first, count: pageEntries)
         earlier = Opening(id: connection.send(.openConversation(session: id, span)))
+    }
+
+    // isLoadingConversation is whether the selected session's conversation or
+    // an earlier page of it is on its way.
+    private var isLoadingConversation: Bool {
+        if case .loading = transcript { true } else { earlier != nil }
     }
 
     // converse applies a line of the selected session's conversation.

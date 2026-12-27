@@ -19,13 +19,38 @@ struct CodeText: View {
         } else {
             drawableParts(code).map { Text(verbatim: String($0)) }
         }
-        Stacked(texts: texts).font(font)
+        DrawnNearby { Stacked(texts: texts).font(font) }
             .task(id: code) {
                 guard let parts = await highlightedParts(code, language: language), !Task.isCancelled else { return }
                 colored = (code, parts)
             }
     }
 }
+
+// DrawnNearby draws its content only near what the scroll view it is in shows,
+// and otherwise just keeps its place. SwiftUI holds the picture of all it has
+// drawn, on screen or not, which for the code of a long session is over 1 GB.
+private struct DrawnNearby<Content: View>: View {
+    @ViewBuilder let content: Content
+    @State private var drawn = false
+
+    var body: some View {
+        content.hidden()
+            .overlay { if drawn { content } }
+            .onGeometryChange(for: Distance.self) { proxy in
+                guard let shown = proxy.bounds(of: .scrollView(axis: .vertical)) else { return .near }
+                let away = max(shown.minY - proxy.size.height, -shown.maxY)
+                return away < shown.height ? .near : away < 3 * shown.height ? .between : .far
+            } action: { distance in
+                if distance != .between { drawn = distance == .near }
+            }
+    }
+}
+
+// Distance is how far content is from what its scroll view shows. Between near
+// and far, content stays as it is, so scrolling back and forth doesn't draw it
+// anew each time.
+private enum Distance { case near, between, far }
 
 // PlainText is text as it is, however large.
 struct PlainText: View {

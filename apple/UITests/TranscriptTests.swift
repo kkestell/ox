@@ -90,11 +90,17 @@ final class TranscriptTests: OxUITestCase {
         expectGone(jump)
         expectAtNewest()
 #if os(iOS)
-        // Tap the status-bar clock, away from the Dynamic Island.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0)).withOffset(CGVector(dx: 0, dy: 30)).tap()
+        // Tap the status-bar clock, away from the Dynamic Island. Each tap goes
+        // to the first row laid out, which brings in earlier ones.
+        let clock = app.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0)).withOffset(CGVector(dx: 0, dy: 30))
+        clock.tap()
         expectExists(jump, "the status-bar tap offers the way back")
-        let first = app.rows("input").firstMatch
-        eventually("the first row is in view") { first.isHittable }
+        let first = app.staticTexts["Line 1."]
+        eventually("tapping again reaches the first row", timeout: 30) {
+            if first.isHittable { return true }
+            clock.tap()
+            return false
+        }
         RunLoop.current.run(until: .now.addingTimeInterval(3))
         XCTAssertTrue(first.isHittable, "the view holds still at the top as output streams below")
         activate(jump)

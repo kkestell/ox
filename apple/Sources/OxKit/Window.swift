@@ -22,7 +22,7 @@ public struct Window: Sendable, Equatable {
     // not laid them out yet.
     public private(set) var extending = false
 
-    public init(minimum: Int = Self.step) {
+    public init(minimum: Int) {
         self.minimum = minimum
         following = .sized(minimum)
     }
