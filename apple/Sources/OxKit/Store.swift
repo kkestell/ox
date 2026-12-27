@@ -227,6 +227,9 @@ public final class Store {
     public private(set) var pairing: Loaded<DevicePairing>?
     // section is the part of the session list the sidebar shows.
     public var section: SidebarSection = .workspaces
+    // sidebarTop is the ID of the row at the top of the iPhone's sidebar, where
+    // it starts when it shows again after another computer's.
+    @ObservationIgnored public var sidebarTop: (any Hashable)?
     // collapsed are the workspaces the user closed in the sidebar, which
     // collapsedFile keeps across launches.
     public private(set) var collapsed: Set<SidebarGroup> = []
@@ -389,6 +392,7 @@ public final class Store {
 
     // failedToConnect shows why a dial failed and schedules the next, unless
     // the computer does not pair with the device, which no later dial changes.
+    // Then the listing goes too, so the error shows in its place.
     private func failedToConnect(_ error: any Error) {
         reader = nil
         #if os(macOS)
@@ -403,7 +407,10 @@ public final class Store {
         #else
         link = .down(error: "\(error)")
         #endif
-        if error is Unpaired { return }
+        if error is Unpaired {
+            listing = nil
+            return
+        }
         scheduleRetry()
     }
 

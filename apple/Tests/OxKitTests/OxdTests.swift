@@ -358,6 +358,7 @@ private final class App {
         try await waitUntil { phone.listing != nil }
         app.store.unpairDevices()
         try await waitUntil { if case .down(let error?) = phone.link { error.contains("not paired") } else { false } }
+        #expect(phone.listing == nil, "the error shows in place of the sessions")
         phone.suspend()
     }
 }

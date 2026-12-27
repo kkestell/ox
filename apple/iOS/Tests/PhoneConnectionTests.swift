@@ -52,13 +52,7 @@ final class PhoneConnectionTests: OxUITestCase {
         addTeardownBlock { @MainActor in first.stop() }
         let second = try Fixture.start(Spec(workspaces: [WorkspaceSpec(name: "beta")]))
         addTeardownBlock { @MainActor in second.stop() }
-        // Two addresses of the host tell the computers apart.
-        let near = try XCTUnwrap(first.pairing, "run make test-ios")
-        let far = try XCTUnwrap(second.pairing).replacingOccurrences(of: "127.0.0.1", with: "localhost")
-        app = XCUIApplication()
-        app.launchArguments = ["-pairing", "\(near) \(far)"]
-        app.launch()
-        addTeardownBlock { @MainActor in self.app.terminate() }
+        try openBoth(first, second)
         let alpha = app.workspace(try XCTUnwrap(first.workspaces["alpha"]).id)
         let beta = app.workspace(try XCTUnwrap(second.workspaces["beta"]).id)
 
@@ -88,6 +82,43 @@ final class PhoneConnectionTests: OxUITestCase {
         remove.tap()
         expectExists(alpha, "the computer left shows")
         expect(menu, "label CONTAINS '127.0.0.1'")
+    }
+
+    func testAComputersSidebarComesBackAsItWasLeft() throws {
+        continueAfterFailure = false
+        let names = (10..<40).map { "project\($0)" }
+        let first = try Fixture.start(Spec(workspaces: names.map { WorkspaceSpec(name: $0) }))
+        addTeardownBlock { @MainActor in first.stop() }
+        let second = try Fixture.start(Spec(workspaces: [WorkspaceSpec(name: "beta")]))
+        addTeardownBlock { @MainActor in second.stop() }
+        try openBoth(first, second)
+        let top = app.workspace(try XCTUnwrap(first.workspaces["project10"]).id)
+        expectExists(top)
+        app.swipeUp()
+        expectGone(top, "the sidebar scrolls")
+        let shown = try XCTUnwrap(first.workspaces.values.map { app.workspace($0.id) }.first { $0.exists && $0.isHittable })
+        let place = shown.frame.minY
+
+        let menu = app.buttons["computer"]
+        show("localhost", from: menu)
+        expectExists(app.workspace(try XCTUnwrap(second.workspaces["beta"]).id))
+        show("127.0.0.1", from: menu)
+        expectExists(shown, "the rows in view come back")
+        // The list starts at a whole row.
+        XCTAssertEqual(shown.frame.minY, place, accuracy: 23)
+    }
+
+    // openBoth launches Ox paired with both, told apart by two addresses of
+    // the host: the first at 127.0.0.1, which shows, and the second at
+    // localhost.
+    private func openBoth(_ first: Fixture, _ second: Fixture) throws {
+        let near = try XCTUnwrap(first.pairing, "run make test-ios")
+        let far = try XCTUnwrap(second.pairing).replacingOccurrences(of: "127.0.0.1", with: "localhost")
+        let app = XCUIApplication()
+        app.launchArguments = ["-pairing", "\(near) \(far)"]
+        app.launch()
+        self.app = app
+        addTeardownBlock { @MainActor in app.terminate() }
     }
 
     private func show(_ computer: String, from menu: XCUIElement) {
