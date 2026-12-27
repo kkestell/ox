@@ -356,7 +356,8 @@ cannot message each other.
 
 - Run Ox with `make install`. It serves the page on localhost and runs the
   per-user daemon, `oxd`, which the page reaches over a private Unix socket. Run
-  it again to update and restart both, even from a session in Ox.
+  it again to update both and restart those that changed, even from a session in
+  Ox. `make install-all` updates the Mac and iPhone apps too.
   - It installs `ox`, `oxd` and `ox-agent` in `~/.local/bin`, and has launchd run
     the first two from each login. It needs macOS.
   - Run Ox from a checkout with `make dev`. While Ox is installed, set

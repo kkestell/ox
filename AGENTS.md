@@ -12,7 +12,7 @@ The native app in `apple/` and the web app in `web/` have the same features, lay
 
 ## Features and other nontrivial work
 
-Use the `ox-feature` skill, in `.ox/skills/ox-feature/SKILL.md`, to build a new feature or do any other nontrivial work, even if the user doesn't name it. Write no code until the user approves the plan, and integrate nothing until they say so.
+Use the `ox-feature` skill, in `.ox/skills/ox-feature/SKILL.md`, to build a new feature or do any other nontrivial work, even if the user doesn't name it. Write no code until the user approves the plan. Once the fixes they choose from the code review are in, merge into `main` without asking, then ask whether to install.
 
 ## Task worktrees
 
@@ -22,6 +22,10 @@ Use Git for version control. The main checkout, `ox`, stays on `main`.
 2. In the worktree, run `git add --all`, check `git status` and read the full `git diff --cached`. Delete every line the task does not need, verify the result and run `git commit -m "<imperative summary>"`.
 3. If `main` has moved, run `git merge main` in the worktree, resolve conflicts in the files and run the required checks on the combined result. Then, from a clean main checkout, run `git merge --ff-only <task>`.
 4. Once the result is integrated, run `git worktree remove ../ox-<task>` and `git branch -d <task>` from the main checkout.
+
+## Installing
+
+`make install-all`, run from the main checkout, installs the latest build on this Mac and the user's iPhone, and restarts `oxd` if it changed. Run it only when the user says to: the restart interrupts every session, yours included. It comes last, so when Ox continues your turn, the install is done. Don't run it again.
 
 ## Design rules
 

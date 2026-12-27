@@ -16,11 +16,12 @@ screenshots: web-deps
 	cargo build --locked -p oxd -p ox-native --target-dir "$(CARGO_TARGET_DIR)"
 	cd web && bun run test/screenshots.ts "$(abspath $(CARGO_TARGET_DIR))/debug/oxd" "$(abspath $(SCREENSHOTS_DIR))"
 
-# Install Ox in ~/.local/bin and have launchd run it, restarting it if it is running. Needs macOS.
+# Install Ox in ~/.local/bin and have launchd run it, restarting what changed. Needs macOS.
 .PHONY: install
 install: web-deps
 	cargo build --release --locked -p oxd -p ox-native --target-dir "$(CARGO_TARGET_DIR)"
 	cd web && bun build --compile --production src/index.ts --outfile "$(abspath $(CARGO_TARGET_DIR))/release/ox"
+	scripts/sign.sh --identifier com.kkestell.oxd "$(CARGO_TARGET_DIR)/release/oxd"
 	mkdir -p ~/.local/bin
 	cd "$(CARGO_TARGET_DIR)/release" && install -S ox oxd ox-agent ~/.local/bin
 	python3 scripts/install.py
@@ -42,6 +43,14 @@ install-mac:
 .PHONY: install-ios
 install-ios:
 	python3 scripts/install-ios.py
+
+# Install all of Ox: the iPhone app, the Mac app, and ox and oxd. Those go last, since restarting oxd
+# stops the session that runs this.
+.PHONY: install-all
+install-all:
+	$(MAKE) install-ios
+	$(MAKE) install-mac
+	$(MAKE) install
 
 # Run the Mac or iPhone app of this checkout against an oxd of its own, seeded with sample sessions
 # that reply from a script. SELECT opens the session with that title. Needs Xcode.
