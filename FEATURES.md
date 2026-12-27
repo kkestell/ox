@@ -4,8 +4,6 @@ Ox is a local web app for running coding agents. You can work in several
 sessions at once, delegate tasks to other agents, and close the browser without
 stopping the work.
 
-- [Implemented](#implemented) — available now.
-
 ## Implemented
 
 ### Workspaces and sessions
