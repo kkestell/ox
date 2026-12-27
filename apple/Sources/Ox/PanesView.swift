@@ -2,13 +2,14 @@
 import OxKit
 import SwiftUI
 
-// PanesView shows the selected session's chat and the files opened from it as
-// the store's panes arrange them. Each pane has a bar of tabs over what the one
-// it shows holds. With no file open, the chat has all the room, without a bar.
+// PanesView shows the selected session's chat in a column of its own, and right
+// of it the files opened, as the store's panes arrange them. Each pane has a bar
+// of tabs over what the one it shows holds. With no file open, the chat has all
+// the room.
 //
-// Every tab's contents stay in place in one flat stack, sized as the layout says
-// and hidden while another tab covers them. So the chat and the files keep their
-// scroll positions and selections as tabs move.
+// Every file's contents stay in place in one flat stack, sized as the layout says
+// and hidden while another tab covers them. So the files keep their scroll
+// positions and selections as tabs move.
 struct PanesView: View {
     let store: Store
 
@@ -40,47 +41,44 @@ private struct PanesHostingView: NSViewRepresentable {
 
 private struct PaneStack: View {
     let store: Store
-    // toolbar is the height of the window's toolbar. The chat scrolls under it
-    // while alone, and panes begin below it.
+    // toolbar is the height of the window's toolbar. The chat scrolls under it,
+    // and panes begin below it.
     let toolbar: CGFloat
     @State private var drag: TabDrag?
     // tabs are the frames of the tabs in the panes' space.
-    @State private var tabs: [PaneTab: CGRect] = [:]
+    @State private var tabs: [String: CGRect] = [:]
 
     var body: some View {
         GeometryReader { proxy in
             let panes = store.panes
             let whole = CGRect(origin: .zero, size: proxy.size)
             let layout = panes.layout(in: whole.divided(atDistance: toolbar, from: .minYEdge).remainder, bar: barHeight)
-            let barred = !panes.files.isEmpty
             ZStack(alignment: .topLeading) {
-                SessionHostingView(store: store, shown: panes.shows(.chat))
-                    .placed(in: barred ? layout.contents(of: .chat, in: panes) : whole)
+                SessionHostingView(store: store)
+                    .placed(in: whole.divided(atDistance: layout.chatWidth, from: .minXEdge).slice)
                 ForEach(panes.files.sorted(), id: \.self) { path in
-                    let shown = panes.shows(.file(path))
-                    FileView(store: store, path: path, shown: shown)
+                    let shown = panes.shows(path)
+                    FileView(store: store, path: path, shown: shown, asSource: panes.asSource.contains(path))
                         .opacity(shown ? 1 : 0)
                         .allowsHitTesting(shown)
                         .accessibilityHidden(!shown)
-                        .placed(in: layout.contents(of: .file(path), in: panes))
+                        .placed(in: layout.contents(of: path, in: panes))
                 }
                 // A file open in two sessions has its own place in each.
                 .id(store.selectedSession)
-                if barred {
-                    ForEach(panes.panes) { pane in
-                        TabBar(store: store, pane: pane, active: pane.id == panes.active, drag: { tab, point in
-                            drag = point.map { TabDrag(tab: tab, point: $0) }
-                        }, drop: { tab, point in
-                            drag = nil
-                            if let target = panes.target(of: tab, at: point, in: layout, tabs: tabs) {
-                                store.arrange { $0.drop(tab, on: target) }
-                            }
-                        })
-                        .placed(in: layout.bars[pane.id]!)
-                    }
-                    ForEach(layout.dividers) { divider in
-                        DividerHandle(divider: divider) { point in store.arrange { $0.move(divider, to: point) } }
-                    }
+                ForEach(panes.panes) { pane in
+                    TabBar(store: store, pane: pane, active: pane.id == panes.active, drag: { tab, point in
+                        drag = point.map { TabDrag(tab: tab, point: $0) }
+                    }, drop: { tab, point in
+                        drag = nil
+                        if let target = panes.target(of: tab, at: point, in: layout, tabs: tabs) {
+                            store.arrange { $0.drop(tab, on: target) }
+                        }
+                    })
+                    .placed(in: layout.bars[pane.id]!)
+                }
+                ForEach(layout.dividers) { divider in
+                    DividerHandle(divider: divider) { point in store.arrange { $0.move(divider, to: point) } }
                 }
                 if let drag {
                     if let target = panes.target(of: drag.tab, at: drag.point, in: layout, tabs: tabs) {
@@ -101,7 +99,7 @@ private struct PaneStack: View {
             }
             .background {
                 PressMonitor { point in
-                    guard barred, let pane = layout.pane(at: point), pane != store.panes.active else { return }
+                    guard let pane = layout.pane(at: point), pane != store.panes.active else { return }
                     store.arrange { $0.activate(pane) }
                 }
             }
@@ -117,14 +115,14 @@ private let barHeight: CGFloat = 32
 private let panesSpace = "panes"
 
 private struct TabDrag {
-    let tab: PaneTab
+    let tab: String
     let point: CGPoint
 }
 
 private struct TabFrames: PreferenceKey {
-    static let defaultValue: [PaneTab: CGRect] = [:]
+    static let defaultValue: [String: CGRect] = [:]
 
-    static func reduce(value: inout [PaneTab: CGRect], nextValue: () -> [PaneTab: CGRect]) {
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
         value.merge(nextValue()) { $1 }
     }
 }
@@ -136,29 +134,40 @@ private extension View {
     }
 }
 
-// TabBar is a pane's tabs in a row, which scrolls once they overflow.
+// TabBar is a pane's tabs in a row, which scrolls once they overflow, and what
+// switches the Markdown file shown between its preview and its source.
 private struct TabBar: View {
     let store: Store
     let pane: Pane
     // active is whether files open in this pane.
     let active: Bool
     // drag tells where a tab is dragged, and nil once that ends.
-    let drag: (PaneTab, CGPoint?) -> Void
-    let drop: (PaneTab, CGPoint) -> Void
+    let drag: (String, CGPoint?) -> Void
+    let drop: (String, CGPoint) -> Void
 
     var body: some View {
-        ScrollViewReader { scroller in
-            ScrollView(.horizontal) {
-                HStack(spacing: 0) {
-                    ForEach(pane.tabs, id: \.self) { tab in
-                        TabButton(
-                            store: store, tab: tab, shown: tab == pane.shown,
-                            ephemeral: tab == pane.ephemeral.map(PaneTab.file), active: active, drag: drag, drop: drop)
+        HStack(spacing: 0) {
+            ScrollViewReader { scroller in
+                ScrollView(.horizontal) {
+                    HStack(spacing: 0) {
+                        ForEach(pane.tabs, id: \.self) { tab in
+                            TabButton(
+                                store: store, tab: tab, shown: tab == pane.shown,
+                                ephemeral: tab == pane.ephemeral, active: active, drag: drag, drop: drop)
+                        }
                     }
                 }
+                .scrollIndicators(.never)
+                .onChange(of: pane.shown, initial: true) { scroller.scrollTo(pane.shown) }
             }
-            .scrollIndicators(.never)
-            .onChange(of: pane.shown, initial: true) { scroller.scrollTo(pane.shown) }
+            if isMarkdown(pane.shown) {
+                PreviewToggle(asSource: store.panes.asSource.contains(pane.shown)) {
+                    store.arrange { $0.toggleSource(pane.shown) }
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .padding(.horizontal, 8)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(.bar)
@@ -170,12 +179,12 @@ private struct TabBar: View {
 
 private struct TabButton: View {
     let store: Store
-    let tab: PaneTab
+    let tab: String
     let shown: Bool
     let ephemeral: Bool
     let active: Bool
-    let drag: (PaneTab, CGPoint?) -> Void
-    let drop: (PaneTab, CGPoint) -> Void
+    let drag: (String, CGPoint?) -> Void
+    let drop: (String, CGPoint) -> Void
     @State private var hovering = false
     // point is where the tab is dragged. It resets if the drag is cancelled.
     @GestureState private var point: CGPoint?
@@ -184,32 +193,28 @@ private struct TabButton: View {
         HStack(spacing: 4) {
             TabLabel(tab: tab, ephemeral: ephemeral)
                 .foregroundStyle(shown && active ? .primary : .secondary)
-            if case .file(let path) = tab {
-                Button {
-                    store.arrange { $0.close(path) }
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.caption2.weight(.semibold))
-                        .frame(width: 18, height: 18)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.borderless)
-                .opacity(shown || hovering ? 1 : 0)
-                .help("Close \(tab.name)")
-                .accessibilityLabel("Close \(tab.name)")
+            Button {
+                store.arrange { $0.close(tab) }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption2.weight(.semibold))
+                    .frame(width: 18, height: 18)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.borderless)
+            .opacity(shown || hovering ? 1 : 0)
+            .help("Close \(name(tab))")
+            .accessibilityLabel("Close \(name(tab))")
         }
         .padding(.leading, 12)
-        .padding(.trailing, tab == .chat ? 12 : 6)
+        .padding(.trailing, 6)
         .frame(maxHeight: .infinity)
         .background(.quaternary.opacity(shown ? 1 : 0))
         .overlay(alignment: .trailing) { Divider() }
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture { store.arrange { $0.show(tab) } }
-        .simultaneousGesture(TapGesture(count: 2).onEnded {
-            if case .file(let path) = tab { store.arrange { $0.keep(path) } }
-        })
+        .simultaneousGesture(TapGesture(count: 2).onEnded { store.arrange { $0.keep(tab) } })
         .gesture(
             DragGesture(minimumDistance: 4, coordinateSpace: .named(panesSpace))
                 .updating($point) { value, point, _ in point = value.location }
@@ -222,29 +227,28 @@ private struct TabButton: View {
         }
         .help(tooltip)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(tab.name)
+        .accessibilityLabel(name(tab))
         .accessibilityAddTraits(shown ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { store.arrange { $0.show(tab) } }
-        .accessibilityIdentifier("tab-\(tab.name)")
+        .accessibilityIdentifier("tab-\(name(tab))")
     }
 
     // tooltip is the file's path from where the session works.
     private var tooltip: String {
-        guard case .file(let path) = tab, let session = store.selectedSession,
-            let directory = store.listing?.sessions[session]?.directory
-        else { return tab.name }
-        return shortPath(path, in: directory)
+        guard let session = store.selectedSession, let directory = store.listing?.sessions[session]?.directory
+        else { return name(tab) }
+        return shortPath(tab, in: directory)
     }
 }
 
 // TabLabel is a tab's icon and name, in italics for one that the next file
 // replaces.
 private struct TabLabel: View {
-    let tab: PaneTab
+    let tab: String
     let ephemeral: Bool
 
     var body: some View {
-        Label(tab.name, systemImage: tab == .chat ? "bubble.left" : "doc")
+        Label(name(tab), systemImage: "doc")
             .labelStyle(.titleAndIcon)
             .italic(ephemeral)
             .lineLimit(1)
@@ -253,14 +257,7 @@ private struct TabLabel: View {
     }
 }
 
-private extension PaneTab {
-    var name: String {
-        switch self {
-        case .chat: "Chat"
-        case .file(let path): URL(filePath: path).lastPathComponent
-        }
-    }
-}
+private func name(_ path: String) -> String { URL(filePath: path).lastPathComponent }
 
 // DividerHandle is a line between panes, with room around it to drag it by.
 private struct DividerHandle: View {

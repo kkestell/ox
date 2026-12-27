@@ -57,6 +57,9 @@ private struct ModelPicker: View {
                         section(group) { Text($0.name).tag(ModelChoice(harness: group.id, model: $0.id)) }
                     }
                 }
+                // The one style with neither lines between rows nor one under the
+                // header at the top.
+                .listStyle(.sidebar)
                 .scrollContentBackground(.hidden)
                 .overlay { if groups.isEmpty { ContentUnavailableView.search(text: search) } }
                 EffortSlider(store: store, session: session, picking: picking)
@@ -93,7 +96,10 @@ private struct ModelPicker: View {
             if let note = group.note { Text(note).foregroundStyle(.secondary) }
             ForEach(group.models, id: \.id, content: row)
         } header: {
-            Label { Text(group.harness.name) } icon: { HarnessIcon(harness: group.id) }
+            Label { Text(group.harness.name) } icon: {
+                // The sidebar style would tint it.
+                HarnessIcon(harness: group.id).foregroundStyle(Color.primary)
+            }
         }
     }
 

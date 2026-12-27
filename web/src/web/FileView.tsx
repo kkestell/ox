@@ -1,11 +1,13 @@
-import { LoaderCircle, TriangleAlert } from "lucide-react";
+import { Code, Eye, LoaderCircle, TriangleAlert } from "lucide-react";
 import { useMemo } from "react";
 import { mediaType } from "../shared/images";
+import { IconButton } from "./Button";
 import { classNames } from "./classNames";
 import { EmptyState } from "./EmptyState";
-import { languageOf, nameOf } from "./files";
+import { isMarkdown, languageOf, nameOf } from "./files";
 import styles from "./FileView.module.css";
-import { renderCode } from "./markdownPreview";
+import { Markdown } from "./Markdown";
+import { renderCode, withFrontMatter } from "./markdownPreview";
 import { store, useScan } from "./store";
 import syntax from "./Syntax.module.css";
 import { useAnswer } from "./useAnswer";
@@ -13,8 +15,36 @@ import { useAnswer } from "./useAnswer";
 /** How much code is highlighted, in characters. More would hold up the page. */
 const mostHighlighted = 128 * 1024;
 
-/** What the file at `path` holds, read while it is `shown`. */
-export function FileView({ path, shown }: { path: string; shown: boolean }) {
+/** The button that has a Markdown file show its source, or its preview again. */
+export function PreviewToggle({
+  asSource,
+  onClick,
+}: {
+  asSource: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <IconButton
+      icon={asSource ? Eye : Code}
+      label={asSource ? "Show Preview" : "Show Source"}
+      onClick={onClick}
+    />
+  );
+}
+
+/**
+ * What the file at `path` holds, read while it is `shown`. Markdown shows as a
+ * preview unless `asSource`.
+ */
+export function FileView({
+  path,
+  shown,
+  asSource,
+}: {
+  path: string;
+  shown: boolean;
+  asSource: boolean;
+}) {
   const scan = useScan(path);
   const file = useAnswer(() => store.readFile(path), shown ? scan : null);
   if (file === null) {
@@ -33,10 +63,31 @@ export function FileView({ path, shown }: { path: string; shown: boolean }) {
       />
     );
   }
-  return "text" in file.value ? (
-    <Source text={file.value.text} language={languageOf(path)} />
+  if ("image" in file.value) {
+    return <Picture data={file.value.image} name={nameOf(path)} />;
+  }
+  const { text } = file.value;
+  return isMarkdown(path) && !asSource ? (
+    <Preview text={text} />
   ) : (
-    <Picture data={file.value.image} name={nameOf(path)} />
+    <Source text={text} language={languageOf(path)} />
+  );
+}
+
+function Preview({ text }: { text: string }) {
+  return (
+    <section
+      aria-label="Preview"
+      // Focusable, so the keyboard can scroll it.
+      tabIndex={0}
+      className={styles.preview}
+    >
+      <Markdown
+        text={withFrontMatter(text)}
+        streaming={false}
+        className={styles.document}
+      />
+    </section>
   );
 }
 

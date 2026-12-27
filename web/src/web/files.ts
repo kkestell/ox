@@ -29,6 +29,11 @@ export function languageOf(path: string) {
   return /\.([^./]+)$/.exec(path)?.[1] ?? "";
 }
 
+/** Whether what is at `path` is Markdown, which shows as a preview at first. */
+export function isMarkdown(path: string) {
+  return /^(md|markdown)$/i.test(languageOf(path));
+}
+
 const names = new Intl.Collator(undefined, { numeric: true });
 
 /** Folders first, each kind by name, with the numbers in it by value. */

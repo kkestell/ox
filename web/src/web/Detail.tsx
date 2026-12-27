@@ -27,7 +27,6 @@ import {
 import { Queue } from "./Queue";
 import { store, useGroups, useStore } from "./store";
 import { StartingTranscript, Transcript } from "./Transcript";
-import { activeTab, chat, tabsOf } from "./tabs";
 import type { Composed } from "./unsent";
 import { limitsOf } from "./usage";
 import { UsageBars } from "./UsageBars";
@@ -123,11 +122,6 @@ export function SessionDetail({ id }: { id: SessionId }) {
   const offer = useStore((state) =>
     on === undefined ? undefined : state.offers.get(on),
   );
-  // Otherwise the keyboard would go from the file last used to the chat, and
-  // the next file would open there.
-  const focuses = useStore(
-    (state) => state.onePane || activeTab(tabsOf(state, id)) === chat,
-  );
   if (
     phase === null ||
     settings === undefined ||
@@ -203,7 +197,6 @@ export function SessionDetail({ id }: { id: SessionId }) {
           readOnly={readOnly}
           mode={composing}
           sendDisabled={readOnly || !linked || (sending && !edit)}
-          focuses={focuses}
           onChange={change}
           onSubmit={(submit) => void store.send(id, submit)}
         >

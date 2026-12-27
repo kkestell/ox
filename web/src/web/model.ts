@@ -42,14 +42,7 @@ import {
 } from "./settings";
 import type { Listed } from "./skills";
 import { receive, type ServerState } from "./state";
-import {
-  chat,
-  chatOnScreen,
-  openFile,
-  showTab,
-  type Tabs,
-  tabsOf,
-} from "./tabs";
+import { chatOnScreen, openFile, type Tabs, tabsOf } from "./tabs";
 import {
   blank,
   type Composed,
@@ -276,7 +269,7 @@ export class Model {
       ...parseUnsent(host.unsent.read(), host.images.read()),
     };
     this.notices = new Notices((notice, id) =>
-      host.notify(notice, () => this.showChat(id)),
+      host.notify(notice, () => this.navigate({ kind: "session", id })),
     );
   }
 
@@ -670,13 +663,6 @@ export class Model {
     const changed = change(tabs);
     if (changed === tabs) return;
     this.set({ tabs: new Map(this.state.tabs).set(session, changed) });
-    this.reconcile();
-  }
-
-  /** Shows `session`'s chat, over any file. */
-  private showChat(session: SessionId) {
-    this.arrange(session, (tabs) => showTab(tabs, chat));
-    this.navigate({ kind: "session", id: session });
   }
 
   private async answered<T>(ask: () => Promise<T>): Promise<Answer<T>> {

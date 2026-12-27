@@ -1,11 +1,11 @@
 import XCTest
 
-// The files of a session, in tabs beside its chat.
+// The files of a session, in tabs right of its chat.
 final class MacFilesTests: OxUITestCase {
     @discardableResult
     private func launchFiles() throws -> Fixture {
         let fixture = try launch(Spec(
-            workspaces: [WorkspaceSpec(name: "alpha", files: ["src/a.swift": "let a = 1\n", "b.txt": "two\n", "c.txt": "three\n"])],
+            workspaces: [WorkspaceSpec(name: "alpha", files: ["src/a.swift": "let a = 1\n", "b.txt": "two\n", "c.txt": "three\n", "d.md": "# Four\n"])],
             sessions: [SessionSpec(workspace: "alpha", prompt: "long"), SessionSpec(workspace: "alpha", prompt: "Hello.")]),
             selecting: 0)
         expectExists(app.text("Line 80."))
@@ -31,14 +31,18 @@ final class MacFilesTests: OxUITestCase {
     }
 
     // A click opens a file in the place of the last one clicked, and a double
-    // click keeps it. The menu's commands act on the tab shown.
-    func testFilesOpenInTabs() throws {
+    // click keeps it. The menu's commands act on the tab shown, from the chat too.
+    func testFilesOpenInTabsBesideTheChat() throws {
         try launchFiles()
-        XCTAssertFalse(tab("Chat").exists, "the chat alone has no tab")
+        let width = app.prompt.frame.width
+        type("Unsent")
         row("src").click()
         row("a.swift").click()
         expectExists(source("let a = 1"))
-        expectGone(app.prompt, "the file covers the chat")
+        XCTAssertLessThan(app.prompt.frame.maxX, source("let a = 1").frame.minX, "the file is right of the chat")
+        XCTAssertLessThan(app.prompt.frame.width, width)
+        expectAtNewest()
+        attach("File")
         row("b.txt").click()
         expectExists(source("two"))
         expectGone(tab("a.swift"))
@@ -47,10 +51,9 @@ final class MacFilesTests: OxUITestCase {
         expectExists(source("three"))
         XCTAssertTrue(tab("b.txt").exists, "a double click keeps the tab")
 
+        app.prompt.click()
         app.typeKey(.tab, modifierFlags: .control)
-        expectExists(app.prompt)
-        expectAtNewest()
-        type("Unsent")
+        expectExists(source("two"))
         app.typeKey(.tab, modifierFlags: [.control, .shift])
         expectExists(source("three"))
         app.typeKey(",", modifierFlags: .command)
@@ -63,62 +66,85 @@ final class MacFilesTests: OxUITestCase {
         app.typeKey("w", modifierFlags: .command)
         expectGone(tab("b.txt"))
         expect(app.prompt, "value == 'Unsent'")
-        XCTAssertFalse(tab("Chat").exists)
+        XCTAssertEqual(app.prompt.frame.width, width, accuracy: 1, "the chat has all the room again")
     }
 
-    // A tab dropped on an edge gets a pane of its own there, and dropped on the
-    // bar it left, goes back.
-    func testATabSplitsOffAndReturns() throws {
+    // A Markdown file shows as a preview until its source is asked for.
+    func testMarkdownHasAPreview() throws {
         try launchFiles()
         row("b.txt").click()
         expectExists(source("two"))
+        let toggle = app.buttons["preview-toggle"]
+        XCTAssertFalse(toggle.exists, "only Markdown has a preview")
+        row("d.md").click()
+        expectExists(app.staticTexts["Four"])
+        attach("Preview")
+        toggle.click()
+        expectExists(source("# Four"))
+        toggle.click()
+        expectExists(app.staticTexts["Four"])
+        expectGone(source("# Four"))
+    }
+
+    // A tab dropped on an edge gets a pane of its own there, and dropped on the
+    // bar it left, goes back. The chat takes none, and is resized on its own.
+    func testATabSplitsOffAndReturns() throws {
+        try launchFiles()
+        row("b.txt").doubleClick()
+        expectExists(source("two"))
+        row("c.txt").click()
+        expectExists(source("three"))
         let panes = app.windows.firstMatch
-        let from = tab("b.txt").coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
-        let file = source("two").frame
         let window = panes.frame
         func at(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
             panes.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x - window.minX, dy: y - window.minY))
         }
-        from.click(forDuration: 0.1, thenDragTo: at(tab("Chat").frame.minX + 40, app.windows.firstMatch.frame.midY))
-        expectExists(app.prompt, "the chat shows beside the file")
-        expectAtNewest()
-        XCTAssertLessThan(source("two").frame.maxX, app.prompt.frame.minX, "the file is on the left")
-        XCTAssertLessThan(source("two").frame.width, file.width * 0.6)
-        attach("Split")
-
-        let divider = app.element("pane-divider")
+        func drag(_ name: String, to end: XCUICoordinate) {
+            tab(name).coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).click(forDuration: 0.1, thenDragTo: end)
+        }
+        let dividers = app.descendants(matching: .any).matching(identifier: "pane-divider")
+        drag("c.txt", to: at(app.prompt.frame.midX, window.midY))
+        XCTAssertEqual(dividers.count, 1, "the chat takes no tab")
+        let narrow = app.prompt.frame.width
+        app.checkBoxes["files"].click()
+        eventually("the chat gets half of the room the panel leaves") { app.prompt.frame.width > narrow + 60 }
+        let divider = dividers.firstMatch
         let x = divider.frame.midX
         divider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            .click(forDuration: 0.1, thenDragTo: at(x - 60, app.windows.firstMatch.frame.midY))
-        XCTAssertEqual(divider.frame.midX, x - 60, accuracy: 3)
+            .click(forDuration: 0.1, thenDragTo: at(x + 40, window.midY))
+        XCTAssertEqual(divider.frame.midX, x + 40, accuracy: 3)
+        expectAtNewest()
 
-        tab("b.txt").coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
-            .click(forDuration: 0.1, thenDragTo: tab("Chat").coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
-        expectGone(divider)
-        XCTAssertLessThan(tab("Chat").frame.minX, tab("b.txt").frame.minX)
+        drag("c.txt", to: source("three").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        expectExists(source("two"), "both files show")
+        XCTAssertLessThan(source("two").frame.maxY, source("three").frame.minY)
+        XCTAssertEqual(dividers.count, 2)
+        attach("Split")
+        drag("c.txt", to: tab("b.txt").coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
+        eventually("the pane goes") { dividers.count == 1 }
+        XCTAssertLessThan(tab("b.txt").frame.minX, tab("c.txt").frame.minX)
     }
 
     // Files open in the pane last used, also after another session.
     func testASessionKeepsThePaneLastUsed() throws {
         let fixture = try launchFiles()
-        row("b.txt").click()
+        row("b.txt").doubleClick()
         expectExists(source("two"))
-        tab("b.txt").coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
-            .click(forDuration: 0.1, thenDragTo: source("two").coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)))
-        expectExists(app.prompt, "the chat shows beside the file")
+        row("c.txt").doubleClick()
+        expectExists(source("three"))
+        tab("c.txt").coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+            .click(forDuration: 0.1, thenDragTo: source("three").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        expectExists(source("two"), "both files show")
         source("two").click()
         app.session(fixture.sessions[1].id).click()
         expectGone(tab("b.txt"))
         app.session(fixture.sessions[0].id).click()
         expectExists(source("two"))
-        row("c.txt").click()
-        expectExists(source("three"))
-        XCTAssertTrue(app.prompt.exists, "the file leaves the chat be")
         app.prompt.click()
         row("src").click()
         row("a.swift").click()
         expectExists(source("let a = 1"))
-        expectGone(app.prompt, "the file opens over the chat, last used")
+        expectGone(source("two"), "the file opens in the pane last used")
         XCTAssertTrue(source("three").exists, "the other pane keeps its file")
     }
 }

@@ -126,6 +126,14 @@ private struct ItemSummary: Sendable, Equatable {
         #expect(links.compactMap(\.1) == ["https://example.com", "mailto:a@b.c"])
     }
 
+    @Test(arguments: ["\n", "\r\n"]) func theYAMLAFileStartsWithIsCode(newline: String) {
+        let file = ["---", "name: ox", "", "tools: read", "---", "# Title"].joined(separator: newline)
+        #expect(parseMarkdownFile(file) == [.code("yaml", "name: ox\n\ntools: read")] + parseMarkdown("# Title"))
+        for text in ["", "---", "---\n\nOne", "One\n\n---\n\nTwo\n\n---\n"] {
+            #expect(parseMarkdownFile(text) == parseMarkdown(text), "\(text)")
+        }
+    }
+
     @Test func rawHTMLAndImagesStayText() throws {
         let blocks = parseMarkdown("a <b>bold</b> ![alt](https://example.com/i.png)")
         guard case .paragraph(let text) = try #require(blocks.first) else {

@@ -4,6 +4,7 @@ import {
   changesByPath,
   childOf,
   inOrder,
+  isMarkdown,
   parentOf,
   relative,
 } from "../../src/web/files";
@@ -57,4 +58,9 @@ test("paths lead down from a folder and back, the root's too", () => {
   }
   expect(relative("/work/app/src/a.ts", "/work/app")).toBe("src/a.ts");
   expect(relative("/work/apple/a.ts", "/work/app")).toBe("/work/apple/a.ts");
+});
+
+test("Markdown goes by its extension, in any case", () => {
+  expect(["/a.md", "/b/README.MD", "/c.markdown"].every(isMarkdown)).toBe(true);
+  expect(["/a.mdx", "/md", "/a.md/b.ts"].some(isMarkdown)).toBe(false);
 });

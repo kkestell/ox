@@ -140,6 +140,18 @@ public func parseMarkdown(_ text: String) -> MarkdownChunk {
     return blocks(leaves[...], level: 0)
 }
 
+// parseMarkdownFile parses a Markdown file. The YAML that it may start with,
+// between lines of three dashes, is a block of code.
+public func parseMarkdownFile(_ text: String) -> [MarkdownBlock] {
+    let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+    func dashes(_ line: Substring) -> Bool { line.hasPrefix("---") && line.dropFirst(3).allSatisfy(\.isWhitespace) }
+    guard dashes(lines[0]), let end = lines.dropFirst().firstIndex(where: dashes), end > 1 else {
+        return parseMarkdown(text)
+    }
+    let rest = lines[(end + 1)...].joined(separator: "\n")
+    return [.code("yaml", lines[1..<end].joined(separator: "\n"))] + parseMarkdown(rest)
+}
+
 // fencedCode is the code block a chunk holds when the chunk is one fenced
 // block, closed or running to the chunk's end.
 private func fencedCode(_ text: String) -> MarkdownBlock? {

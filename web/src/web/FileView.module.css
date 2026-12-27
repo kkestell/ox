@@ -21,6 +21,20 @@
   line-height: var(--leading-body);
 }
 
+.preview {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.document {
+  max-width: var(--detail-column-width);
+  margin: 0 auto;
+  padding: var(--space-6);
+  line-height: var(--leading-body);
+  overflow-wrap: anywhere;
+}
+
 /* In the middle of the room there is, and no larger than it is. */
 .picture {
   flex: 1;

@@ -4,6 +4,7 @@ import {
   type Preview,
   preview,
   renderMarkdown,
+  withFrontMatter,
 } from "../../src/web/markdownPreview";
 
 const whole = (text: string) => renderMarkdown(text).html.__html;
@@ -114,6 +115,22 @@ test("raw HTML is escaped, images show their alt text, and links open apart", ()
     '<a href="https://example.com" target="_blank" rel="noopener noreferrer">site</a>',
   );
   expect(html).not.toContain(`href="javascript`);
+});
+
+test("a link the page can't open shows as its text", () => {
+  expect(
+    whole("[a](b.md), [**c**](#d), [e](//f.g) and [h](mailto:i@j.k)"),
+  ).toBe(
+    '<p>a, <strong>c</strong>, e and <a href="mailto:i@j.k" target="_blank" rel="noopener noreferrer">h</a></p>\n',
+  );
+});
+
+test("the YAML a file starts with is code, and a rule further on is not", () => {
+  const html = whole(withFrontMatter("---\nname: ox\n---\n# Title\n"));
+  expect(html).toStartWith('<pre><code class="language-yaml">');
+  expect(html).toEndWith("</code></pre>\n<h1>Title</h1>\n");
+  const rules = "One\n\n---\n\nTwo\n\n---\n";
+  expect(withFrontMatter(rules)).toBe(rules);
 });
 
 test("a fence stays plain while open, and is highlighted once finished", () => {

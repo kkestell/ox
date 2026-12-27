@@ -199,9 +199,7 @@ struct ComposerView: View {
             }
             .overlay {
 #if os(macOS)
-                // With a file last used, the focus would make the chat's pane the
-                // one that files open in.
-                PromptEditor(text: text, focuses: store.panes.activePane.shown == .chat, label: label, placeholder: placeholder, inset: inset,
+                PromptEditor(text: text, label: label, placeholder: placeholder, inset: inset,
                              submit: submitKey, menuKey: menuKey,
                              beginAttachment: { store.beginAttachment(session) })
 #else

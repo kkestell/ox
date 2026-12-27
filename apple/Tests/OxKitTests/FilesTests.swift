@@ -24,6 +24,11 @@ import Testing
         ])
     }
 
+    @Test func markdownGoesByItsExtension() {
+        #expect(["/a.md", "/b/README.MD", "/c.markdown"].allSatisfy(isMarkdown))
+        #expect(!["/a.mdx", "/md", "/a.md/b.swift"].contains(where: isMarkdown))
+    }
+
     @Test func aPathIsShortInItsDirectoryOnly() {
         #expect(shortPath("/w/src/a", in: "/w") == "src/a")
         #expect(shortPath("/w-fix/a", in: "/w") == "/w-fix/a")

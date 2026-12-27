@@ -1,13 +1,11 @@
-// The tabs of a session, its chat and the files open beside it, in panes that
-// split. No DOM here.
+// The files open beside a session's chat, in tabs in panes that split. No DOM
+// here.
 
 import type { Route } from "./route";
 import type { SessionId } from "./session";
 
-/** The absolute path of a file, or `chat`. */
+/** The absolute path of the file it shows. */
 export type Tab = string;
-
-export const chat: Tab = "chat";
 
 export type Pane = {
   readonly id: number;
@@ -15,7 +13,7 @@ export type Pane = {
   readonly tabs: readonly Tab[];
   /** The one of them it shows. */
   readonly shown: Tab;
-  /** The one of them, a file's, that the next file opened in it replaces. */
+  /** The one of them that the next file opened in it replaces. */
   readonly ephemeral: Tab | null;
 };
 
@@ -32,20 +30,27 @@ export type Split = {
 
 type Part = Pane | Split;
 
-/** Every tab is in one pane, and the chat always is. */
+/** Every tab is in one pane. */
 export type Tabs = {
-  readonly root: Part;
+  /** Null with no file open. */
+  readonly root: Part | null;
   /** The ID of the pane last used, where files open. */
   readonly active: number;
   /** The ID of the next pane or split. */
   readonly nextId: number;
+  /** How much of the room the chat has while a file is open, from 0 to 1. */
+  readonly chatShare: number;
+  /** The open Markdown files that show their source, not a preview. */
+  readonly asSource: ReadonlySet<Tab>;
 };
 
 /** A session's before it has a file open. */
-export const chatAlone: Tabs = {
-  root: { id: 1, tabs: [chat], shown: chat, ephemeral: null },
-  active: 1,
-  nextId: 2,
+export const noTabs: Tabs = {
+  root: null,
+  active: 0,
+  nextId: 1,
+  chatShare: 0.5,
+  asSource: new Set(),
 };
 
 type Edge = "left" | "right" | "top" | "bottom";
@@ -56,7 +61,8 @@ type Edge = "left" | "right" | "top" | "bottom";
  */
 export type Place = Edge | { readonly before: Tab | null };
 
-function panes(part: Part): readonly Pane[] {
+function panes(part: Part | null): readonly Pane[] {
+  if (part === null) return [];
   return "tabs" in part ? [part] : part.parts.flatMap(panes);
 }
 
@@ -78,34 +84,22 @@ export function tabsOf(
   { tabs }: { tabs: ReadonlyMap<SessionId, Tabs> },
   session: SessionId,
 ) {
-  return tabs.get(session) ?? chatAlone;
-}
-
-/** Whether no other tab covers the chat. */
-export function chatShown(tabs: Tabs) {
-  return paneOf(tabs, chat)?.shown === chat;
+  return tabs.get(session) ?? noTabs;
 }
 
 /**
- * The session whose chat the page shows, if any: no file covers it, nor, with
- * room for one pane, the page of its files or of one of them.
+ * The session whose chat the page shows, if any: with room for one pane, the
+ * page of its files or of one of them covers it.
  */
-export function chatOnScreen(state: {
+export function chatOnScreen({
+  route,
+  onePane,
+}: {
   route: Route;
   onePane: boolean;
-  tabs: ReadonlyMap<SessionId, Tabs>;
 }): SessionId | null {
-  const { route, onePane } = state;
   if (route.kind !== "session") return null;
-  const covered = onePane
-    ? route.panel === "files"
-    : !chatShown(tabsOf(state, route.id));
-  return covered ? null : route.id;
-}
-
-/** Whether a file is open. */
-export function anyFile({ root }: Tabs) {
-  return !("tabs" in root) || root.tabs.length > 1;
+  return onePane && route.panel === "files" ? null : route.id;
 }
 
 /** `part` with `next` in place of the one in it with the ID `id`. */
@@ -120,16 +114,19 @@ function replace(part: Part, id: number, next: Part): Part {
 }
 
 /** `part` without the pane in it with the ID `id`, whose room the rest takes. */
-function prune(part: Part, id: number): Part {
+function prune(part: Part, id: number): Part | null {
+  if (part.id === id) return null;
   if ("tabs" in part) return part;
-  const [first, second] = part.parts;
-  if (first.id === id) return second;
-  if (second.id === id) return first;
-  return { ...part, parts: [prune(first, id), prune(second, id)] };
+  const first = prune(part.parts[0], id);
+  const second = prune(part.parts[1], id);
+  return first && second
+    ? { ...part, parts: [first, second] }
+    : (first ?? second);
 }
 
 /** Which tabs are where, whatever the sizes of their panes. */
-function arrangement(part: Part, within?: Axis): string {
+function arrangement(part: Part | null, within?: Axis): string {
+  if (part === null) return "";
   if ("tabs" in part) return JSON.stringify(part.tabs);
   const { axis, parts } = part;
   const inner = parts.map((each) => arrangement(each, axis)).join(axis);
@@ -137,10 +134,22 @@ function arrangement(part: Part, within?: Axis): string {
   return axis === within ? inner : `(${inner})`;
 }
 
+/** `tabs` with `pane` as it is now. */
+function update(tabs: Tabs, pane: Pane): Tabs {
+  return { ...tabs, root: tabs.root && replace(tabs.root, pane.id, pane) };
+}
+
 /** `tabs` with `pane` as it is now, showing `tab` and last used. */
 function show(tabs: Tabs, pane: Pane, tab: Tab): Tabs {
-  const root = replace(tabs.root, pane.id, { ...pane, shown: tab });
-  return { ...tabs, root, active: pane.id };
+  return { ...update(tabs, { ...pane, shown: tab }), active: pane.id };
+}
+
+/** `tabs` once `tab` has closed, which opens as a preview again. */
+function forget(tabs: Tabs, tab: Tab | null): Tabs {
+  if (tab === null || !tabs.asSource.has(tab)) return tabs;
+  const asSource = new Set(tabs.asSource);
+  asSource.delete(tab);
+  return { ...tabs, asSource };
 }
 
 /** Shows `tab`, if it is open, and makes its pane the active one. */
@@ -157,21 +166,25 @@ export function showTab(tabs: Tabs, tab: Tab): Tabs {
 export function openFile(tabs: Tabs, path: string): Tabs {
   if (paneOf(tabs, path)) return showTab(tabs, path);
   const pane = activePane(tabs);
-  if (!pane) return tabs;
+  if (!pane) {
+    const { nextId: id } = tabs;
+    const root = { id, tabs: [path], shown: path, ephemeral: path };
+    return { ...tabs, root, active: id, nextId: id + 1 };
+  }
   const { ephemeral, shown } = pane;
   const list =
     ephemeral === null
       ? pane.tabs.toSpliced(pane.tabs.indexOf(shown) + 1, 0, path)
       : pane.tabs.with(pane.tabs.indexOf(ephemeral), path);
-  return show(tabs, { ...pane, tabs: list, ephemeral: path }, path);
+  const opened = { ...pane, tabs: list, ephemeral: path };
+  return show(forget(tabs, ephemeral), opened, path);
 }
 
 /** Has the next file opened leave `tab` be. */
 export function keepTab(tabs: Tabs, tab: Tab): Tabs {
   const pane = paneOf(tabs, tab);
   if (pane?.ephemeral !== tab) return tabs;
-  const kept = { ...pane, ephemeral: null };
-  return { ...tabs, root: replace(tabs.root, pane.id, kept) };
+  return update(tabs, { ...pane, ephemeral: null });
 }
 
 /**
@@ -185,22 +198,31 @@ function without(tabs: Tabs, pane: Pane, tab: Tab): Tabs {
   if (next !== undefined) {
     const shown = pane.shown === tab ? next : pane.shown;
     const ephemeral = pane.ephemeral === tab ? null : pane.ephemeral;
-    const left = { ...pane, tabs: list, shown, ephemeral };
-    return { ...tabs, root: replace(tabs.root, pane.id, left) };
+    return update(tabs, { ...pane, tabs: list, shown, ephemeral });
   }
   const all = panes(tabs.root);
   const near = all[all.indexOf(pane) - 1] ?? all[1] ?? pane;
   return {
     ...tabs,
-    root: prune(tabs.root, pane.id),
+    root: tabs.root && prune(tabs.root, pane.id),
     active: tabs.active === pane.id ? near.id : tabs.active,
   };
 }
 
-/** Closes a file's tab. Its pane then shows the one that takes its place. */
+/** Closes `tab`. Its pane then shows the one that takes its place. */
 export function closeTab(tabs: Tabs, tab: Tab): Tabs {
   const pane = paneOf(tabs, tab);
-  return pane && tab !== chat ? without(tabs, pane, tab) : tabs;
+  return pane ? forget(without(tabs, pane, tab), tab) : tabs;
+}
+
+/**
+ * Shows the source of the open Markdown file `tab`, or its preview again, and
+ * makes its pane the active one.
+ */
+export function toggleSource(tabs: Tabs, tab: Tab): Tabs {
+  const shown = showTab(tabs, tab);
+  if (tabs.asSource.has(tab)) return forget(shown, tab);
+  return { ...shown, asSource: new Set(tabs.asSource).add(tab) };
 }
 
 /**
@@ -248,7 +270,7 @@ function splitOff(tabs: Tabs, tab: Tab, at: number, edge: Edge): Tabs {
   };
   return {
     ...tabs,
-    root: replace(tabs.root, at, split),
+    root: tabs.root && replace(tabs.root, at, split),
     active: added.id,
     nextId: added.id + 2,
   };
@@ -270,6 +292,9 @@ export function placeAt(box: Box, x: number, y: number): Place {
 /** The least size of a pane, in pixels, while there is room for it. */
 const least = { x: 200, y: 160 };
 
+/** The least width of the chat, in pixels, while there is room for it. */
+const leastChat = 320;
+
 /** The least size of `part` along `axis` that leaves each pane in it its own. */
 function leastOf(part: Part, axis: Axis): number {
   if ("tabs" in part) return least[axis];
@@ -281,14 +306,54 @@ function leastOf(part: Part, axis: Axis): number {
 }
 
 /**
+ * What `share` of `size` pixels becomes as its part grows by `travel` of them.
+ * Each part keeps its least size, or what it has if that is less.
+ */
+function grown(
+  share: number,
+  travel: number,
+  size: number,
+  [first, second]: readonly [number, number],
+) {
+  const min = Math.min(share, first / size);
+  const max = Math.max(share, 1 - second / size);
+  return Math.min(max, Math.max(min, share + travel / size));
+}
+
+/**
  * The share of `split` its first part has after it grows by `travel` pixels,
  * where the whole has `size`.
  */
 export function shareAfter(split: Split, travel: number, size: number) {
   const { axis, share, parts } = split;
-  const min = Math.min(share, leastOf(parts[0], axis) / size);
-  const max = Math.max(share, 1 - leastOf(parts[1], axis) / size);
-  return Math.min(max, Math.max(min, share + travel / size));
+  const [first, second] = parts;
+  const both = [leastOf(first, axis), leastOf(second, axis)] as const;
+  return grown(share, travel, size, both);
+}
+
+/**
+ * The CSS width of the chat beside files: its share, but its least width and
+ * that of a pane where both fit, and as much of less room as those are to
+ * each other.
+ */
+export function chatWidth({ chatShare }: Tabs) {
+  const part = leastChat / (leastChat + least.x);
+  return `max(min(${leastChat}px, ${part * 100}%), min(${chatShare * 100}%, 100% - ${least.x}px))`;
+}
+
+/**
+ * `tabs` with the chat, which was `width` pixels wide, grown by `travel` of the
+ * `size` pixels it and the files share.
+ */
+export function resizeChat(
+  tabs: Tabs,
+  width: number,
+  travel: number,
+  size: number,
+): Tabs {
+  const files = tabs.root ? leastOf(tabs.root, "x") : 0;
+  const both = [leastChat, files] as const;
+  return { ...tabs, chatShare: grown(width / size, travel, size, both) };
 }
 
 /** Gives the first part of the split with the ID `id` the share `share`. */
@@ -298,7 +363,7 @@ export function resizeSplit(tabs: Tabs, id: number, share: number): Tabs {
     if (part.id === id) return { ...part, share };
     return { ...part, parts: [resize(part.parts[0]), resize(part.parts[1])] };
   };
-  return { ...tabs, root: resize(tabs.root) };
+  return { ...tabs, root: tabs.root && resize(tabs.root) };
 }
 
 /**
@@ -326,7 +391,7 @@ export function placements({ root }: Tabs) {
       place(parts[1], { ...box, top: top + first, height: height - first });
     }
   };
-  place(root, { left: 0, top: 0, width: 1, height: 1 });
+  if (root) place(root, { left: 0, top: 0, width: 1, height: 1 });
   return {
     panes: placed.sort((a, b) => a.pane.id - b.pane.id),
     splits: splits.sort((a, b) => a.split.id - b.split.id),

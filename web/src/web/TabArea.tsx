@@ -1,4 +1,4 @@
-import { File, MessagesSquare, X } from "lucide-react";
+import { File, X } from "lucide-react";
 import {
   type DragEvent,
   type ReactNode,
@@ -9,23 +9,23 @@ import {
 } from "react";
 import { IconButton } from "./Button";
 import { classNames } from "./classNames";
-import { FileView } from "./FileView";
-import { nameOf, relative } from "./files";
+import { FileView, PreviewToggle } from "./FileView";
+import { isMarkdown, nameOf, relative } from "./files";
 import { Separator } from "./Separator";
 import type { SessionId } from "./session";
 import { store, useStore } from "./store";
 import styles from "./TabArea.module.css";
 import {
-  anyFile,
-  chat,
-  chatAlone,
+  chatWidth,
   closeTab,
   keepTab,
   moveTab,
+  noTabs,
   type Pane,
   type Place,
   placeAt,
   placements,
+  resizeChat,
   resizeSplit,
   shareAfter,
   showTab,
@@ -33,6 +33,7 @@ import {
   type Tab,
   type Tabs,
   tabsOf,
+  toggleSource,
 } from "./tabs";
 
 const percent = (share: number) => `${share * 100}%`;
@@ -69,9 +70,8 @@ function tabAfter(event: DragEvent, at: Element): Tab | null {
 }
 
 /**
- * Session `session`'s chat, `children`, and the files open beside it, in tabs
- * and panes. All are siblings in an order that holds, placed by their panes,
- * so nothing that moves them mounts the chat again or loses its place.
+ * Session `session`'s chat, `children`, in a column of its own, and right of it
+ * the files open. The chat has all the room without any.
  */
 export function TabArea({
   session,
@@ -81,19 +81,55 @@ export function TabArea({
   children: ReactNode;
 }) {
   const tabs = useStore((state) =>
-    state.onePane ? chatAlone : tabsOf(state, session),
+    state.onePane ? noTabs : tabsOf(state, session),
   );
+  const area = useRef<HTMLDivElement>(null);
+  const chat = useRef<HTMLDivElement>(null);
+  const { root, chatShare } = tabs;
+  return (
+    <div ref={area} className={styles.area}>
+      <div
+        ref={chat}
+        className={styles.chat}
+        style={{ flexBasis: root ? chatWidth(tabs) : "100%" }}
+      >
+        {children}
+      </div>
+      {root && (
+        <>
+          <Separator
+            label="Resize Chat"
+            axis="x"
+            value={{ now: Math.round(chatShare * 100), min: 0, max: 100 }}
+            onStart={() => {
+              const size = area.current?.getBoundingClientRect().width ?? 0;
+              const width = chat.current?.getBoundingClientRect().width ?? 0;
+              return (travel) =>
+                store.arrange(session, (tabs) =>
+                  resizeChat(tabs, width, travel, size),
+                );
+            }}
+          />
+          <Files session={session} tabs={tabs} />
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The files open in session `session`, in tabs and panes. All are siblings in
+ * an order that holds, placed by their panes, so moving one keeps its place.
+ */
+function Files({ session, tabs }: { session: SessionId; tabs: Tabs }) {
   const [drag, setDrag] = useState<Drag | null>(null);
   const prefix = useId();
   // An ID can't have spaces, as a path can.
   const idOf = (tab: Tab) => `${prefix}${encodeURIComponent(tab)}`;
   const { panes, splits } = placements(tabs);
-  const bars = anyFile(tabs);
   const contents = panes
     .flatMap(({ pane, box }) => pane.tabs.map((tab) => ({ tab, pane, box })))
-    .sort((a, b) =>
-      a.tab === chat ? -1 : b.tab === chat ? 1 : a.tab < b.tab ? -1 : 1,
-    );
+    .sort((a, b) => (a.tab < b.tab ? -1 : 1));
   const activate = ({ shown }: Pane) =>
     store.arrange(session, (tabs) => showTab(tabs, shown));
   const track = (event: DragEvent) => {
@@ -107,7 +143,7 @@ export function TabArea({
   };
   return (
     <div
-      className={styles.area}
+      className={styles.files}
       // WebKit asks as a drag enters an element, and not only as it moves.
       onDragEnterCapture={track}
       onDragOverCapture={track}
@@ -134,7 +170,6 @@ export function TabArea({
         <div
           key={tab}
           className={styles.slot}
-          data-under-bar={bars}
           hidden={tab !== pane.shown}
           style={{
             left: percent(box.left),
@@ -146,19 +181,17 @@ export function TabArea({
           <div
             className={styles.content}
             data-pane={pane.id}
-            {...(bars && {
-              id: `${idOf(tab)}-panel`,
-              role: "tabpanel",
-              "aria-labelledby": idOf(tab),
-            })}
+            id={`${idOf(tab)}-panel`}
+            role="tabpanel"
+            aria-labelledby={idOf(tab)}
             onPointerDownCapture={() => activate(pane)}
             onFocusCapture={() => activate(pane)}
           >
-            {tab === chat ? (
-              children
-            ) : (
-              <FileView path={tab} shown={tab === pane.shown} />
-            )}
+            <FileView
+              path={tab}
+              shown={tab === pane.shown}
+              asSource={tabs.asSource.has(tab)}
+            />
             {drag?.over?.pane === pane.id && !drag.over.inBar && (
               <div
                 className={styles.drop}
@@ -172,27 +205,26 @@ export function TabArea({
           </div>
         </div>
       ))}
-      {bars &&
-        panes.map(({ pane, box }) => (
-          <div
-            key={`bar:${pane.id}`}
-            className={styles.barSlot}
-            style={{
-              left: percent(box.left),
-              top: percent(box.top),
-              width: percent(box.width),
-            }}
-          >
-            <TabBar
-              session={session}
-              pane={pane}
-              tabs={tabs}
-              drag={drag}
-              onDrag={setDrag}
-              idOf={idOf}
-            />
-          </div>
-        ))}
+      {panes.map(({ pane, box }) => (
+        <div
+          key={`bar:${pane.id}`}
+          className={styles.barSlot}
+          style={{
+            left: percent(box.left),
+            top: percent(box.top),
+            width: percent(box.width),
+          }}
+        >
+          <TabBar
+            session={session}
+            pane={pane}
+            tabs={tabs}
+            drag={drag}
+            onDrag={setDrag}
+            idOf={idOf}
+          />
+        </div>
+      ))}
       {splits.map(({ split, box }) => (
         <div
           key={`split:${split.id}`}
@@ -265,76 +297,75 @@ function TabBar({
   const before =
     over && typeof over.place === "object" ? over.place.before : undefined;
   return (
-    <div
-      ref={bar}
-      role="tablist"
-      aria-label="Tabs"
-      className={styles.bar}
-      data-pane={pane.id}
-      data-active={pane.id === tabs.active}
-    >
-      {pane.tabs.map((tab, index) => {
-        const name = tab === chat ? "Chat" : nameOf(tab);
-        const Icon = tab === chat ? MessagesSquare : File;
-        const shown = tab === pane.shown;
-        const last = index === pane.tabs.length - 1;
-        return (
-          <div
-            key={tab}
-            role="presentation"
-            className={styles.entry}
-            data-tab={tab}
-            data-shown={shown}
-            data-drop={
-              before === tab
-                ? "before"
-                : before === null && last
-                  ? "after"
-                  : undefined
-            }
-          >
-            <button
-              type="button"
-              role="tab"
-              id={idOf(tab)}
-              aria-selected={shown}
-              aria-controls={`${idOf(tab)}-panel`}
-              tabIndex={shown ? 0 : -1}
-              title={tab === chat ? name : relative(tab, cwd ?? "")}
-              className={styles.tab}
-              draggable
-              onDragStart={(event) => {
-                // Of a type of its own, so nothing else takes it as text.
-                event.dataTransfer.setData("application/x-ox-tab", tab);
-                event.dataTransfer.effectAllowed = "move";
-                onDrag({ tab, over: null });
-              }}
-              onDragEnd={() => onDrag(null)}
-              onClick={() => show(tab)}
-              onDoubleClick={() =>
-                store.arrange(session, (tabs) => keepTab(tabs, tab))
+    <div className={styles.header}>
+      <div
+        ref={bar}
+        role="tablist"
+        aria-label="Tabs"
+        className={styles.bar}
+        data-pane={pane.id}
+        data-active={pane.id === tabs.active}
+      >
+        {pane.tabs.map((tab, index) => {
+          const name = nameOf(tab);
+          const shown = tab === pane.shown;
+          const last = index === pane.tabs.length - 1;
+          return (
+            <div
+              key={tab}
+              role="presentation"
+              className={styles.entry}
+              data-tab={tab}
+              data-shown={shown}
+              data-drop={
+                before === tab
+                  ? "before"
+                  : before === null && last
+                    ? "after"
+                    : undefined
               }
-              onKeyDown={({ key }) => {
-                const step = { ArrowLeft: -1, ArrowRight: 1 }[key];
-                if (step === undefined) return;
-                const count = pane.tabs.length;
-                const next = pane.tabs[(index + step + count) % count];
-                if (next === undefined) return;
-                document.getElementById(idOf(next))?.focus();
-                show(next);
-              }}
             >
-              <Icon aria-hidden />
-              <span
-                className={classNames(
-                  styles.name,
-                  tab === pane.ephemeral && styles.ephemeral,
-                )}
+              <button
+                type="button"
+                role="tab"
+                id={idOf(tab)}
+                aria-selected={shown}
+                aria-controls={`${idOf(tab)}-panel`}
+                tabIndex={shown ? 0 : -1}
+                title={relative(tab, cwd ?? "")}
+                className={styles.tab}
+                draggable
+                onDragStart={(event) => {
+                  // Of a type of its own, so nothing else takes it as text.
+                  event.dataTransfer.setData("application/x-ox-tab", tab);
+                  event.dataTransfer.effectAllowed = "move";
+                  onDrag({ tab, over: null });
+                }}
+                onDragEnd={() => onDrag(null)}
+                onClick={() => show(tab)}
+                onDoubleClick={() =>
+                  store.arrange(session, (tabs) => keepTab(tabs, tab))
+                }
+                onKeyDown={({ key }) => {
+                  const step = { ArrowLeft: -1, ArrowRight: 1 }[key];
+                  if (step === undefined) return;
+                  const count = pane.tabs.length;
+                  const next = pane.tabs[(index + step + count) % count];
+                  if (next === undefined) return;
+                  document.getElementById(idOf(next))?.focus();
+                  show(next);
+                }}
               >
-                {name}
-              </span>
-            </button>
-            {tab !== chat && (
+                <File aria-hidden />
+                <span
+                  className={classNames(
+                    styles.name,
+                    tab === pane.ephemeral && styles.ephemeral,
+                  )}
+                >
+                  {name}
+                </span>
+              </button>
               <IconButton
                 icon={X}
                 label={`Close ${name}`}
@@ -343,10 +374,18 @@ function TabBar({
                   store.arrange(session, (tabs) => closeTab(tabs, tab))
                 }
               />
-            )}
-          </div>
-        );
-      })}
+            </div>
+          );
+        })}
+      </div>
+      {isMarkdown(pane.shown) && (
+        <PreviewToggle
+          asSource={tabs.asSource.has(pane.shown)}
+          onClick={() =>
+            store.arrange(session, (tabs) => toggleSource(tabs, pane.shown))
+          }
+        />
+      )}
     </div>
   );
 }
