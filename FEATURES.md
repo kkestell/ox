@@ -4,9 +4,7 @@ Ox is a local web app for running coding agents. You can work in several
 sessions at once, delegate tasks to other agents, and close the browser without
 stopping the work.
 
-## Implemented
-
-### Workspaces and sessions
+## Workspaces and sessions
 
 - Add a workspace, a folder to start sessions in, by its path. Every device
   shares the list, which has each folder you started a session in.
@@ -28,7 +26,7 @@ stopping the work.
   how many. Their transcripts, images and agents' saved conversations go. The
   workspace and its files stay.
 
-### Unread sessions and notifications
+## Unread sessions and notifications
 
 - A session is unread once a turn of yours ends, until you see it in a focused
   window. Every page agrees, and oxd remembers across restarts.
@@ -44,7 +42,7 @@ stopping the work.
   to open the session. It goes away once it no longer applies.
   - The browser asks for permission when you first send a prompt.
 
-### Drafts and prompts
+## Drafts and prompts
 
 - Keep multiple text drafts, newest first. Each takes its label from its first
   line, and one you leave empty goes.
@@ -83,7 +81,7 @@ stopping the work.
   user prompts, queued ones included, and pauses incoming agent messages until
   you prompt again.
 
-### Agents and settings
+## Agents and settings
 
 - Choose a harness, Ox's own or Claude Code, for each session, and the model,
   reasoning effort, and approval mode it starts on, under the composer.
@@ -135,7 +133,7 @@ stopping the work.
   - Each change saves at once and applies to the next child session, in every
     session. Sessions already started keep their models.
 
-### Skills
+## Skills
 
 - Install a skill, a folder with a `SKILL.md`, in `~/.config/ox/skills` for every
   project or in a project's `.ox/skills`. A project's skill takes the place of
@@ -153,7 +151,7 @@ stopping the work.
 - `user-invocable: false` keeps a skill out of the menu, and
   `disable-model-invocation: true` keeps it from agents.
 
-### Web
+## Web
 
 - `web_search` finds pages with Exa's free public search, without an account or a
   key. It can keep to some domains. A search waits its turn when Exa is busy.
@@ -161,7 +159,7 @@ stopping the work.
   as it is. A long page comes a part at a time.
   - It runs no scripts and reads no PDFs.
 
-### Shell commands
+## Shell commands
 
 - `shell` runs a labeled Bash command in the session's directory. After five
   seconds, or at once if asked, it runs on in the background and a message tells
@@ -179,7 +177,7 @@ stopping the work.
   how they ended, and stop one there. On a phone it is a page over the
   transcript. Badges count those running over five seconds.
 
-### Working directory
+## Working directory
 
 - `set_directory` moves a session to another existing directory, such as a
   worktree. File and search tools, shell commands, permission checks and new
@@ -190,7 +188,7 @@ stopping the work.
     the workspace, and the directory if that is another.
   - A move outlasts parking and restarts of oxd.
 
-### Approvals
+## Approvals
 
 - Run each session in Manual or YOLO, and switch at any time. YOLO, the
   default, never asks.
@@ -206,7 +204,7 @@ stopping the work.
 - Stopping the turn withdraws the calls that wait.
 - Children start in their parent's mode.
 
-### Delegation and coordination
+## Delegation and coordination
 
 Every harness has ten Ox session tools:
 
@@ -246,7 +244,7 @@ If you join a delegated turn, you get the reply and the parent gets a completion
 notice. Children cannot start further sessions, and unrelated top-level sessions
 cannot message each other.
 
-### Transcript and navigation
+## Transcript and navigation
 
 - Read streaming, selectable Markdown replies with links and highlighted code.
 - See the first line of reasoning and thinking summaries, where the agent provides
@@ -284,7 +282,7 @@ cannot message each other.
   the open one, and on its side both. Touch and hold a workspace, draft,
   session or process for the menu a right-click opens.
 
-### Files
+## Files
 
 - Browse the directory a session works in beside its transcript, or on a phone as
   a page of its own.
@@ -315,7 +313,7 @@ cannot message each other.
 - On a phone, a session whose chat is behind its files isn't seen: a turn that
   ends leaves it unread, and an approval notifies you.
 
-### Git changes
+## Git changes
 
 - Read what changed in a session's checkout beside its transcript, or on a phone
   as a page of its own.
@@ -334,7 +332,7 @@ cannot message each other.
     fetched, even squashed.
 - Ox never changes a repository or fetches.
 
-### Mac and iPhone apps
+## Mac and iPhone apps
 
 - Run sessions from a Mac app and an iPhone app. `make install-mac` puts Ox.app
   in Applications, and `make install-ios` installs the other on an iPhone paired
@@ -349,7 +347,7 @@ cannot message each other.
   - The Mac app notifies you of approvals, and of turns that end while it is in
     the background.
 
-### Daemon, persistence, and recovery
+## Daemon, persistence, and recovery
 
 - Run Ox with `make install`. It serves the page on localhost and runs the
   per-user daemon, `oxd`, which the page reaches over a private Unix socket. Run
