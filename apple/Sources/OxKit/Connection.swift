@@ -72,7 +72,7 @@ public final class Connection: Sendable {
     }
 
     // open starts network, whose bytes stream carries, and returns its
-    // connection once it is ready and, when pairing is given, once the iPhone
+    // connection once it is ready and, when pairing is given, once the device
     // and oxd have proved to each other that they hold its secret. A
     // connection that fails or waits throws failure's error, one oxd does not
     // prove itself on throws Unpaired, and one not open within 10 seconds
@@ -338,18 +338,18 @@ public struct ConnectError: Error, CustomStringConvertible {
     public let description: String
 }
 
-// Unpaired is why a connection to oxd's port for devices did not open when the Mac
-// that answered is not the one the iPhone paired with, or no longer pairs
-// with it.
+// Unpaired is why a connection to oxd's port for devices did not open when the
+// computer that answered is not the one the device paired with, or no longer
+// pairs with it.
 public struct Unpaired: Error, CustomStringConvertible {
-    public let description = "This iPhone is not paired with the Mac. Scan the code in Ox Settings on the Mac."
+    public let description = "This device is not paired with the computer. Scan the code in Ox Settings on the computer."
 }
 
-// dial connects to the port for devices of the oxd that pairing pairs the iPhone
+// dial connects to the port for devices of the oxd that pairing pairs the device
 // with, over TLS 1.3 from oxd's certificate alone, and returns the connection
 // once each side has proved it holds the secret.
 public func dial(_ pairing: Pairing) async throws -> Connection {
-    // refused is whether the Mac served a certificate other than the code's.
+    // refused is whether the computer served a certificate other than the code's.
     let refused = OSAllocatedUnfairLock(initialState: false)
     let network = NetworkConnection(
         to: .hostPort(host: NWEndpoint.Host(pairing.host), port: NWEndpoint.Port(integerLiteral: pairing.port))

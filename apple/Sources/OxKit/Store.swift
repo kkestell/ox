@@ -388,7 +388,7 @@ public final class Store {
     }
 
     // failedToConnect shows why a dial failed and schedules the next, unless
-    // the Mac does not pair with the iPhone, which no later dial changes.
+    // the computer does not pair with the device, which no later dial changes.
     private func failedToConnect(_ error: any Error) {
         reader = nil
         #if os(macOS)
@@ -712,7 +712,7 @@ public final class Store {
     }
 
     // unpairDevices has oxd replace its pairing, which disconnects every
-    // iPhone until it scans the new code, when the link is up and no request
+    // device until it scans the new code, when the link is up and no request
     // is pending.
     public func unpairDevices() {
         if !asking(.pairing) { ask(.unpairDevices, for: .pairing) }

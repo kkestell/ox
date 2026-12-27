@@ -60,7 +60,7 @@ private final class ControlledImageProvider: NSItemProvider, @unchecked Sendable
 }
 
 // TemporaryFolder is a folder that goes with it.
-private final class TemporaryFolder {
+final class TemporaryFolder {
     let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
 
     deinit { try? FileManager.default.removeItem(at: url) }

@@ -1,10 +1,12 @@
 import CryptoKit
 import Foundation
+import Network
 
-// Pairing is what the iPhone keeps of the Mac it paired with: where it
+// Pairing is what a device keeps of a computer it paired with: where it
 // reaches oxd, the fingerprint of the certificate oxd serves, and the secret
-// both prove they hold. The code in Ox.app's Settings carries it all; the
-// host and port are the user's to change.
+// both prove they hold. The code in the computer's Ox Settings carries it all;
+// the host and port are the user's to change, and so is the name, which no code
+// has.
 //
 // The certificate's signature is elliptic-curve, the only kind the system's
 // TLS accepts, so trust does not rest on it alone: each side's proof is a
@@ -15,6 +17,7 @@ import Foundation
 public struct Pairing: Hashable, Sendable, Codable {
     public private(set) var host: String
     public private(set) var port: UInt16
+    public private(set) var name: String?
     private let fingerprint: Data
     private let secret: Data
 
@@ -41,7 +44,23 @@ public struct Pairing: Hashable, Sendable, Codable {
         Data(SHA256.hash(data: certificate)) == fingerprint
     }
 
-    // moved is the pairing with the Mac reached at the entered host and port,
+    // label is what the app calls the computer: its name, or else its IP or
+    // its host name without the domain.
+    public var label: String {
+        if let name { return name }
+        if IPv4Address(host) != nil || IPv6Address(host) != nil { return host }
+        return host.split(separator: ".").first.map(String.init) ?? host
+    }
+
+    // named is the pairing with name, or with none when that is empty.
+    public func named(_ name: String) -> Pairing {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        var named = self
+        named.name = name.isEmpty ? nil : name
+        return named
+    }
+
+    // moved is the pairing with the computer reached at the entered host and port,
     // or nil when they aren't a host and a port.
     public func moved(host: String, port: String) -> Pairing? {
         let host = host.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -52,7 +71,7 @@ public struct Pairing: Hashable, Sendable, Codable {
         return moved
     }
 
-    // authentication is the line that proves the iPhone holds the secret on
+    // authentication is the line that proves the device holds the secret on
     // the connection that exported material under deviceLabel.
     func authentication(_ material: Data) -> Data {
         let proof = Data(HMAC<SHA256>.authenticationCode(for: material, using: SymmetricKey(data: secret)))
@@ -61,7 +80,7 @@ public struct Pairing: Hashable, Sendable, Codable {
 
     // admitted is whether line is oxd's answer to authentication proving that
     // it holds the secret on the connection that exported material under
-    // daemonLabel. An answer that refuses the iPhone carries no proof.
+    // daemonLabel. An answer that refuses the device carries no proof.
     func admitted(by line: Data, _ material: Data) -> Bool {
         struct Answer: Decodable { let proof: Data }
         guard let answer = try? JSONDecoder().decode(Answer.self, from: line) else { return false }

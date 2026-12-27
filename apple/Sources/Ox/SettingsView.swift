@@ -3,8 +3,8 @@ import OxKit
 import SwiftUI
 
 // SettingsView is the Settings window: a tab for the models of each purpose,
-// and one that shows the code Ox on iPhone scans to pair with this Mac and
-// unpairs every iPhone. It asks oxd for what it shows whenever the link comes
+// and one that shows the code a device scans to pair with this Mac and
+// unpairs every device. It asks oxd for what it shows whenever the link comes
 // up while it is open.
 struct SettingsView: View {
     let store: Store
@@ -13,8 +13,8 @@ struct SettingsView: View {
         TabView {
             Tab(Purpose.sessions.title, systemImage: "cpu") { models(.sessions) }
             Tab(Purpose.children.title, systemImage: "arrow.turn.down.right") { models(.children) }
-            Tab("iPhone", systemImage: "iphone") {
-                Form { iPhone }
+            Tab("Devices", systemImage: "laptopcomputer.and.iphone") {
+                Form { devices }
                     .settingsTab()
                     .task(id: isUp) { store.loadPairing() }
             }
@@ -28,9 +28,9 @@ struct SettingsView: View {
 
     private var isUp: Bool { store.link.isUp }
 
-    // iPhone is the code, or a note while oxd is not connected or has refused,
+    // devices is the code, or a note while oxd is not connected or has refused,
     // or a spinner until it replies.
-    @ViewBuilder private var iPhone: some View {
+    @ViewBuilder private var devices: some View {
         if !isUp {
             Note("Not connected to oxd.")
         } else {
@@ -44,7 +44,7 @@ struct SettingsView: View {
                     PairingCode(code: code, address: pairing.address ?? "") { store.unpairDevices() }
                 } else {
                     Note(
-                        "iPhone connections are off.",
+                        "Device connections are off.",
                         "oxd listens for them once it runs with `--remote-port`, as `make install` sets up.")
                 }
             }
@@ -85,8 +85,8 @@ private struct Note: View {
     }
 }
 
-// PairingCode is the code that pairs an iPhone with this Mac, the address it
-// sends the iPhone to, how to scan it, and the button that replaces it.
+// PairingCode is the code that pairs a device with this Mac, the address it
+// sends the device to, how to scan it, and the button that replaces it.
 private struct PairingCode: View {
     let code: String
     let address: String
@@ -106,14 +106,14 @@ private struct PairingCode: View {
         }
         LabeledContent("Address", value: address)
             .textSelection(.enabled)
-        Text("Scan this code with Ox on your iPhone. Anyone who scans it can use Ox on this Mac.")
+        Text("Scan this code with the Ox app on another device. Anyone who scans it can use Ox on this Mac.")
             .font(.callout)
             .foregroundStyle(.secondary)
-        Button("Unpair All iPhones…", role: .destructive) { confirming = true }
-            .confirmationDialog("Unpair all iPhones?", isPresented: $confirming) {
+        Button("Unpair All Devices…", role: .destructive) { confirming = true }
+            .confirmationDialog("Unpair all devices?", isPresented: $confirming) {
                 Button("Unpair", role: .destructive, action: unpair)
             } message: {
-                Text("Every iPhone is disconnected and stays out until it scans the new code.")
+                Text("Every device is disconnected and stays out until it scans the new code.")
             }
     }
 }

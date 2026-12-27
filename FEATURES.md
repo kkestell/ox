@@ -347,7 +347,14 @@ cannot message each other.
     Tool calls open to the same diffs, code, matches, output, images and pages as
     in the web page.
   - The Mac app connects to the `oxd` that `make install` runs, and shows the
-    code that pairs the iPhone app in its Settings.
+    code that pairs other devices in its Settings.
+  - The iPhone app pairs with any number of computers, on macOS or Linux, by
+    scanning the code of each. The menu under its sidebar names the one it shows,
+    switches to another, and adds one. Only the one shown is connected.
+    - Each has its own sessions, unsent drafts and settings. The app opens on the
+      one shown last.
+    - Settings > Connection names a computer, changes its address, scans its new
+      code, or removes it with its unsent drafts.
   - Their Settings choose the same models as the web page's.
   - The Mac app notifies you of approvals, and of turns that end while it is in
     the background.

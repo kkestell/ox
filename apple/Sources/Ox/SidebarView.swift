@@ -69,12 +69,7 @@ struct SidebarView: View {
         }
 #else
         .overlay {
-            if store.listing == nil { NoListing(store: store, title: "Can’t Connect to Mac") }
-        }
-        .toolbar {
-            ToolbarItem(placement: .status) {
-                if store.reconnecting { ConnectingLabel() }
-            }
+            if store.listing == nil { NoListing(store: store, title: "Can’t Connect to Computer") }
         }
 #endif
     }
