@@ -495,7 +495,7 @@ struct TranscriptView: View {
 #if os(macOS)
     @State private var window = Window(minimum: 12)
 #else
-    @State private var window = Window()
+    @State private var window = Window(minimum: 40)
 #endif
     // expanded holds the ids of the reasoning, shell call, and message rows
     // the user opened, which stay open while their rows are outside the window.
@@ -576,6 +576,9 @@ struct TranscriptView: View {
                 position.scrollTo(edge: .bottom)
             } else if window.extending, let top = window.laidOut(from: old, to: new) {
                 position.scrollTo(y: top)
+            } else if next.rests, old.top > 1, new.top <= 1 {
+                // The iPhone status-bar tap ends here with no scroll phase.
+                rested(at: new, of: rows.count)
             }
         }
         .onScrollPhaseChange { old, new, context in
@@ -585,9 +588,7 @@ struct TranscriptView: View {
                 if follow.ended(gap: bottomGap(context.geometry)) {
                     returnToBottom()
                 } else {
-                    let place = place(context.geometry)
-                    if place.upperHalf, window.start(of: rows.count) == 0 { readEarlier() }
-                    window.ended(at: place, of: rows.count)
+                    rested(at: place(context.geometry), of: rows.count)
                 }
             }
         }
@@ -616,6 +617,13 @@ struct TranscriptView: View {
         Follow.Place(
             gap: bottomGap(geometry), top: Double(geometry.contentOffset.y + geometry.contentInsets.top),
             height: Double(geometry.contentSize.height))
+    }
+
+    // rested brings in earlier rows for a scroll that ended above the bottom
+    // at place, with count rows.
+    private func rested(at place: Follow.Place, of count: Int) {
+        if place.upperHalf, window.start(of: count) == 0 { readEarlier() }
+        window.ended(at: place, of: count)
     }
 
     // returnToBottom follows again and scrolls to the bottom edge.
