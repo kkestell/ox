@@ -3,7 +3,7 @@ import OxKit
 import SwiftUI
 import VisionKit
 
-// CodeScanner scans for the code Ox.app's Settings show, and reports the
+// CodeScanner scans for the code a computer's Ox Settings show, and reports the
 // pairing it holds. Other codes are ignored and scanning continues.
 struct CodeScanner: View {
     @Environment(\.dismiss) private var dismiss
@@ -19,7 +19,7 @@ struct CodeScanner: View {
                     Scanner(found: found, failed: { failure = $0 })
                         .ignoresSafeArea(edges: .bottom)
                         .overlay(alignment: .bottom) {
-                            Text("Scan the code in Ox Settings on your Mac.")
+                            Text("Scan the code in Ox Settings on your computer.")
                                 .padding()
                                 .glassEffect(.regular, in: Capsule())
                                 .padding()

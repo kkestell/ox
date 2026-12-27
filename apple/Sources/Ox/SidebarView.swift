@@ -10,13 +10,15 @@ struct SidebarView: View {
     let store: Store
     let addWorkspace: () -> Void
     let openNewSession: (String) -> Void
+    // barHeight is how much of the screen's top is over the iPhone's list.
+    @State private var barHeight: CGFloat = 0
 
     var body: some View {
         let groups = store.shownGroups
         let selected = store.selectedRow
         List(selection: Binding(get: { store.selectedRow }, set: { store.select(row: $0) })) {
             ForEach(groups, id: \.id) { group in
-                groupHeading(group)
+                groupHeading(group).reportsTop(group.id, to: store, under: barHeight)
                 groupRows(group, selected: selected)
             }
         }
@@ -47,6 +49,8 @@ struct SidebarView: View {
         .contentMargins(.top, 8, for: .scrollContent)
         // The rows bring their own insets.
         .contentMargins(.horizontal, 0, for: .scrollContent)
+        .onScrollGeometryChange(for: CGFloat.self, of: \.contentInsets.top) { barHeight = $1 }
+        .modifier(StartsAtTop(store: store, first: groups.first?.id))
 #endif
         .environment(\.defaultMinListRowHeight, rowHeight)
         // The sidebar is one color from the window's top edge down, under the
@@ -66,12 +70,7 @@ struct SidebarView: View {
         }
 #else
         .overlay {
-            if store.listing == nil { NoListing(store: store, title: "Can’t Connect to Mac") }
-        }
-        .toolbar {
-            ToolbarItem(placement: .status) {
-                if store.reconnecting { ConnectingLabel() }
-            }
+            if store.listing == nil { NoListing(store: store, title: "Can’t Connect to Computer") }
         }
 #endif
     }
@@ -115,6 +114,7 @@ struct SidebarView: View {
                 if let label = store.draftLabels[draft] {
                     let row = SidebarRow(group: group.group, item: .newSession(draft))
                     SidebarDraftRow(store: store, draft: draft, row: row, label: label, selected: row == selected)
+                        .reportsTop(draft, to: store, under: barHeight)
                 }
             }
             sessionRows(group, selected: selected)
@@ -154,6 +154,7 @@ struct SidebarView: View {
                 store: store, row: entry.row, session: entry.session,
                 place: place?.checkout.path == home ? nil : place, depth: entry.depth, family: family,
                 selected: entry.row == selected, toggle: { toggleFamily(entry.row) })
+                .reportsTop(entry.id, to: store, under: barHeight)
         }
     }
 
@@ -163,6 +164,48 @@ struct SidebarView: View {
         }
     }
 }
+
+extension View {
+    // reportsTop tells store when the row, whose ID in the list is id, comes to
+    // the top of the iPhone's sidebar, half a row under the bar.
+    fileprivate func reportsTop(_ id: some Hashable, to store: Store, under barHeight: CGFloat) -> some View {
+#if os(macOS)
+        self
+#else
+        // On the row itself, onGeometryChange would undo its list styling.
+        background {
+            Color.clear.onGeometryChange(for: Bool.self) { row in
+                let (frame, top) = (row.frame(in: .global), barHeight + rowHeight / 2)
+                return frame.minY <= top && top < frame.maxY
+            } action: { isTop in
+                if isTop { store.sidebarTop = id }
+            }
+        }
+#endif
+    }
+}
+
+#if os(iOS)
+// StartsAtTop starts a list at the store's top row, unless that is the first,
+// which has a margin over it. A List ignores a ScrollPosition.
+private struct StartsAtTop: ViewModifier {
+    let store: Store
+    let first: SidebarGroup?
+    // The list appears again each time a session over it closes.
+    @State private var started = false
+
+    func body(content: Content) -> some View {
+        ScrollViewReader { list in
+            content.onAppear {
+                if !started, let top = store.sidebarTop, AnyHashable(top) != first.map(AnyHashable.init) {
+                    list.scrollTo(top, anchor: .top)
+                }
+                started = true
+            }
+        }
+    }
+}
+#endif
 
 extension Store {
     // reconnecting is whether what shows is from before the link went down.

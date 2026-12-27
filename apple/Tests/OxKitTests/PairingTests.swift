@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import OxKit
 
-// Codes as oxd makes them, for a Mac's local name and for an IPv6 address.
+// Codes as oxd makes them, for a computer's local name and for an IPv6 address.
 private let fingerprint = "t6i35GHzzJBJwwMP1a_nX3yZUtj03uJ5SuBDnSKcdrw"
 private let secret = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
 private let named = "ox://Studio-Mac.local:8765?fingerprint=\(fingerprint)&secret=\(secret)"
@@ -39,12 +39,24 @@ private let numbered = "ox://[fd7a:115c:a1e0::1]:8765?fingerprint=\(fingerprint)
         #expect(moved.port == 9000)
         #expect(try JSONDecoder().decode(Pairing.self, from: JSONEncoder().encode(moved)) == moved)
         #expect(moved.id == pairing.id)
+        #expect(pairing.label == "Studio-Mac")
+        #expect(moved.label == "mac")
+        #expect(Pairing(code: numbered)?.label == "fd7a:115c:a1e0::1")
+        #expect(pairing.moved(host: "100.101.102.103", port: "1")?.label == "100.101.102.103")
+        #expect(moved.named("Studio ").label == "Studio")
         for (host, port) in [("", "9000"), ("mac", ""), ("mac", "0"), ("mac", "70000")] {
             #expect(pairing.moved(host: host, port: port) == nil)
         }
         let other = try #require(Pairing(code: named.replacing(fingerprint, with: "A9Zt0Ig1wco_EozOrNHzGslBYwlrIPRFroQoW8CDLXI")))
         #expect(other.id != pairing.id)
         #expect(other.id == "03d66dd08835c1ca3f128cceacd1f31ac94163096b20f445ae84285bc0832d72")
+    }
+
+    // The Keychain has pairings from before they could have a name.
+    @Test func aPairingSavedWithoutANameLoads() throws {
+        let standard = { (text: String) in text.replacing("-", with: "+").replacing("_", with: "/") + "=" }
+        let saved = #"{"host":"Studio-Mac.local","port":8765,"fingerprint":"\#(standard(fingerprint))","secret":"\#(standard(secret))"}"#
+        #expect(try JSONDecoder().decode(Pairing.self, from: Data(saved.utf8)) == Pairing(code: named))
     }
 
     @Test func acceptsOnlyTheCertificateTheCodeNamed() throws {
