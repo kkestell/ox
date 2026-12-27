@@ -11,6 +11,12 @@
   padding: var(--space-2);
 }
 
+.menu hr {
+  margin: var(--space-2) var(--space-4);
+  border: none;
+  border-top: 1px solid var(--color-separator);
+}
+
 .menu button {
   display: flex;
   align-items: center;

@@ -11,7 +11,9 @@ final class PhoneFilesTests: OxUITestCase {
                 committed: ["src/old.txt": "old", "a9.txt": "nine", "a10.txt": "10"])],
             sessions: [SessionSpec(workspace: "alpha", prompt: "Hello")]), selecting: 0)
         expectExists(app.prompt)
-        app.navigationBars.buttons["Files"].tap()
+        expectExists(app.navigationBars["Hello"].staticTexts["alpha"])
+        XCTAssertFalse(app.navigationBars.buttons["Files"].exists)
+        openPanel("Files")
         expectTitle("Files")
         let src = app.element("src")
         expectExists(src)
@@ -32,7 +34,7 @@ final class PhoneFilesTests: OxUITestCase {
         expectExists(new, "the folders stay open")
         back()
         expectExists(app.prompt)
-        app.navigationBars.buttons["Files"].tap()
+        openPanel("Files")
         expectExists(new, "the folders stay open while the session shows")
     }
 
@@ -43,7 +45,7 @@ final class PhoneFilesTests: OxUITestCase {
             sessions: [SessionSpec(workspace: "alpha", prompt: "Hello")]), selecting: 0)
         let id = fixture.sessions[0].id
         expectExists(app.prompt)
-        app.navigationBars.buttons["Files"].tap()
+        openPanel("Files")
         expectExists(app.element("a.txt"))
         try fixture.send("Again", to: id)
         try fixture.waitIdle(id)

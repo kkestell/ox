@@ -63,34 +63,12 @@ export function ProcessesMark({ starts }: { starts: readonly number[] }) {
   );
 }
 
-/**
- * The header's button for session `id`'s commands, with the number running a
- * while.
- */
-export function ProcessesToggle({ id }: { id: SessionId }) {
-  const shown = useStore((state) => state.panel === "processes");
+/** The number for the session header's process badge. */
+export function useSessionProcessCount(id: SessionId) {
   const starts = useStore(
     (state) => state.server?.sessions.get(id)?.processStarts ?? noStarts,
   );
-  const count = useProcessCount(starts);
-  const label = count > 0 ? `Processes, ${count} running` : "Processes";
-  return (
-    <button
-      type="button"
-      className={styles.toggle}
-      aria-label={label}
-      title={label}
-      aria-pressed={shown}
-      onClick={() => store.togglePanel(id, "processes")}
-    >
-      <SquareTerminal aria-hidden />
-      {count > 0 && (
-        <span aria-hidden className={styles.badge}>
-          {count}
-        </span>
-      )}
-    </button>
-  );
+  return useProcessCount(starts);
 }
 
 /** A command's row, which opens to show how it is going and what it runs. */

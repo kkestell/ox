@@ -16,16 +16,19 @@ import { lacksLongPress, watchLongPress } from "./longPress";
 import styles from "./Menu.module.css";
 import popover from "./Popover.module.css";
 
-type MenuItem = {
-  /** Unique in its menu: what the item acts on, such as a folder's path. */
-  id: string;
-  label: string;
-  icon?: LucideIcon;
-  /** Absent for an item that is shown but cannot be chosen. */
-  onSelect?: (() => void) | undefined;
-  /** Set for one of a set of choices: whether it is the current one. */
-  checked?: boolean;
-};
+type MenuItem =
+  | {
+      /** Unique in its menu: what the item acts on, such as a folder's path. */
+      id: string;
+      label: string;
+      icon?: LucideIcon;
+      badge?: number;
+      /** Absent for an item that is shown but cannot be chosen. */
+      onSelect?: (() => void) | undefined;
+      /** Set for one of a set of choices: whether it is the current one. */
+      checked?: boolean;
+    }
+  | { id: string; separator: true };
 
 /** Opens a menu that has no button at a point, as a right-click does. */
 export type MenuHandle = { openAt(point: Point): void };
@@ -156,25 +159,30 @@ export function Menu({
         if (first !== menu && below > menu.scrollTop) menu.scrollTop = below;
       }}
     >
-      {(frozen ?? items).map(({ id, label, icon: Icon, onSelect, checked }) => (
-        <button
-          key={id}
-          type="button"
-          role={checked === undefined ? "menuitem" : "menuitemradio"}
-          aria-checked={checked}
-          disabled={!onSelect}
-          onClick={(event) => {
-            event.currentTarget
-              .closest<HTMLElement>("[popover]")
-              ?.hidePopover();
-            onSelect?.();
-          }}
-        >
-          {Icon && <Icon aria-hidden />}
-          <span className={styles.label}>{label}</span>
-          {checked && <Check aria-hidden />}
-        </button>
-      ))}
+      {(frozen ?? items).map((item) => {
+        if ("separator" in item) return <hr key={item.id} />;
+        const { id, label, icon: Icon, onSelect, checked, badge } = item;
+        return (
+          <button
+            key={id}
+            type="button"
+            role={checked === undefined ? "menuitem" : "menuitemradio"}
+            aria-checked={checked}
+            disabled={!onSelect}
+            onClick={(event) => {
+              event.currentTarget
+                .closest<HTMLElement>("[popover]")
+                ?.hidePopover();
+              onSelect?.();
+            }}
+          >
+            {Icon && <Icon aria-hidden />}
+            <span className={styles.label}>{label}</span>
+            {badge ? <span>{badge}</span> : null}
+            {checked && <Check aria-hidden />}
+          </button>
+        );
+      })}
     </div>
   );
 }

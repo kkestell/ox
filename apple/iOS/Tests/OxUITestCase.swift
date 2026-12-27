@@ -154,6 +154,12 @@ class OxUITestCase: XCTestCase {
         expect(app.buttons["composer-model"], "label CONTAINS %@", model, file: file, line: line)
     }
 
+    // Open a panel from the session's menu.
+    func openPanel(_ name: String) {
+        app.navigationBars.buttons["Session"].tap()
+        app.buttons[name].tap()
+    }
+
     // back taps the navigation bar's back button.
     func back() {
         let button = app.navigationBars.buttons["BackButton"]

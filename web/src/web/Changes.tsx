@@ -49,23 +49,6 @@ export function CheckoutMarks({ place }: { place: Place }) {
   );
 }
 
-/** The header's button for what changed in session `id`'s checkout. */
-export function ChangesToggle({ id }: { id: SessionId }) {
-  const shown = useStore((state) => state.panel === "changes");
-  return (
-    <button
-      type="button"
-      className={styles.toggle}
-      aria-label="Changes"
-      title="Changes"
-      aria-pressed={shown}
-      onClick={() => store.togglePanel(id, "changes")}
-    >
-      <Split aria-hidden />
-    </button>
-  );
-}
-
 /** What changed in the checkout that session `id` works in. */
 export function ChangesPanel({ id }: { id: SessionId }) {
   const cwd = useStore((state) => state.server?.sessions.get(id)?.cwd);

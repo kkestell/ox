@@ -5,6 +5,7 @@ import {
   Folder,
   FolderPlus,
   Split,
+  SquareTerminal,
   LoaderCircle,
   MessagesSquare,
   PanelLeft,
@@ -17,20 +18,20 @@ import { type ReactNode, useEffect, useId, useState } from "react";
 import type { SessionId } from "./session";
 import styles from "./App.module.css";
 import { Button, HeaderButtons, IconButton } from "./Button";
-import { Changes, ChangesPanel, ChangesToggle } from "./Changes";
+import { Changes, ChangesPanel } from "./Changes";
 import { DraftDetail, SessionDetail } from "./Detail";
 import { AppDialog } from "./Dialog";
 import { EmptyState } from "./EmptyState";
 import { nameOf, parentOf, relative } from "./files";
 import { FileView } from "./FileView";
-import { FilesPanel, FilesToggle } from "./FileTree";
+import { FilesPanel } from "./FileTree";
 import { folderName, placeName, type Section, sessionTitle } from "./groups";
 import { panelWidths } from "./layout";
 import { Menu } from "./Menu";
-import { ProcessesPanel, ProcessesToggle } from "./Processes";
+import { ProcessesPanel, useSessionProcessCount } from "./Processes";
 import { unmergedText } from "./repositories";
 import { ResizeHandle } from "./ResizeHandle";
-import type { Panel } from "./route";
+import { type Panel, panels as panelOrder } from "./route";
 import { Segments } from "./Segments";
 import { sessionActions } from "./sessionActions";
 import { SettingsDialog } from "./SettingsDialog";
@@ -165,21 +166,46 @@ function Failure() {
 }
 
 /**
- * Session `id`'s menu, in the header. Mount it only while the session is
+ * Session `id`'s header buttons. Mount them only while the session is
  * listed, keyed by session, so a menu open lasts no longer than its session
  * and never acts on the one shown after it.
  */
-function SessionMenu({ id }: { id: SessionId }) {
+function SessionButtons({ id }: { id: SessionId }) {
+  const phone = useStore((state) => state.onePane);
+  const shown = useStore((state) => state.panel);
+  const count = useSessionProcessCount(id);
   const archived = useStore(
     (state) => state.server?.sessions.get(id)?.archived ?? false,
   );
   const linked = useStore((state) => state.link === "open");
   const menu = useId();
+  const actions = sessionActions(id, archived, linked);
+  const buttons = panelOrder.map((panel) => ({
+    id: panel,
+    label: panels[panel].name,
+    icon: panels[panel].icon,
+    badge: panel === "processes" ? count : 0,
+    onSelect: () => store.togglePanel(id, panel),
+  }));
   return (
-    <>
+    <HeaderButtons>
+      {!phone &&
+        buttons.map(({ id, label, icon, badge, onSelect }) => (
+          <IconButton
+            key={id}
+            icon={icon}
+            label={badge ? `${label}, ${badge} running` : label}
+            badge={badge}
+            aria-pressed={shown === id}
+            onClick={onSelect}
+          />
+        ))}
       <IconButton
         icon={Ellipsis}
-        label="Session"
+        label={
+          phone && count ? `Session, Processes, ${count} running` : "Session"
+        }
+        badge={phone ? count : 0}
         aria-haspopup="menu"
         popoverTarget={menu}
       />
@@ -187,9 +213,13 @@ function SessionMenu({ id }: { id: SessionId }) {
         id={menu}
         label="Session"
         align="end"
-        items={sessionActions(id, archived, linked)}
+        items={
+          phone
+            ? [...buttons, { id: "divider", separator: true }, ...actions]
+            : actions
+        }
       />
-    </>
+    </HeaderButtons>
   );
 }
 
@@ -201,9 +231,13 @@ const sections = [
 ] as const;
 
 const panels = {
-  files: { name: "Files", Content: FilesPanel },
-  changes: { name: "Changes", Content: ChangesPanel },
-  processes: { name: "Processes", Content: ProcessesPanel },
+  files: { name: "Files", icon: Folder, Content: FilesPanel },
+  changes: { name: "Changes", icon: Split, Content: ChangesPanel },
+  processes: {
+    name: "Processes",
+    icon: SquareTerminal,
+    Content: ProcessesPanel,
+  },
 } as const;
 
 /** The branch session `id` is on, under a phone's heading for its changes. */
@@ -409,12 +443,7 @@ export function App() {
             )}
           </div>
           {sessionId !== null && (
-            <HeaderButtons>
-              <FilesToggle id={sessionId} />
-              <ChangesToggle id={sessionId} />
-              <ProcessesToggle id={sessionId} />
-              <SessionMenu key={sessionId} id={sessionId} />
-            </HeaderButtons>
+            <SessionButtons key={sessionId} id={sessionId} />
           )}
         </header>
         {link === "open" ? (

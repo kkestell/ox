@@ -1,7 +1,6 @@
 import { ChevronRight, File, Folder, LoaderCircle } from "lucide-react";
 import { useMemo } from "react";
 import type { FolderEntry } from "../shared/oxd";
-import { IconButton } from "./Button";
 import { classNames } from "./classNames";
 import { EmptyState } from "./EmptyState";
 import { type Change, changesByPath, childOf, inOrder } from "./files";
@@ -10,19 +9,6 @@ import type { SessionId } from "./session";
 import { store, usePlace, useScan, useStore } from "./store";
 import { activeTab, keepTab, tabsOf } from "./tabs";
 import { useAnswer } from "./useAnswer";
-
-/** The header's button for session `id`'s files. */
-export function FilesToggle({ id }: { id: SessionId }) {
-  const shown = useStore((state) => state.panel === "files");
-  return (
-    <IconButton
-      icon={Folder}
-      label="Files"
-      aria-pressed={shown}
-      onClick={() => store.togglePanel(id, "files")}
-    />
-  );
-}
 
 /** The files in the directory that session `id` works in. */
 export function FilesPanel({ id }: { id: SessionId }) {

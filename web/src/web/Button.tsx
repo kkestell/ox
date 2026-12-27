@@ -28,11 +28,16 @@ export function Button({
 /** A button that shows only an icon, named by `label`. */
 export function IconButton({
   icon: Icon,
+  badge = 0,
   label,
   type = "button",
   className,
   ...props
-}: Omit<ButtonProps, "children"> & { icon: LucideIcon; label: string }) {
+}: Omit<ButtonProps, "children"> & {
+  icon: LucideIcon;
+  label: string;
+  badge?: number;
+}) {
   return (
     <button
       type={type}
@@ -42,6 +47,11 @@ export function IconButton({
       {...props}
     >
       <Icon aria-hidden />
+      {badge > 0 && (
+        <span aria-hidden className={styles.badge}>
+          {badge}
+        </span>
+      )}
     </button>
   );
 }

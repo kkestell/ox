@@ -17,27 +17,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.toggle {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: var(--icon-button-size);
-  height: var(--icon-button-size);
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--icon-button-color);
-}
-
-.toggle[aria-pressed="true"] {
-  color: var(--button-color);
-}
-
-.toggle svg {
-  width: var(--icon-size);
-  height: var(--icon-size);
-}
-
 /* Fills what it is in, so an empty one centers its message. */
 .changes {
   display: flex;

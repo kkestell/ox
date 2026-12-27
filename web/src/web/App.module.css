@@ -261,6 +261,10 @@
     min-width: 0;
   }
 
+  .window[data-route="session"] .detail .heading {
+    text-align: center;
+  }
+
   .heading .title {
     padding-inline: 0;
   }

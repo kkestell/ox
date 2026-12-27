@@ -37,7 +37,7 @@ final class PhoneTranscriptTests: OxUITestCase {
         try launchRunning()
         scrollUp()
         let (text, top) = try midScreenText()
-        app.buttons["Processes"].tap()
+        openPanel("Processes")
         expectGone(app.prompt)
         back()
         expectExists(app.prompt)
@@ -62,7 +62,7 @@ final class PhoneTranscriptTests: OxUITestCase {
                 committed: ["src/a.txt": "one\ntwo\n"])],
             sessions: [SessionSpec(workspace: "alpha", prompt: "Hello")]), selecting: 0)
         expectExists(app.prompt)
-        app.buttons["Changes"].tap()
+        openPanel("Changes")
         let changed = app.buttons.matching(NSPredicate(format: "label CONTAINS 'a.txt'")).firstMatch
         let added = app.buttons.matching(NSPredicate(format: "label CONTAINS 'b.txt'")).firstMatch
         expectExists(changed)
@@ -92,27 +92,28 @@ final class PhoneTranscriptTests: OxUITestCase {
             sessions: [SessionSpec(workspace: "alpha", prompt: "Hello")]), selecting: 0)
         expectExists(app.prompt)
         let file = app.buttons["Modified, a.txt, +1, −1"]
-        app.buttons["Changes"].tap()
+        openPanel("Changes")
         expectExists(file)
         XCTAssertTrue(app.buttons["Uncommitted"].isSelected)
         back()
         expectExists(app.prompt)
         try fixture.commit("alpha")
-        app.buttons["Changes"].tap()
+        openPanel("Changes")
         expectExists(app.staticTexts["1 commit not in main"])
         expectExists(file)
         XCTAssertTrue(app.buttons["Branch"].isSelected)
     }
 
-    func testTheProcessesButtonCountsTheRunningOnes() throws {
+    func testTheSessionMenuCountsRunningProcesses() throws {
         try launch(Spec(
             workspaces: [WorkspaceSpec(name: "alpha")],
             sessions: [SessionSpec(workspace: "alpha", prompt: "shell Stay running: sleep 86400")]), selecting: 0)
         expectExists(app.buttons["Allow"])
         app.buttons["Allow"].tap()
-        let shortcut = app.navigationBars.buttons["Processes · 1 running"]
-        expectExists(shortcut)
-        shortcut.tap()
+        let menu = app.navigationBars.buttons["Session · Processes · 1 running"]
+        expectExists(menu)
+        menu.tap()
+        app.buttons["Processes · 1 running"].tap()
         expectExists(app.staticTexts["Running"])
     }
 
@@ -130,7 +131,7 @@ final class PhoneTranscriptTests: OxUITestCase {
         expectExists(app.buttons["Allow"])
         app.buttons["Allow"].tap()
         waitForTurn()
-        app.buttons["Processes"].tap()
+        openPanel("Processes")
         let short = app.buttons["Done, Print status"]
         let wrapped = app.staticTexts[description]
         expectExists(short)

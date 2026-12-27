@@ -49,7 +49,7 @@ struct DetailView: View {
                     .disabled(session == nil)
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    sessionMenu.disabled(session == nil)
+                    sessionMenu().disabled(session == nil)
                 }
             }
             // The inspector is an inner split beside the transcript, and the
@@ -74,14 +74,11 @@ struct DetailView: View {
         NavigationStack(path: $pages) {
             content
                 .toolbar {
-                    if session != nil {
-                        ToolbarItemGroup(placement: .topBarTrailing) {
-                            Button { pages = [.files] } label: { filesLabel }
-                            Button { pages = [.changes] } label: { changesLabel }
-                            ProcessCount(starts: session?.processStarts ?? []) { count in
-                                Button { pages = [.processes] } label: { ProcessesButtonLabel(count: count) }
+                    if let session {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            ProcessCount(starts: session.processStarts) { count in
+                                sessionMenu(processCount: count)
                             }
-                            sessionMenu
                         }
                     }
                 }
@@ -132,11 +129,21 @@ struct DetailView: View {
         }
     }
 
-    private var sessionMenu: some View {
+    private func sessionMenu(processCount count: Int = 0) -> some View {
         Menu {
+#if os(iOS)
+            Button { pages = [.files] } label: { filesLabel }
+            Button { pages = [.changes] } label: { changesLabel }
+            Button { pages = [.processes] } label: { ProcessesButtonLabel(count: count) }
+            Divider()
+#endif
             SessionActions(store: store, session: session?.id)
         } label: {
             Label("Session", systemImage: "ellipsis")
+#if os(iOS)
+                .badge(count)
+                .accessibilityLabel(count > 0 ? "Session · Processes · \(count) running" : "Session")
+#endif
         }
         .menuIndicator(.hidden)
         .help("Session")
