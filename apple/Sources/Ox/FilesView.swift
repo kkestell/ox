@@ -73,7 +73,7 @@ private struct FileTree: View {
     }
 #else
     private var list: some View {
-        List { rows }
+        List { rows.listRowSeparator(.hidden) }
             .listStyle(.plain)
             .accessibilityLabel("Files")
     }
@@ -100,21 +100,47 @@ private struct FolderRows: View {
             ForEach(entries, id: \.self) { entry in
                 let path = "\(folder)/\(entry.name)"
                 if entry.folder {
-                    DisclosureGroup(isExpanded: open(path)) {
-                        FolderRows(store: store, folder: path, folders: folders, changes: changes)
-                    } label: {
-                        EntryLabel(name: entry.name, symbol: "folder", change: changes[path])
-#if os(macOS)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                            .onTapGesture { withAnimation { store.toggleFolder(path) } }
-#endif
-                    }
+                    row(ofFolder: path, entry.name)
                 } else {
                     file(path, entry.name)
                 }
             }
         }
+    }
+
+    // On iPhone a DisclosureGroup has its chevron at the row's far end, where
+    // it looks like one that leads to another screen. So a folder's row there
+    // is a button that starts with its chevron, as the web's does.
+    @ViewBuilder
+    private func row(ofFolder path: String, _ name: String) -> some View {
+        let label = EntryLabel(name: name, symbol: "folder", change: changes[path])
+        let contents = FolderRows(store: store, folder: path, folders: folders, changes: changes)
+#if os(macOS)
+        DisclosureGroup(isExpanded: open(path)) {
+            contents
+        } label: {
+            label
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture { withAnimation { store.toggleFolder(path) } }
+        }
+#else
+        let expanded = store.openFolders.contains(path)
+        Button {
+            withAnimation(.disclosure(opening: !expanded)) { store.toggleFolder(path) }
+        } label: {
+            HStack(spacing: chevronSpacing) {
+                Chevron(open: expanded).foregroundStyle(.secondary)
+                label
+            }
+            // Not the tint a button gives its label.
+            .foregroundStyle(Color.primary)
+        }
+        .accessibilityValue(
+            [changes[path]?.name, expanded ? "Expanded" : "Collapsed"].compactMap(\.self).joined(separator: ", "))
+        // A step in, each chevron is under its folder's icon.
+        if expanded { contents.padding(.leading, 16 + chevronSpacing) }
+#endif
     }
 
     private func file(_ path: String, _ name: String) -> some View {
@@ -123,16 +149,25 @@ private struct FolderRows: View {
         // Of a gray selection, as the sidebar's is, a name keeps its color.
         return label.tag(path).background(RefusesFirstResponder())
 #else
-        return NavigationLink(value: Page.file(path)) { label }
-            .navigationLinkIndicatorVisibility(.hidden)
+        return NavigationLink(value: Page.file(path)) {
+            HStack(spacing: chevronSpacing) {
+                Chevron(open: false).hidden()
+                label
+            }
+        }
+        .navigationLinkIndicatorVisibility(.hidden)
 #endif
     }
 
+#if os(macOS)
     private func open(_ path: String) -> Binding<Bool> {
         Binding(
             get: { store.openFolders.contains(path) },
             set: { if $0 != store.openFolders.contains(path) { store.toggleFolder(path) } })
     }
+#else
+    private let chevronSpacing: CGFloat = 6
+#endif
 }
 
 // EntryLabel is a file's or folder's name, in the color of how it changed.

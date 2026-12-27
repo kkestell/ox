@@ -23,6 +23,7 @@ final class PhoneFilesTests: OxUITestCase {
         expect(src, "value CONTAINS 'Added'")
         src.tap()
         expectExists(app.element("old.txt"))
+        expect(src, "value CONTAINS 'Expanded'")
         app.element("lib").tap()
         let new = app.element("new.swift")
         expectExists(new)
