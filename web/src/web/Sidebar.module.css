@@ -94,7 +94,7 @@
   text-align: center;
 }
 
-/* A row's lead: a status dot, or the icon of a draft or a checkout. A filled dot keeps its
+/* A row's lead: a status dot or a draft icon. A filled dot keeps its
    stroke so it matches a hollow dot's size. */
 .icon,
 .dot {

@@ -67,8 +67,7 @@
 }
 
 .sessions,
-.panelContent,
-.checkout {
+.panelContent {
   flex: 1;
   overflow-y: auto;
 }
@@ -97,8 +96,7 @@
 }
 
 /* Fills the column, so an empty one centers its message. */
-.panelContent,
-.checkout {
+.panelContent {
   display: flex;
   flex-direction: column;
 }
@@ -124,7 +122,6 @@
 
 /* Only a phone has them, where a session and its panels are each a page. */
 .back,
-.path,
 .subtitle {
   display: none;
 }
@@ -151,7 +148,6 @@
 }
 
 .place,
-.path,
 .branch,
 .subtitle {
   flex: 0 1 auto;
@@ -269,7 +265,7 @@
     padding-inline: 0;
   }
 
-  .heading :is(.place, .path, .subtitle) {
+  .heading :is(.place, .subtitle) {
     display: block;
     margin-block-start: var(--space-1);
     font-size: var(--text-xs);
@@ -278,12 +274,6 @@
   /* The place needs the room. The page of changes has it. */
   .branch {
     display: none;
-  }
-
-  /* A path too long for the line loses its start, not the folder it ends in. */
-  .heading .path {
-    direction: rtl;
-    text-align: left;
   }
 
   .detail {

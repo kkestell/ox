@@ -638,9 +638,7 @@ public final class Store {
 
     // shownGroups is what the sidebar shows of them.
     public var shownGroups: [ShownGroup] {
-        let groups = sessionGroups
-        let strays = section == .workspaces ? repositories.strays(groups.workspaces) : [:]
-        return OxKit.shownGroups(groups, in: section, strays: strays)
+        OxKit.shownGroups(sessionGroups, in: section)
     }
 
     // shownOrder is the rows the sidebar shows, from top to bottom.

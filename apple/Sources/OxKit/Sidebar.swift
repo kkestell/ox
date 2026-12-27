@@ -26,12 +26,6 @@ public struct SessionNode: Sendable, Equatable, Identifiable {
     public let children: [SessionNode]
     public var id: String { session.id }
 
-    // flattened is the session and every session beneath it, from top to
-    // bottom, each with its depth below this one.
-    public func flattened(depth: Int = 0) -> [(session: Session, depth: Int)] {
-        [(session, depth)] + children.flatMap { $0.flattened(depth: depth + 1) }
-    }
-
     // active is whether the session or any session beneath it is neither
     // parked nor archived.
     public var active: Bool {
@@ -113,18 +107,15 @@ public func sessionGroups(_ listing: Listing, drafts: [NewSession] = []) -> Sess
         }.filter { !$0.sessions.isEmpty })
 }
 
-// Selection is what the detail shows: a session, a new-session draft, or what
-// changed in a checkout, by its path.
+// Selection is the session or new-session draft the detail shows.
 public enum Selection: Hashable, Sendable {
     case session(String)
     case newSession(String)
-    case checkout(String)
 
     // chat is the session's or draft's ID, which keys its chat.
-    public var chat: String? {
+    public var chat: String {
         switch self {
         case .session(let id), .newSession(let id): id
-        case .checkout: nil
         }
     }
 }
@@ -192,26 +183,21 @@ public struct ShownGroup: Sendable, Identifiable {
     public let label: String
     public let drafts: [String]
     public let sessions: [SessionNode]
-    // checkouts are those with unfinished work that no session works in.
-    public var checkouts: [Place] = []
     public var id: SidebarGroup { group }
 
-    public var isEmpty: Bool { drafts.isEmpty && sessions.isEmpty && checkouts.isEmpty }
+    public var isEmpty: Bool { drafts.isEmpty && sessions.isEmpty }
 }
 
 // shownGroups is the workspace groups section shows, from top to bottom.
 // Workspaces and Active list each workspace's drafts. Active shows only the
-// workspaces with a draft or a session it lists. Only Workspaces lists strays,
-// the checkouts of each workspace without a session.
-public func shownGroups(
-    _ groups: SessionGroups, in section: SidebarSection, strays: [String: [Place]] = [:]
-) -> [ShownGroup] {
+// workspaces with a draft or a session it lists.
+public func shownGroups(_ groups: SessionGroups, in section: SidebarSection) -> [ShownGroup] {
     switch section {
     case .workspaces:
         groups.workspaces.map {
             ShownGroup(
                 group: .workspace($0.id), workspace: $0.workspace, label: $0.label, drafts: $0.drafts,
-                sessions: $0.sessions, checkouts: strays[$0.id] ?? [])
+                sessions: $0.sessions)
         }
     case .active:
         groups.workspaces.map {
@@ -229,8 +215,7 @@ public func shownGroups(
 }
 
 // sidebarOrder is the rows the sidebar shows of groups, from top to bottom:
-// each open workspace's drafts, then its sessions as sidebarEntries shows
-// them, and then its checkouts.
+// each open workspace's drafts, then its sessions as sidebarEntries shows them.
 public func sidebarOrder(
     _ groups: [ShownGroup], collapsed: Set<SidebarGroup>, open: Set<SidebarRow> = []
 ) -> [SidebarRow] {
@@ -238,6 +223,5 @@ public func sidebarOrder(
         guard !collapsed.contains(shown.group) else { return [] }
         return shown.drafts.map { SidebarRow(group: shown.group, item: .newSession($0)) }
             + sidebarEntries(shown.sessions, in: shown.group, open: open).map(\.row)
-            + shown.checkouts.map { SidebarRow(group: shown.group, item: .checkout($0.checkout.path)) }
     }
 }

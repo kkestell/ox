@@ -1,7 +1,6 @@
 // Where sessions stand in their Git repositories, and how the page shows what
 // changed there. No DOM here, so tests run it under Bun.
 
-import type { Group, SessionNode } from "./groups";
 import type { DiffLine } from "./toolView";
 import type { Checkout, Comparison, Hunk, Repository } from "../shared/oxd";
 
@@ -41,46 +40,6 @@ export function placeOf(
 /** Whether a checkout has work that is not in the base branch. */
 export function unfinished({ changed, unmerged }: Checkout) {
   return changed || unmerged > 0;
-}
-
-/**
- * The checkouts with unfinished work that no session works in but archived
- * ones, by the path of the group to list each in: the one of its repository's
- * main checkout, or else the repository's first.
- */
-export function straysOf(
-  groups: readonly Group[],
-  repositories: Repositories,
-): ReadonlyMap<string, readonly Place[]> {
-  const shown = new Set<string>();
-  const homes = new Map<string, string>();
-  const show = ({ session, children }: SessionNode) => {
-    const place = session.archived ? null : placeOf(repositories, session.cwd);
-    if (place) shown.add(place.checkout.path);
-    children.forEach(show);
-  };
-  for (const { path, sessions } of groups) {
-    const place = placeOf(repositories, path);
-    if (place) {
-      const { repository, checkout } = place;
-      if (checkout === repository.checkouts[0] || !homes.has(repository.id)) {
-        homes.set(repository.id, path);
-      }
-    }
-    sessions.forEach(show);
-  }
-  const strays = new Map<string, Place[]>();
-  for (const [id, home] of homes) {
-    const repository = repositories.get(id);
-    if (!repository) continue;
-    const places = repository.checkouts
-      .filter((checkout) => unfinished(checkout) && !shown.has(checkout.path))
-      .map((checkout) => ({ repository, checkout }));
-    if (places.length > 0) {
-      strays.set(home, [...(strays.get(home) ?? []), ...places]);
-    }
-  }
-  return strays;
 }
 
 /** How many commits a checkout has that its base branch does not. */

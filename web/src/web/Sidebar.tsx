@@ -6,18 +6,16 @@ import {
   File,
   FolderMinus,
   Pencil,
-  Split,
   SquarePen,
   Trash2,
 } from "lucide-react";
-import { type RefObject, useMemo, useRef, useState } from "react";
+import { type RefObject, useRef, useState } from "react";
 import type { SessionId, SessionSummary } from "./session";
 import { CheckoutMarks } from "./Changes";
 import { classNames } from "./classNames";
 import {
   type Draft,
   draftTitle,
-  folderName,
   type Group,
   phaseLabels,
   type Section,
@@ -29,11 +27,11 @@ import {
 } from "./groups";
 import { Menu, type MenuHandle, menuTrigger } from "./Menu";
 import { ProcessesMark } from "./Processes";
-import { type Place, straysOf, unfinished } from "./repositories";
+import { unfinished } from "./repositories";
 import { Row } from "./Row";
 import { sessionActions } from "./sessionActions";
 import styles from "./Sidebar.module.css";
-import { store, useGroups, usePlace, useRepositories, useStore } from "./store";
+import { store, useGroups, usePlace, useStore } from "./store";
 
 /** A session row's lead: a dot colored for its phase, or an alert for a call waiting for approval. */
 function StatusDot({ session }: { session: SessionSummary }) {
@@ -183,24 +181,6 @@ function DraftRow({ draft, selected }: { draft: Draft; selected: boolean }) {
   );
 }
 
-/** The row of a checkout that has unfinished work but no session at it. */
-function StrayRow({ place, selected }: { place: Place; selected: boolean }) {
-  const { path } = place.checkout;
-  return (
-    <Row
-      title={folderName(path)}
-      selected={selected}
-      lead={
-        <span role="img" aria-label="Checkout" className={styles.icon}>
-          <Split aria-hidden />
-        </span>
-      }
-      trail={<CheckoutMarks place={place} />}
-      onClick={() => store.navigate({ kind: "checkout", id: path })}
-    />
-  );
-}
-
 /**
  * A session's row, with the children that show listed beneath it, a step in.
  * One that works in another checkout than its `group` shows the state of that.
@@ -315,11 +295,6 @@ export function Sidebar({ section }: { section: Section }) {
   const all = useGroups();
   const route = useStore((state) => state.route);
   const collapsed = useStore((state) => state.collapsed);
-  const repositories = useRepositories();
-  const strays = useMemo(
-    () => straysOf(all ?? [], repositories),
-    [all, repositories],
-  );
   /** The sessions whose children all show. */
   const [families, setFamilies] = useState<ReadonlySet<SessionId>>(new Set());
   if (!all) return null;
@@ -336,9 +311,7 @@ export function Sidebar({ section }: { section: Section }) {
       )}
       {shown.map((each) => {
         const { key, group, drafts, sessions } = each;
-        const checkouts =
-          (section === "workspaces" && strays.get(group.path)) || [];
-        const rows = drafts.length + sessions.length + checkouts.length;
+        const rows = drafts.length + sessions.length;
         const open = rows > 0 && !collapsed.has(key);
         return (
           <section key={key} aria-label={group.name}>
@@ -366,17 +339,6 @@ export function Sidebar({ section }: { section: Section }) {
                     families={families}
                     onToggle={toggleFamily}
                   />
-                ))}
-                {checkouts.map((place) => (
-                  <li key={place.checkout.path}>
-                    <StrayRow
-                      place={place}
-                      selected={
-                        route.kind === "checkout" &&
-                        route.id === place.checkout.path
-                      }
-                    />
-                  </li>
                 ))}
               </ul>
             )}

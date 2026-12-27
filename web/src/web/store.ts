@@ -109,14 +109,11 @@ export function useStore<T>(select: (state: State) => T): T {
 /** One empty map, so a selector that finds none returns the same each time. */
 const nowhere: Repositories = new Map();
 
-/** The Git repositories oxd has looked at. */
-export function useRepositories() {
-  return useStore((state) => state.server?.repositories ?? nowhere);
-}
-
 /** The checkout that `path` is in, if any. */
 export function usePlace(path: string) {
-  const repositories = useRepositories();
+  const repositories = useStore(
+    (state) => state.server?.repositories ?? nowhere,
+  );
   return useMemo(() => placeOf(repositories, path), [repositories, path]);
 }
 

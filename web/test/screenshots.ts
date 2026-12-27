@@ -536,10 +536,7 @@ async function showTools(directory: string, wait: () => Promise<void>) {
     await callTool(server, name, input, id(index));
 }
 
-/**
- * A project with work in three checkouts: its own, one a session works in, and
- * one left behind.
- */
+/** Uncommitted and branch changes in a session's linked checkout. */
 async function showChanges(
   draft: (folder: string, text: string) => Promise<string>,
   capture: Capture,
@@ -585,10 +582,7 @@ async function showChanges(
   await git(main, "init", "--quiet", "--initial-branch=main");
   await commit(main, "Start");
   await git(main, "worktree", "add", "--quiet", "../points-detector");
-  await git(main, "worktree", "add", "--quiet", "../points-heater");
-  const [detector, heater] = [`${main}-detector`, `${main}-heater`];
-  await Bun.write(join(heater, "src/heater.ts"), "export const on = false;\n");
-  await commit(heater, "Add the heater");
+  const detector = `${main}-detector`;
   await button("Send").click();
   const transcript = tab.getByRole("region", { name: "Transcript" });
   await transcript
@@ -644,9 +638,6 @@ async function showChanges(
   await button("Branch").click();
   await tab.getByRole("button", { name: /detector\.ts/ }).click();
   await capture("38-branch-changes", tab.getByText("contacts = 2"));
-  await button("points-heater").click();
-  await capture("39-checkout", button(/heater\.ts/));
-  await button("Fix the points").click();
   await button("Changes").click();
   await button("Stop").click();
   await tab.getByPlaceholder("Ask anything", { exact: true }).waitFor();

@@ -1125,6 +1125,16 @@ private final class ShownFiles {
         #expect(try Harness(folder: folder).store.draft("3") == "For 3")
     }
 
+    @Test func archivingLeavesNoRowForUnfinishedWork() async throws {
+        let h = try Harness()
+        try await h.connect([sessionFields(1)])
+        try await h.look(scan: 1)
+        try await h.tell(sessionFields(1, archived: true))
+        let workspace = try #require(h.store.shownGroups.first)
+        #expect(workspace.isEmpty)
+        #expect(h.store.sidebarNeighbors.next == nil)
+    }
+
     @Test func nextAndPreviousStepThroughTheShownRows() async throws {
         let h = try Harness()
         try await h.connect([

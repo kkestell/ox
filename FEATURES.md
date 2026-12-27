@@ -331,8 +331,6 @@ cannot message each other.
   for three commits not in the default branch.
   - A project's heading shows the state of its own checkout. A session shows
     that of its checkout only if it is another.
-  - A checkout with unfinished work and no session gets a row under its project,
-    which opens its changes.
   - Work is merged once the default branch has it, here or at the remote as last
     fetched, even squashed.
 - Ox never changes a repository or fetches.

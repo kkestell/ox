@@ -4,9 +4,8 @@ import SwiftUI
 // SidebarView lists top-level sessions in one of three sections, which a
 // segmented control in the toolbar switches between: only the active ones,
 // every workspace's by name, and the archived ones by workspace.
-// Active and Workspaces list each workspace's drafts above its sessions, and
-// Workspaces lists beneath them its checkouts with unfinished work that no
-// session works in. Each workspace, draft, and session has a menu of actions.
+// Active and Workspaces list each workspace's drafts above its sessions.
+// Each workspace, draft, and session has a menu of actions.
 struct SidebarView: View {
     let store: Store
     let addWorkspace: () -> Void
@@ -62,8 +61,6 @@ struct SidebarView: View {
                     if store.listing?.sessions[id] != nil { SessionActions(store: store, session: id) }
                 case .newSession(let id):
                     DraftActions(store: store, draft: id)
-                case .checkout:
-                    EmptyView()
                 }
             }
         }
@@ -121,10 +118,6 @@ struct SidebarView: View {
                 }
             }
             sessionRows(group, selected: selected)
-            ForEach(group.checkouts, id: \.checkout.path) { place in
-                let row = SidebarRow(group: group.group, item: .checkout(place.checkout.path))
-                SidebarCheckoutRow(row: row, place: place, selected: row == selected)
-            }
         }
     }
 
@@ -481,45 +474,6 @@ private struct SidebarDraftRow: View {
     }
 }
 
-// SidebarCheckoutRow is the row of a checkout that has unfinished work but no
-// session.
-private struct SidebarCheckoutRow: View {
-    let row: SidebarRow
-    let place: Place
-    let selected: Bool
-
-    var body: some View {
-#if os(macOS)
-        content
-            .tag(row)
-            .sidebarRow(selected: selected)
-#else
-        NavigationLink(value: row) { content }
-            .navigationLinkIndicatorVisibility(.hidden)
-            .tag(row)
-            .sidebarRow(selected: selected)
-#endif
-    }
-
-    private var content: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "arrow.triangle.branch")
-                .font(iconFont)
-                .foregroundStyle(AdaptiveColor.secondary)
-                .frame(width: leadWidth)
-            FadingText(text: place.checkout.name)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            CheckoutMarks(place: place)
-        }
-        .font(rowFont)
-        .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(place.checkout.name)
-        .accessibilityValue((["Checkout"] + place.marks).joined(separator: ", "))
-        .accessibilityIdentifier("checkout-\(place.checkout.name)")
-    }
-}
-
 // CheckoutMarks are the marks of a checkout with unfinished work: a dot for
 // uncommitted changes, and how many commits its default branch lacks.
 private struct CheckoutMarks: View {
@@ -547,11 +501,6 @@ extension Place {
     fileprivate var marks: [String] {
         (checkout.changed ? ["Uncommitted changes"] : []) + (unmerged.map { [$0] } ?? [])
     }
-}
-
-extension Checkout {
-    // name is its folder's.
-    var name: String { URL(filePath: path).lastPathComponent }
 }
 
 // StatusDot is a session row's lead: a dot colored for what its agent does,

@@ -5,11 +5,10 @@ import SwiftUI
 // DetailView shows the selected session's transcript, titled with its label,
 // with the composer beneath it. Images dropped on it attach to the composer's
 // prompt, and a stored image the user opens shows in Quick Look. With a
-// new-session draft selected, it shows the draft, and with a checkout, what
-// changed there. On the Mac, toolbar buttons show the session's panels one at
-// a time in the inspector. On iPhone, the session menu pushes a panel over the
-// session. Files open in tabs beside the chat on the Mac and over the Files
-// panel on iPhone.
+// new-session draft selected, it shows the draft. On the Mac, toolbar buttons
+// show the session's panels one at a time in the inspector. On iPhone, the
+// session menu pushes a panel over the session. Files open in tabs beside the
+// chat on the Mac and over the Files panel on iPhone.
 struct DetailView: View {
     let store: Store
 #if os(macOS)
@@ -112,21 +111,19 @@ struct DetailView: View {
     }
 
     @ViewBuilder private var content: some View {
+#if os(macOS)
+        // One view for sessions and drafts alike. Swapping it as an inspector
+        // closes sends the window's layout around until AppKit ends the app.
+        PanesView(store: store)
+#else
         if let draft = store.shownNewSession, store.canNewSession {
             DraftView(store: store, draft: draft)
-        } else if case .checkout(let path) = store.selection {
-            DirectoryChanges(store: store, directory: path, subtitle: path)
-                .sessionTitle(folderName(path))
-                .id(path)
         } else {
-#if os(macOS)
-            PanesView(store: store)
-#else
             SessionContent(store: store)
                 .sessionTitle(session?.label ?? "Ox")
                 .navigationSubtitle(subtitle)
-#endif
         }
+#endif
     }
 
     private func sessionMenu(processCount count: Int = 0) -> some View {
@@ -177,8 +174,7 @@ struct DetailView: View {
 
 #if os(macOS)
     private var title: String {
-        if case .checkout(let path) = store.selection { return folderName(path) }
-        return store.shownNewSession != nil ? "New Session" : session?.label ?? "Ox"
+        store.shownNewSession != nil ? "New Session" : session?.label ?? "Ox"
     }
 #endif
 
@@ -195,9 +191,8 @@ struct DetailView: View {
 #endif
 
     // subtitle is where the session works: its workspace, and its folder if
-    // that is another. For a checkout it is its path.
+    // that is another.
     private var subtitle: String {
-        if case .checkout(let path) = store.selection { return path }
         guard let session, let listing = store.listing,
             let workspace = listing.workspace(listing.workspace(of: session))
         else { return "" }
@@ -209,16 +204,34 @@ struct DetailView: View {
 #if os(macOS)
 // The split view assigns the detail its size. Keep the transcript's
 // content-driven layout and transactions out of the window's view graph.
-struct SessionHostingView: NSViewRepresentable {
+struct ChatHostingView: NSViewRepresentable {
     let store: Store
+    let addWorkspace: AddWorkspaceAction
 
-    func makeNSView(context: Context) -> NSHostingView<SessionContent> {
-        let view = NSHostingView(rootView: SessionContent(store: store))
+    func makeNSView(context: Context) -> NSHostingView<ChatContent> {
+        let view = NSHostingView(rootView: ChatContent(store: store, addWorkspace: addWorkspace))
         view.sizingOptions = []
         return view
     }
 
-    func updateNSView(_ view: NSHostingView<SessionContent>, context: Context) {}
+    func updateNSView(_ view: NSHostingView<ChatContent>, context: Context) {}
+}
+
+// ChatContent is the selected draft or session. It takes what a draft reads of
+// the window's environment, which does not reach into a hosting view.
+struct ChatContent: View {
+    let store: Store
+    let addWorkspace: AddWorkspaceAction
+
+    var body: some View {
+        if let draft = store.shownNewSession, store.canNewSession {
+            DraftView(store: store, draft: draft)
+                .environment(store)
+                .environment(\.addWorkspace, addWorkspace)
+        } else {
+            SessionContent(store: store)
+        }
+    }
 }
 #else
 // Page is what the iPhone pushes over the session.

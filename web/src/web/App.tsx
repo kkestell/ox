@@ -18,7 +18,7 @@ import { type ReactNode, useEffect, useId, useState } from "react";
 import type { SessionId } from "./session";
 import styles from "./App.module.css";
 import { Button, HeaderButtons, IconButton } from "./Button";
-import { Changes, ChangesPanel } from "./Changes";
+import { ChangesPanel } from "./Changes";
 import { DraftDetail, SessionDetail } from "./Detail";
 import { AppDialog } from "./Dialog";
 import { EmptyState } from "./EmptyState";
@@ -47,7 +47,6 @@ function titleOf({ route, server, drafts }: State) {
   }
   if (route.kind === "draft")
     return drafts.has(route.id) ? "New Session" : "Ox";
-  if (route.kind === "checkout") return folderName(route.id);
   return "Ox";
 }
 
@@ -71,13 +70,6 @@ function Main() {
       <TabArea key={route.id} session={route.id}>
         <SessionDetail id={route.id} />
       </TabArea>
-    );
-  }
-  if (route.kind === "checkout") {
-    return (
-      <div className={styles.checkout}>
-        <Changes path={route.id} />
-      </div>
     );
   }
   if (route.kind === "session") {
@@ -371,9 +363,6 @@ export function App() {
   const file = useStore(({ route, onePane }) =>
     onePane && "file" in route ? route.file : null,
   );
-  const checkout = useStore(({ route }) =>
-    route.kind === "checkout" ? route.id : null,
-  );
   const panel = page ?? beside;
   const [section, setSection] = useState<Section>("workspaces");
   const sidebarId = useId();
@@ -449,14 +438,6 @@ export function App() {
           <div className={styles.heading}>
             <h1 className={styles.title}>{title}</h1>
             {sessionId !== null && <SessionLocation id={sessionId} />}
-            {checkout !== null && (
-              <>
-                <p className={styles.path} title={checkout}>
-                  <bdi>{checkout}</bdi>
-                </p>
-                <Branch cwd={checkout} />
-              </>
-            )}
           </div>
           {sessionId !== null && (
             <SessionButtons key={sessionId} id={sessionId} />

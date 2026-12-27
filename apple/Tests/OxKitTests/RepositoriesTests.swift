@@ -23,7 +23,7 @@ import Testing
 
     @Test func changesOpenWithAComparisonThatHasSome() {
         func place(changed: Bool, unmerged: Int) -> Place {
-            Place(checkout: checkout("/w", changed: changed, unmerged: unmerged), repository: "r", base: "main", scan: 1)
+            Place(checkout: checkout("/w", changed: changed, unmerged: unmerged), base: "main", scan: 1)
         }
         #expect(place(changed: false, unmerged: 0).firstComparison == .uncommitted)
         #expect(place(changed: true, unmerged: 1).firstComparison == .uncommitted)
