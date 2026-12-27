@@ -1,26 +1,25 @@
 # Ox features
 
-Ox is a local web app for running coding agents. You can work in several
-sessions at once, delegate tasks to other agents, and close the browser without
-stopping the work.
+Ox runs coding agents locally. Use it in a browser, on a Mac or on an iPhone.
+You can work in several sessions at once, delegate tasks to other agents, and
+close the browser without stopping the work.
 
-- [Implemented](#implemented) — available now.
-- [Planned](#planned) — proposals from the [draft roadmap](TODO.md).
-
-## Implemented
-
-### Workspaces and sessions
+## Workspaces and sessions
 
 - Add a workspace, a folder to start sessions in, by its path. Every device
   shares the list, which has each folder you started a session in.
-  - Rename one, or remove it once it has no sessions or drafts. Its folder stays.
+  - Rename a workspace or remove it without deleting its folder. You can remove
+    it only if it has no sessions, even archived ones, and no drafts in this app
+    or browser. Removal discards drafts for that workspace on other devices.
   - Those with the same name show their paths.
 - Switch the sidebar between Active, Workspaces and Archived. Active has the
-  drafts and the sessions that aren't parked.
+  drafts and the sessions that aren't parked. A parked session also appears if
+  it has a running shell command or an active child.
   - Collapse workspace groups. Each device remembers which.
 - Run concurrent sessions and switch between them without interrupting work.
-  - Identify sessions by their title and activity indicator. The title is the
-    first line of the first prompt until the agent gives a better one.
+  - Identify sessions by their title and activity indicator. Until the agent
+    renames a session, its title is the first nonblank line of your first prompt
+    with text, up to 80 characters.
   - See named child sessions beneath their parents. They stay hidden until you
     open the parent's row, except those that run, wait for approval, or are
     unread.
@@ -31,7 +30,7 @@ stopping the work.
   how many. Their transcripts, images and agents' saved conversations go. The
   workspace and its files stay.
 
-### Unread sessions and notifications
+## Unread sessions and notifications
 
 - A session is unread once a turn of yours ends, until you see it in a focused
   window. Every page agrees, and oxd remembers across restarts.
@@ -42,15 +41,18 @@ stopping the work.
     from the agent does.
 - The sidebar marks unread sessions, those waiting for approval, and those with
   shell commands running, each with its own icon and label.
-- Get a browser notification when a call waits for approval in a session you
-  aren't viewing, or a turn ends while the page is in the background. Click it
-  to open the session. It goes away once it no longer applies.
+- In a browser on the computer running Ox, get a notification when a call waits
+  for approval in a session you aren't viewing, or a turn makes a session unread
+  while the page is in the background. Click it to open the session. It goes away
+  once it no longer applies.
   - The browser asks for permission when you first send a prompt.
+  - Notifications aren't available in the iPhone app or on the shared web page.
 
-### Drafts and prompts
+## Drafts and prompts
 
-- Keep multiple text drafts, newest first. Each takes its label from its first
-  line, and one you leave empty goes.
+- Keep multiple drafts, newest first. Drafts stay in the app or browser where
+  you wrote them. Each takes its label from its first line, and one you leave
+  empty goes.
   - Choose or add a workspace before sending.
   - Discard a draft or send it to create a session.
 - Attach images by picker, paste, or drop, up to 10 MiB in a prompt.
@@ -86,7 +88,7 @@ stopping the work.
   user prompts, queued ones included, and pauses incoming agent messages until
   you prompt again.
 
-### Agents and settings
+## Agents and settings
 
 - Choose a harness, Ox's own or Claude Code, for each session, and the model,
   reasoning effort, and approval mode it starts on, under the composer.
@@ -109,8 +111,12 @@ stopping the work.
   - `oxd login chatgpt` signs in through the browser and uses your ChatGPT
     subscription. `oxd login opencode-go` and `oxd login openrouter` ask for an
     API key. Ox keeps the accounts in a file only you can read.
-  - The picker lists the models your ChatGPT account and OpenCode Go offer now,
-    and OpenRouter's of the last half year that can call tools.
+  - The picker lists the models available to your ChatGPT account and the
+    OpenCode Go chat models that can call tools.
+  - For OpenRouter, it lists models from the last 183 days that can call tools
+    and read and write text through the Responses API. It excludes routers that
+    choose a model for you.
+  - If a provider doesn't answer, Ox uses its last saved list, if it has one.
   - It loads the `AGENTS.md`, or else the `CLAUDE.md`, of the session's folder
     and of each folder above it.
   - A request that fails for the moment is tried twice more. A conversation that
@@ -129,8 +135,8 @@ stopping the work.
   - No harness gets other tools but Ox's.
   - `read` also gives agents PNG, JPEG, GIF and WebP images of up to 10 MiB, such
     as screenshots they take. A model that can't see images is told so.
-  - Searches respect ripgrep's ignore rules. Reads and results come in bounded
-    parts.
+  - Read long text files in parts. `glob` and `grep` respect ripgrep's ignore
+    rules. They stop at 16 KiB of results and tell the agent to narrow the search.
 - Choose in Settings, from the models and efforts each harness offers, those
   agents can start child sessions on besides their own. With none on, a child
   runs on its parent's model and effort.
@@ -138,7 +144,7 @@ stopping the work.
   - Each change saves at once and applies to the next child session, in every
     session. Sessions already started keep their models.
 
-### Skills
+## Skills
 
 - Install a skill, a folder with a `SKILL.md`, in `~/.config/ox/skills` for every
   project or in a project's `.ox/skills`. A project's skill takes the place of
@@ -156,24 +162,26 @@ stopping the work.
 - `user-invocable: false` keeps a skill out of the menu, and
   `disable-model-invocation: true` keeps it from agents.
 
-### Web
+## Web
 
 - `web_search` finds pages with Exa's free public search, without an account or a
   key. It can keep to some domains. A search waits its turn when Exa is busy.
-- `web_fetch` reads a page as Markdown, straight from its site, and any other text
-  as it is. A long page comes a part at a time.
+- `web_fetch` reads up to 10 MiB straight from a site. It converts HTML to
+  Markdown and returns other UTF-8 text as is, in parts of up to 32 KiB.
   - It runs no scripts and reads no PDFs.
 
-### Shell commands
+## Shell commands
 
 - `shell` runs a labeled Bash command in the session's directory. After five
   seconds, or at once if asked, it runs on in the background and a message tells
   the agent of its end, waking an idle or parked one.
-- `shell_process` lists a session's latest 16 commands, reads their output,
-  writes to or closes their stdin, and stops them.
-- Of an output over 32 KiB the agent gets the first and last 16 KiB, around a
-  note naming the file that has it all until 16 later commands or a restart of
-  oxd replace it.
+- `shell_process` lists a session's commands, reads their output, writes to or
+  closes their stdin, and stops them.
+  - Ox keeps up to 16 commands per session. At that limit, a new command replaces
+    the oldest one that has finished. If all 16 are running, one must stop first.
+  - For output over 32 KiB, the agent gets the first and last 16 KiB and the path
+    to the full output. The file stays until Ox replaces the command or oxd
+    restarts.
 - A command's whole process group ends with it. Interrupting a turn stops the
   commands it started. Archiving stops all of the session's, even if its agent
   is parked.
@@ -182,7 +190,7 @@ stopping the work.
   how they ended, and stop one there. On a phone it is a page over the
   transcript. Badges count those running over five seconds.
 
-### Working directory
+## Working directory
 
 - `set_directory` moves a session to another existing directory, such as a
   worktree. File and search tools, shell commands, permission checks and new
@@ -193,7 +201,7 @@ stopping the work.
     the workspace, and the directory if that is another.
   - A move outlasts parking and restarts of oxd.
 
-### Approvals
+## Approvals
 
 - Run each session in Manual or YOLO, and switch at any time. YOLO, the
   default, never asks.
@@ -209,7 +217,7 @@ stopping the work.
 - Stopping the turn withdraws the calls that wait.
 - Children start in their parent's mode.
 
-### Delegation and coordination
+## Delegation and coordination
 
 Every harness has ten Ox session tools:
 
@@ -249,7 +257,7 @@ If you join a delegated turn, you get the reply and the parent gets a completion
 notice. Children cannot start further sessions, and unrelated top-level sessions
 cannot message each other.
 
-### Transcript and navigation
+## Transcript and navigation
 
 - Read streaming, selectable Markdown replies with links and highlighted code.
 - See the first line of reasoning and thinking summaries, where the agent provides
@@ -287,7 +295,7 @@ cannot message each other.
   the open one, and on its side both. Touch and hold a workspace, draft,
   session or process for the menu a right-click opens.
 
-### Files
+## Files
 
 - Browse the directory a session works in beside its transcript, or on a phone as
   a page of its own.
@@ -296,9 +304,10 @@ cannot message each other.
     are in.
   - Each session remembers which folders are open, until you reload the page or
     quit the app.
-- View a file as highlighted source or as an image. Ox says why it can't show
-  one, such as text over 1 MiB or an image over 10 MiB. On a phone, a file is a
-  page over the tree.
+- View a file as source or as an image. Ox highlights supported languages, but
+  may show long files or files with long lines as plain text. It says why it
+  can't show a file, such as text over 1 MiB or an image over 10 MiB. On a phone,
+  a file is a page over the tree.
 - Read a Markdown file as a preview, with the YAML it may start with as code. A
   button switches between the preview and the source, for that file until you
   close it.
@@ -315,16 +324,18 @@ cannot message each other.
     Control-Tab shows the next tab there, also while you type in the chat.
 - The tree and open files keep up as agents work in a Git repository. Elsewhere
   they are read again each time you show them.
-- On a phone, a session whose chat is behind its files isn't seen: a turn that
-  ends leaves it unread, and an approval notifies you.
+- On a phone, opening files covers the chat. If a turn makes the session unread,
+  viewing its files doesn't mark it as read.
 
-### Git changes
+## Git changes
 
 - Read what changed in a session's checkout beside its transcript, or on a phone
   as a page of its own.
   - Uncommitted shows what differs from the last commit, new files among it.
-    Branch shows the commits since the branch left the default branch.
-  - Each file has its count of lines added and removed, and opens to its diff.
+    Branch shows the combined changes committed since the branch split from the
+    default branch. Once the branch is merged, this view is empty.
+  - See lines added and removed for each text file. Open it to read up to 256 KiB
+    of its diff. Binary files are marked as such, without line counts.
   - It keeps up as agents run tools, and when you come back to Ox.
 - In the web page, see a session's branch in its header.
 - See unfinished work in the sidebar: a dot for uncommitted changes, and `↑3`
@@ -337,7 +348,7 @@ cannot message each other.
     fetched, even squashed.
 - Ox never changes a repository or fetches.
 
-### Mac and iPhone apps
+## Mac and iPhone apps
 
 - Run sessions from a Mac app and an iPhone app. `make install-mac` puts Ox.app
   in Applications, and `make install-ios` installs the other on an iPhone paired
@@ -359,7 +370,7 @@ cannot message each other.
   - The Mac app notifies you of approvals, and of turns that end while it is in
     the background.
 
-### Daemon, persistence, and recovery
+## Daemon, persistence, and recovery
 
 - Run Ox with `make install`. It serves the page on localhost and runs the
   per-user daemon, `oxd`, which the page reaches over a private Unix socket. Run
@@ -380,8 +391,8 @@ cannot message each other.
   `--remote-port 17841`, as it does installed. Without it, `oxd` listens for none.
   - A device scans one code. Both ends prove they hold its secret, over TLS 1.3
     with a post-quantum key exchange.
-  - A paired device can do all that the web page can, except read or replace the
-    code.
+  - A paired device can't read or replace the pairing code. The network setting
+    for sharing Ox is available only in the web interface.
   - Unpair All Devices disconnects every device and replaces the code.
   - The iPhone app pairs by scanning the code.
 - Keep conversation history, session settings, and pending inputs in SQLite.
@@ -392,83 +403,3 @@ cannot message each other.
 - Shut down the daemon gracefully. On restart, Ox marks interrupted work,
   preserves completed tool results, and asks agents to continue without
   replaying prompts they already took.
-
-## Planned
-
-These are proposals, not commitments. See [TODO.md](TODO.md) for the detailed
-checklist.
-
-### Workspaces and sessions
-
-- Pin sessions, sort by recent activity, and show session age.
-- Generate short titles in the background or rename sessions manually.
-
-### Drafts and follow-ups
-
-- Add **Resume** to lift a user pause without sending a prompt.
-
-### Harnesses, configuration, and skills
-
-- Integrate Google Antigravity CLI, including subscription models, thinking
-  levels, shared tools, skills, and quotas.
-- Create an editable default configuration on first run.
-  - Configure built-in executables, available models, effort labels, and defaults.
-- Make Claude thinking summaries optional and share agent instructions across
-  harnesses.
-- Add `/clear` and `/compact` where supported.
-- Provide an installable watch skill for reviewing sessions and their children.
-
-### Ox-owned tools
-
-- Verify every agent's tool list before its first prompt.
-- Bind each call to its turn and transcript entry, and cancel one the agent
-  gives up on.
-- Reject edits of files that changed since the agent read them, and return
-  unified diffs.
-
-### Permissions and user questions
-
-- Add an Auto mode: apply local rules, send ambiguous cases to an OpenRouter
-  decision model with redacted context, and ask the user if uncertain or
-  unavailable.
-- Manage the server-side OpenRouter key from web settings.
-- Present structured questions with single or multiple choices, descriptions,
-  previews, custom answers, and navigation between pages.
-  - Preserve unfinished answers across session switches and reconnects.
-  - Synchronize decisions across clients to avoid answering twice.
-
-### Transcript, usage, and notifications
-
-- Highlight TOML.
-- Show elapsed turn time.
-- Restore scroll position and expanded entries when reloading a transcript.
-- Show context usage and token counts.
-
-### Files, Git, and navigation
-
-- Browse the files of a draft's workspace, and insert relative file paths into
-  prompts.
-- Comment on the lines of a diff, for the prompt.
-- Open file paths from tool calls, messages, and Markdown links in the viewer.
-- Add keyboard shortcuts for sessions, drafts, tabs, interruptions, and approvals.
-
-### Background work
-
-- Let users configure or disable automatic parking.
-
-### Agent coordination
-
-- Let agents inspect pending approvals.
-- Extend delegation with configurable nesting depth, inherited permissions,
-  and approval for outside directories.
-- Let top-level agents start independent sessions and message one another.
-- Show child activity through collapsed families and distinguish held, queued,
-  and taken messages.
-
-### Deployment and remote access
-
-- Update the web app without interrupting running turns.
-- Configure the daemon socket and individual storage paths. Seed workspaces
-  on first launch.
-- Warn when a harness loses saved context, preserve visible history, and let
-  the user decide how to continue.
