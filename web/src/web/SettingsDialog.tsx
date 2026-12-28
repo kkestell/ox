@@ -5,6 +5,7 @@ import { DevicesPage } from "./DevicesPage";
 import { ChildSessionsPage, ModelsPage } from "./ModelsPage";
 import { Row } from "./Row";
 import { SearchPage } from "./SearchPage";
+import { ServersPage } from "./ServersPage";
 import type { Agent } from "./session";
 import type { Settings } from "./settings";
 import styles from "./SettingsDialog.module.css";
@@ -14,6 +15,7 @@ const pages = [
   { title: "Models", Page: ModelsPage },
   { title: "Child Sessions", Page: ChildSessionsPage },
   { title: "Web Search", Page: SearchPage },
+  { title: "MCP Servers", Page: ServersPage },
   { title: "Devices", Page: DevicesPage },
 ] as const;
 

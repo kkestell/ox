@@ -116,6 +116,13 @@ private func call(
         #expect(bodies("") == [])
     }
 
+    @Test func aCallOfAnMcpServersToolNamesBoth() {
+        let call = show("probe__say_it", ["text": "hello"])
+        #expect([call.verb, call.subject, call.note] == ["Call", "say_it", "on probe"])
+        #expect(call.bodies.count == 1)
+        #expect(show("probe__say_it", [:]).bodies == [])
+    }
+
     @Test func anApprovalNamesEachArgumentItsCardLeavesOut() {
         func others(_ tool: String, _ arguments: [String: Any]) -> [String] {
             Approval(id: "x", call: "a", tool: tool, path: "/work", arguments: decoded(arguments))
@@ -125,5 +132,6 @@ private func call(
         #expect(others("shell_process", ["action": "stop", "process_id": "p", "command": "make", "description": "Build"])
             == ["command=make", "process_id=p"])
         #expect(others("read", ["path": "a", "offset": 3, "all": false]) == ["offset=3"])
+        #expect(others("probe__say_it", ["text": "hello"]) == [])
     }
 }

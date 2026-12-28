@@ -68,10 +68,7 @@ fn main() -> ExitCode {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     let done = match *args {
-        ["mcp", socket, session, token] => {
-            let (input, output) = (std::io::stdin().lock(), std::io::stdout());
-            mcp::serve(Path::new(socket), session, token, input, output)
-        }
+        ["mcp", socket, session, token] => mcp::run(Path::new(socket), session, token),
         ["login"] => {
             println!("Available providers:");
             for (_, provider) in ox_agents::providers() {

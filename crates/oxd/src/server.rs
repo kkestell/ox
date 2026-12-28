@@ -12,8 +12,9 @@ use watch::{Replies, Streams, Subject};
 
 use anyhow::{Context, Result, bail};
 use ox_protocol::{
-    FilesRequest, GitRequest, HarnessInfo, HarnessModel, Model, Output, Paths, Request,
-    RequestBody, Response, ResponseBody, SkillInfo, WorkspaceRequest, read_message, write_message,
+    FilesRequest, GitRequest, HarnessInfo, HarnessModel, McpServersRequest, Model, Output, Paths,
+    Request, RequestBody, Response, ResponseBody, SkillInfo, WorkspaceRequest, read_message,
+    write_message,
 };
 use ox_tools::Contents;
 
@@ -119,6 +120,14 @@ enum PairingAccess {
 }
 
 impl PairingAccess {
+    /// Refuses a device, which has no use for the secrets in the user's settings.
+    fn local(&self) -> Result<()> {
+        match self {
+            Self::Local(_) => Ok(()),
+            Self::Device => bail!("a device can't see the secrets of MCP servers"),
+        }
+    }
+
     fn read(&self) -> Result<ResponseBody> {
         let code = match self {
             Self::Local(Some(remote)) => Some(remote.code()?),
@@ -243,6 +252,39 @@ fn save_search_key(
     later(client, streams, id, move |sessions| {
         search_key(sessions.save_search_key(&key).map(|()| true))
     })
+}
+
+/// Answer request `id` about the user's MCP servers, which delays no other request while one is
+/// checked.
+fn mcp_servers(
+    client: &Arc<Client>,
+    streams: Option<&Streams>,
+    id: u64,
+    request: McpServersRequest,
+) -> io::Result<Outcome> {
+    let sessions = &client.sessions;
+    let done = match request {
+        McpServersRequest::Read => Ok(()),
+        McpServersRequest::Switch { name, on } => sessions.switch_mcp_server(&name, on),
+        McpServersRequest::Remove { name } => sessions.remove_mcp_server(&name),
+        McpServersRequest::Save { replaces, server } => {
+            return later(client, streams, id, move |sessions| {
+                sessions.save_mcp_server(replaces.as_ref(), server)?;
+                let servers = sessions.mcp_servers()?;
+                Ok(ResponseBody::McpServers { servers })
+            });
+        }
+        McpServersRequest::Launch => {
+            return Ok(Some(client.pairing.local().and_then(|()| {
+                let servers = sessions.launch_mcp_servers()?;
+                Ok(ResponseBody::LaunchMcpServers { servers })
+            })));
+        }
+    };
+    let servers = done.and_then(|()| sessions.mcp_servers());
+    Ok(Some(
+        servers.map(|servers| ResponseBody::McpServers { servers }),
+    ))
 }
 
 /// Answer request `id` once `session` is deleted, which delays no other request.
@@ -388,6 +430,7 @@ fn carry_out(
         RequestBody::ReadSearchKey => search_key(sessions.has_search_key()),
         RequestBody::SaveSearchKey { key } => return save_search_key(client, open, id, key),
         RequestBody::RemoveSearchKey => search_key(sessions.remove_search_key().map(|()| false)),
+        RequestBody::McpServers(request) => return mcp_servers(client, open, id, request),
         RequestBody::ListChildModels { token } => listed(sessions.child_models(&token)),
         RequestBody::Configure {
             session,
@@ -436,6 +479,7 @@ fn carry_out(
         } => accepted(sessions.archive_child(&token, &name, archived)),
         RequestBody::CallTool { caller, call } => did(sessions.call_tool(&caller, call)),
         RequestBody::CallWeb { caller, call } => did(sessions.call_web(&caller, &call)),
+        RequestBody::PermitCall { caller, call } => accepted(sessions.permit_call(&caller, &call)),
         RequestBody::RunShell { caller, call } => did(sessions.run_shell(&caller, call)),
         RequestBody::ManageProcess { caller, call } => did(sessions.manage_process(&caller, &call)),
         RequestBody::SetDirectory { caller, directory } => {

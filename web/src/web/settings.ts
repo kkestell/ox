@@ -1,11 +1,17 @@
 // The settings while they are open: which models and efforts the user picks from
 // and child sessions can run on, whether agents have a key to search the web with,
-// what pairs a device, and where other devices can open the page. No DOM here.
+// the MCP servers whose tools they get, what pairs a device, and where other
+// devices can open the page. No DOM here.
 
 import type { Offered } from "./offer";
 import type { AgentId } from "./session";
 import type { Sharing } from "../shared/api";
-import type { HarnessModel, Purpose } from "../shared/oxd";
+import type {
+  HarnessModel,
+  McpServer,
+  McpServerDraft,
+  Purpose,
+} from "../shared/oxd";
 
 /** What oxd answers when asked for the code that pairs a device. */
 export type Pairing =
@@ -38,11 +44,70 @@ export type SearchKey = {
   error: string | null;
 };
 
+/** The user's MCP servers. */
+export type Servers = {
+  /** Those oxd has, by name, or null until it says. */
+  saved: readonly McpServer[] | null;
+  /** Whether a change is on its way to oxd. */
+  changing: boolean;
+  /** Why oxd can't say, or the last one wasn't switched or removed. */
+  error: string | null;
+};
+
+/** An MCP server as the user types it. */
+export type ServerForm = {
+  name: string;
+  command: string;
+  /** One argument per line. */
+  args: string;
+  variables: readonly {
+    name: string;
+    /** Empty if it is `saved`, until the user types another. */
+    value: string;
+    /** Whether oxd has a value for it. */
+    saved: boolean;
+  }[];
+};
+
+export const blankServer: ServerForm = {
+  name: "",
+  command: "",
+  args: "",
+  variables: [],
+};
+
+/** The form to edit `server`. */
+export function formOf({ name, command, args, env }: McpServer): ServerForm {
+  return {
+    name,
+    command,
+    args: args.join("\n"),
+    variables: env.map((name) => ({ name, value: "", saved: true })),
+  };
+}
+
+/** The server to save for `form`, without its blank lines and variables. */
+export function drafted(form: ServerForm): McpServerDraft {
+  const args = form.args.split("\n").map((arg) => arg.trim());
+  const variables = form.variables
+    .map(({ name, value, saved }) => {
+      return [name.trim(), saved && value === "" ? null : value] as const;
+    })
+    .filter(([name]) => name !== "");
+  return {
+    name: form.name.trim(),
+    command: form.command.trim(),
+    args: args.filter((arg) => arg !== ""),
+    env: Object.fromEntries(variables),
+  };
+}
+
 export type Settings = {
   /** Tells one opening of the settings from the next. */
   id: number;
   chosen: Readonly<Record<Purpose, Chosen>>;
   searchKey: SearchKey;
+  servers: Servers;
   pairing: Pairing;
   /** Null until the server says. */
   sharing: Sharing | null;
@@ -71,6 +136,7 @@ export function opened(id: number): Settings {
     id,
     chosen: { sessions: unread, children: unread },
     searchKey: { saved: null, saving: false, error: null },
+    servers: { saved: null, changing: false, error: null },
     pairing: { state: "asking" },
     sharing: null,
   };

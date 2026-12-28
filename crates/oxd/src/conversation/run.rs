@@ -16,9 +16,10 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use ox_harness::{Launch, ToolServer, Usage};
 use ox_protocol::{
-    Approval, ApprovalMode, Attachments, Caller, ChildName, Decision, HarnessModel, Output, Paths,
-    PullRequest, Purpose, ResponseBody, SessionInfo, SessionTitle, SkillInfo, Span, StartRequest,
-    ToolCall, WebCall, Workspace,
+    Approval, ApprovalMode, Attachments, Caller, ChildName, Decision, HarnessModel, McpCall,
+    McpServer, McpServerDraft, McpServerInfo, Output, Paths, PullRequest, Purpose, ResponseBody,
+    ServerName, SessionInfo, SessionTitle, SkillInfo, Span, StartRequest, ToolCall, WebCall,
+    Workspace,
 };
 use ox_skills::Skills;
 use ox_tools::{Plan, Tools};
@@ -214,6 +215,8 @@ enum Input {
     Eof(io::Result<()>),
     WriteFailed(io::Error),
     Park,
+    /// What agents start with changed, so an idle one parks and the next prompt starts another.
+    Changed,
 }
 
 /// The directories of `path` and those where users install programs, as `PATH` lists directories.
@@ -608,6 +611,56 @@ impl Sessions {
         self.store.choose_models(purpose, models)
     }
 
+    /// The user's MCP servers, by name.
+    pub fn mcp_servers(&self) -> Result<Vec<McpServerInfo>> {
+        self.store.mcp_servers()
+    }
+
+    /// How to run the MCP servers that are on.
+    pub fn launch_mcp_servers(&self) -> Result<Vec<McpServer>> {
+        self.store.launch_mcp_servers()
+    }
+
+    /// Save `draft` in place of the server `replaces`, if given, once it starts and lists its tools.
+    pub fn save_mcp_server(
+        &self,
+        replaces: Option<&ServerName>,
+        draft: McpServerDraft,
+    ) -> Result<()> {
+        let server = self.store.drafted_mcp_server(replaces, draft)?;
+        let home = env::home_dir().context("you have no home directory")?;
+        mcp::check(&server, &self.path, &home)?;
+        self.store.save_mcp_server(replaces, &server)?;
+        self.renew_agents();
+        Ok(())
+    }
+
+    /// Turn the MCP server `name` on or off.
+    pub fn switch_mcp_server(&self, name: &ServerName, on: bool) -> Result<()> {
+        self.store.switch_mcp_server(name, on)?;
+        self.renew_agents();
+        Ok(())
+    }
+
+    /// Forget the MCP server `name`.
+    pub fn remove_mcp_server(&self, name: &ServerName) -> Result<()> {
+        self.store.remove_mcp_server(name)?;
+        self.renew_agents();
+        Ok(())
+    }
+
+    /// Park the idle agents, so that each session's next prompt starts one with the user's MCP
+    /// servers as they are now.
+    fn renew_agents(&self) {
+        let slots: Vec<_> = self.slots.lock().unwrap().values().cloned().collect();
+        for slot in slots {
+            let agent = slot.agent.lock().unwrap().clone();
+            if let Some(agent) = agent {
+                let _ = agent.send(Input::Changed);
+            }
+        }
+    }
+
     /// Whether the user saved a key for Brave Search.
     pub fn has_search_key(&self) -> Result<bool> {
         Ok(self.store.search_key()?.is_some())
@@ -770,6 +823,18 @@ impl Sessions {
         let key = self.store.search_key()?;
         let output = self.web.run(call, key.as_deref(), || turn.ended())?;
         Ok(record(&input, &turn, caller, output))
+    }
+
+    /// Give the agent that is `caller` leave to have an MCP server carry out `call`. In Manual, the
+    /// user must allow it, whatever the server says of the tool.
+    pub fn permit_call(&self, caller: &Caller, call: &McpCall) -> Result<()> {
+        let (id, input) = self.holder(&caller.token)?;
+        let approval = if self.manual(id)? {
+            Some(named_approval(&caller.call, call, Path::new(""))?)
+        } else {
+            None
+        };
+        permit(&input, approval).map(|_| ())
     }
 
     /// Mark the session whose agent holds `token` unread once its turn ends.
@@ -1538,7 +1603,8 @@ impl Conversation {
                         self.exited(exit);
                         return Ok(());
                     }
-                    Input::Park => self.park(),
+                    Input::Changed if self.session.state != State::Ready => None,
+                    Input::Park | Input::Changed => self.park(),
                 }
             };
             let summary = self.session.shown() != before;

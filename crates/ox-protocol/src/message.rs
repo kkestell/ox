@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    Attachments, ChangedFile, ChildName, Diff, GitRequest, PullRequest, PullRequestUrl, Repository,
-    SessionTitle,
+    Attachments, ChangedFile, ChildName, Diff, GitRequest, McpCall, McpServer, McpServerInfo,
+    McpServersRequest, PullRequest, PullRequestUrl, Repository, SessionTitle,
 };
 
 /// A folder that the user starts sessions in.
@@ -657,6 +657,8 @@ pub enum RequestBody {
     },
     /// Forget that key.
     RemoveSearchKey,
+    /// Read or change the MCP servers whose tools agents get besides Ox's.
+    McpServers(McpServersRequest),
     /// List the sessions, the workspaces, the usage of subscriptions and the pull requests, then
     /// report new and changed ones.
     WatchSessions,
@@ -777,6 +779,15 @@ pub enum RequestBody {
         caller: Caller,
         /// What to do.
         call: WebCall,
+    },
+    /// Leave for the session's agent, `caller`, to call a tool of an MCP server, which its tool
+    /// server then does itself. `Accepted` once the user allows it, which in `Manual` they must.
+    /// Refused as `CallTool` is.
+    PermitCall {
+        /// The agent that asks, and its call.
+        caller: Caller,
+        /// What to do.
+        call: McpCall,
     },
     /// Run a shell command for the session whose agent is `caller`, as `CallTool` does. The
     /// response comes once it ends, or with its ID once it runs on. Then a message tells the
@@ -936,6 +947,16 @@ pub enum ResponseBody {
         /// Whether one is saved.
         saved: bool,
     },
+    /// The user's MCP servers, by name.
+    McpServers {
+        /// One entry per server.
+        servers: Vec<McpServerInfo>,
+    },
+    /// How to run the MCP servers that are on, in answer to `McpServersRequest::Launch`.
+    LaunchMcpServers {
+        /// One entry per server.
+        servers: Vec<McpServer>,
+    },
     /// A new or changed summary.
     Session {
         /// Current session details.
@@ -1079,7 +1100,10 @@ mod tests {
     use serde::de::DeserializeOwned;
 
     use super::*;
-    use crate::{Change, Checkout, Comparison, Hunk, LineCounts, PullRequestGroup};
+    use crate::{
+        Change, Checkout, Comparison, Hunk, LineCounts, McpServerDraft, PullRequestGroup,
+        ServerName,
+    };
 
     fn wire<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: &T, json: &str) {
         assert_eq!(serde_json::to_string(value).unwrap(), json);
@@ -1197,6 +1221,53 @@ mod tests {
         wire(
             &ResponseBody::SearchKey { saved: true },
             r#"{"type":"search_key","saved":true}"#,
+        );
+    }
+
+    #[test]
+    fn mcp_servers_have_their_wire_form() {
+        let name = || ServerName::try_from("github".to_owned()).unwrap();
+        wire(
+            &RequestBody::McpServers(McpServersRequest::Read),
+            r#"{"type":"mcp_servers","request":"read"}"#,
+        );
+        let env = [("OLD", None), ("TOKEN", Some("<token>"))];
+        wire(
+            &RequestBody::McpServers(McpServersRequest::Save {
+                replaces: Some(name()),
+                server: McpServerDraft {
+                    name: name(),
+                    command: "npx".into(),
+                    args: vec!["-y".into()],
+                    env: env
+                        .map(|(name, value)| (name.into(), value.map(Into::into)))
+                        .into(),
+                },
+            }),
+            r#"{"type":"mcp_servers","request":"save","replaces":"github","server":{"name":"github","command":"npx","args":["-y"],"env":{"OLD":null,"TOKEN":"<token>"}}}"#,
+        );
+        wire(
+            &RequestBody::McpServers(McpServersRequest::Switch {
+                name: name(),
+                on: false,
+            }),
+            r#"{"type":"mcp_servers","request":"switch","name":"github","on":false}"#,
+        );
+        wire(
+            &RequestBody::McpServers(McpServersRequest::Remove { name: name() }),
+            r#"{"type":"mcp_servers","request":"remove","name":"github"}"#,
+        );
+        wire(
+            &ResponseBody::McpServers {
+                servers: vec![McpServerInfo {
+                    name: name(),
+                    command: "npx".into(),
+                    args: vec!["-y".into()],
+                    env: vec!["TOKEN".into()],
+                    on: true,
+                }],
+            },
+            r#"{"type":"mcp_servers","servers":[{"name":"github","command":"npx","args":["-y"],"env":["TOKEN"],"on":true}]}"#,
         );
     }
 

@@ -39,6 +39,8 @@
 //! {"id":11,"type":"pairing","code":"ox://mac.local:17841?fingerprint=<base64>&secret=<base64>"}
 //! {"id":23,"type":"save_search_key","key":"<key>"}
 //! {"id":23,"type":"search_key","saved":true}
+//! {"id":24,"type":"mcp_servers","request":"save","replaces":null,"server":{"name":"github","command":"npx","args":["-y","<package>"],"env":{"TOKEN":"<token>"}}}
+//! {"id":24,"type":"mcp_servers","servers":[{"name":"github","command":"npx","args":["-y","<package>"],"env":["TOKEN"],"on":true}]}
 //! {"id":1,"type":"start_session","directory":"/tmp/my project","harness":"claude","settings":{"model":"claude-opus-5-5","effort":"high"},"mode":"yolo","text":"Read README.md","images":[]}
 //! {"id":1,"type":"session_started","session":42}
 //! {"id":8,"type":"configure","session":42,"setting":"effort","value":"low"}
@@ -97,6 +99,7 @@
 mod attachments;
 mod connection;
 mod frame;
+mod mcp;
 mod message;
 mod name;
 mod paths;
@@ -110,6 +113,8 @@ pub use connection::Connection;
 #[doc(inline)]
 pub use frame::{read_message, write_message};
 #[doc(inline)]
+pub use mcp::{McpCall, McpServer, McpServerDraft, McpServerInfo, McpServersRequest};
+#[doc(inline)]
 pub use message::{
     Approval, ApprovalMode, Caller, Decision, FilesRequest, FolderEntry, HarnessInfo, HarnessModel,
     Match, Output, Page, ProcessCall, ProcessInfo, ProcessState, Prompt, Purpose, Request,
@@ -117,7 +122,7 @@ pub use message::{
     StartRequest, Stop, ToolCall, WebCall, Workspace, WorkspaceRequest,
 };
 #[doc(inline)]
-pub use name::{ChildName, SessionTitle};
+pub use name::{ChildName, ServerName, SessionTitle};
 #[doc(inline)]
 pub use ox_harness::{
     Author, ChildExit, Choice, EFFORT, Image, ImageData, ImageType, Item, MODEL, Message, Model,

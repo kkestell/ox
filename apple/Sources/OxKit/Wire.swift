@@ -702,6 +702,11 @@ public enum Request: Sendable, Equatable {
     /// Replaces the user's key for Brave Search, once a search with it works.
     case saveSearchKey(String)
     case removeSearchKey
+    case readMcpServers
+    /// Adds a server, or replaces one, once it starts and lists its tools.
+    case saveMcpServer(McpServerDraft, replacing: String?)
+    case switchMcpServer(String, on: Bool)
+    case removeMcpServer(String)
     case watchSessions
     /// Has `oxd` look at GitHub now.
     case refreshPullRequests
@@ -761,6 +766,10 @@ private struct Line: Encodable {
             try open("workspace")
             try set("request", request)
         }
+        func servers(_ request: String) throws {
+            try open("mcp_servers")
+            try set("request", request)
+        }
         func files(_ request: String, _ path: String) throws {
             try open("files")
             try set("request", request)
@@ -789,6 +798,18 @@ private struct Line: Encodable {
             try open("save_search_key")
             try set("key", key)
         case .removeSearchKey: try open("remove_search_key")
+        case .readMcpServers: try servers("read")
+        case .saveMcpServer(let server, let replaced):
+            try servers("save")
+            try set("replaces", replaced)
+            try set("server", server)
+        case .switchMcpServer(let name, let on):
+            try servers("switch")
+            try set("name", name)
+            try set("on", on)
+        case .removeMcpServer(let name):
+            try servers("remove")
+            try set("name", name)
         case .watchSessions: try open("watch_sessions")
         case .refreshPullRequests: try open("refresh_pull_requests")
         case .addWorkspace(let path):
@@ -894,6 +915,8 @@ public enum Response: Sendable, Equatable {
     case pairing(DevicePairing)
     /// Whether the user has a key for Brave Search.
     case searchKey(saved: Bool)
+    /// The user's MCP servers, by name.
+    case mcpServers([McpServer])
     /// A new or changed session.
     case session(Session)
     /// These sessions were deleted for good.
@@ -949,6 +972,7 @@ struct ResponseLine: Decodable {
             case "harness_models": .chosenModels(try fields.get("models"))
             case "pairing": .pairing(DevicePairing(code: try fields.find("code")))
             case "search_key": .searchKey(saved: try fields.get("saved"))
+            case "mcp_servers": .mcpServers(try fields.get("servers"))
             case "session": .session(try fields.get("session"))
             case "sessions_deleted": .sessionsDeleted(try fields.get("sessions", as: [Int].self).map(String.init))
             case "workspaces": .workspaces(try fields.get("workspaces"))

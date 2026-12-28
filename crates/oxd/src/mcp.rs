@@ -1,22 +1,30 @@
-//! `oxd mcp`: an MCP server that turns one agent's tool calls into requests to `oxd`.
+//! `oxd mcp`: an MCP server that turns one agent's tool calls into requests to `oxd`, and passes on
+//! those of the user's own MCP servers.
 
+mod servers;
 mod transcript;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::env;
 use std::io::{BufRead, Write};
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::thread;
 
 use anyhow::{Context, Result, bail};
 use ox_protocol::{
-    Caller, ChildName, Connection, Image, Output, Request, RequestBody, ResponseBody, SessionInfo,
-    SessionTitle, Span,
+    Caller, ChildName, Connection, Image, McpCall, McpServersRequest, Output, Request, RequestBody,
+    ResponseBody, SessionInfo, SessionTitle, Span,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
+use signal_hook::consts::{SIGINT, SIGTERM};
+use signal_hook::iterator::Signals;
 
 use crate::told;
+
+pub(crate) use servers::check;
+use servers::{Call, Called, Servers, answered};
 
 /// What the agent of session `session` must know to use the tools.
 pub fn instructions(session: &str) -> String {
@@ -500,6 +508,66 @@ fn view(oxd: &mut Connection, Image { id, media_type }: Image) -> Result<Value> 
     }
 }
 
+/// The calls of the servers' tools that the agent waits for, by the agent's number, once their
+/// server has them.
+#[derive(Default)]
+struct Passed<'a>(Mutex<HashMap<String, Option<Called<'a>>>>);
+
+impl<'a> Passed<'a> {
+    fn expect(&self, id: &Value) {
+        self.0.lock().unwrap().insert(id.to_string(), None);
+    }
+
+    fn forget(&self, id: &Value) {
+        self.0.lock().unwrap().remove(&id.to_string());
+    }
+
+    fn cancel(&self, id: &Value) {
+        let called = self.0.lock().unwrap().remove(&id.to_string());
+        if let Some(Some(called)) = called {
+            called.cancel();
+        }
+    }
+
+    /// Have `call`, which the agent numbers `id`, carried out with the arguments in `params` once
+    /// `oxd` gives leave.
+    fn run(
+        &self,
+        socket: &Path,
+        token: &str,
+        (id, call): (&Value, &Call<'a>),
+        mut params: Value,
+    ) -> Result<Vec<Value>> {
+        let caller = Caller {
+            token: token.into(),
+            call: ox_agents::call_id(&params)?,
+        };
+        let arguments = params["arguments"].take();
+        let mut oxd = Connection::connect(socket).context("connecting to Ox")?;
+        let body = RequestBody::PermitCall {
+            caller,
+            call: McpCall {
+                name: params["name"].as_str().context("a call has a name")?.into(),
+                arguments: arguments.clone(),
+            },
+        };
+        oxd.send(&Request { id: 1, body })?;
+        if let ResponseBody::Error { message } = oxd.receive()?.context("Ox stopped")?.body {
+            bail!(message);
+        }
+        let answer = {
+            let mut passed = self.0.lock().unwrap();
+            // Under the lock, so a call cancelled meanwhile never reaches its server.
+            let sent = passed.get_mut(&id.to_string());
+            let sent = sent.context("your turn ended before this call could run")?;
+            let (running, answer) = call.send(&arguments)?;
+            *sent = Some(running);
+            answer
+        };
+        answered(&answer)
+    }
+}
+
 /// Have `oxd` carry out one tool call for the agent that holds `token`, and describe the result.
 fn call(socket: &Path, token: &str, mut params: Value) -> Result<Vec<Value>> {
     let caller = Caller {
@@ -604,12 +672,39 @@ fn call(socket: &Path, token: &str, mut params: Value) -> Result<Vec<Value>> {
     }
 }
 
+/// Serve the agent of session `session`, which holds `token`, on the standard streams, with Ox's
+/// tools and those of the user's servers that are on. The servers end with the agent.
+pub fn run(socket: &Path, session: &str, token: &str) -> Result<()> {
+    let mut oxd = Connection::connect(socket).context("connecting to Ox")?;
+    let body = RequestBody::McpServers(McpServersRequest::Launch);
+    oxd.send(&Request { id: 1, body })?;
+    let servers = match oxd.receive()?.context("Ox stopped")?.body {
+        ResponseBody::LaunchMcpServers { servers } => servers,
+        ResponseBody::Error { message } => bail!(message),
+        body => bail!("unexpected reply: {body:?}"),
+    };
+    // Claude Code ends its tool server by a signal. Caught from before the servers start.
+    let mut signals = Signals::new([SIGTERM, SIGINT])?;
+    let path = env::var_os("PATH").unwrap_or_default();
+    let servers = Arc::new(Servers::start(&servers, &path, Path::new(".")));
+    let running = Arc::clone(&servers);
+    thread::spawn(move || {
+        if signals.forever().next().is_some() {
+            running.stop();
+            std::process::exit(0);
+        }
+    });
+    let (input, output) = (std::io::stdin().lock(), std::io::stdout());
+    serve(socket, (session, token), &servers, input, output)
+}
+
 /// Answer the MCP requests in `input`, one JSON line each, for the agent of session `session`,
-/// which holds `token`. A tool call delays no other request, as it can wait for the user.
-pub fn serve(
+/// which holds `token`, and stop `servers` at its end. A tool call delays no other request, as it
+/// can wait for the user.
+fn serve(
     socket: &Path,
-    session: &str,
-    token: &str,
+    (session, token): (&str, &str),
+    servers: &Servers,
     input: impl BufRead,
     output: impl Write + Send,
 ) -> Result<()> {
@@ -618,55 +713,76 @@ pub fn serve(
         let answer = json!({"jsonrpc":"2.0", "id":id, outcome:value});
         writeln!(output.lock().unwrap(), "{answer}")
     };
+    let passed = Passed::default();
+    let run = |id: &Value, params: Value| {
+        let name = params["name"].as_str().unwrap_or_default();
+        match servers.call(name) {
+            Some(passing) => passed.run(socket, token, (id, &passing?), params),
+            None => call(socket, token, params),
+        }
+    };
     thread::scope(|scope| {
-        for line in input.lines() {
-            let message: Value = serde_json::from_str(&line?)?;
-            // Notifications need no answer.
-            let Some(id) = message.get("id").cloned() else {
-                continue;
-            };
-            let params = message["params"].clone();
-            match message["method"].as_str() {
-                Some("initialize") => {
-                    let result = json!({
-                        "protocolVersion":params["protocolVersion"],
-                        "capabilities":{"tools":{}},
-                        "serverInfo":{"name":"ox", "version":"dev"},
-                        "instructions":instructions(session),
-                    });
-                    answer(&id, "result", &result)?;
-                }
-                Some("tools/list") => {
-                    let tools = [
-                        file_tools(),
-                        web_tools(),
-                        shell_tools(),
-                        vec![directory_tool()],
-                        family_tools(),
-                        session_tools(),
-                        vec![image_tool(), title_tool(), user_tool()],
-                    ]
-                    .concat();
-                    answer(&id, "result", &json!({"tools":tools}))?;
-                }
-                Some("tools/call") => {
-                    scope.spawn(move || {
-                        let (content, failed) = match call(socket, token, params) {
-                            Ok(content) => (content, false),
-                            Err(error) => (said(&format!("{error:#}")), true),
-                        };
-                        let result = json!({"content":content, "isError":failed});
-                        // Fails only once the agent is gone, which the input's end also tells.
-                        let _ = answer(&id, "result", &result);
-                    });
-                }
-                _ => {
-                    let error = json!({"code":-32601, "message":"Method not found"});
-                    answer(&id, "error", &error)?;
+        let (answer, passed, run) = (&answer, &passed, &run);
+        let read = || {
+            for line in input.lines() {
+                let message: Value = serde_json::from_str(&line?)?;
+                let params = message["params"].clone();
+                let Some(id) = message.get("id").cloned() else {
+                    // Other notifications need nothing done.
+                    if message["method"] == "notifications/cancelled" {
+                        passed.cancel(&params["requestId"]);
+                    }
+                    continue;
+                };
+                match message["method"].as_str() {
+                    Some("initialize") => {
+                        let result = json!({
+                            "protocolVersion":params["protocolVersion"],
+                            "capabilities":{"tools":{}},
+                            "serverInfo":{"name":"ox", "version":"dev"},
+                            "instructions":instructions(session) + &servers.instructions(),
+                        });
+                        answer(&id, "result", &result)?;
+                    }
+                    Some("tools/list") => {
+                        let tools = [
+                            file_tools(),
+                            web_tools(),
+                            shell_tools(),
+                            vec![directory_tool()],
+                            family_tools(),
+                            session_tools(),
+                            vec![image_tool(), title_tool(), user_tool()],
+                            servers.tools(),
+                        ]
+                        .concat();
+                        answer(&id, "result", &json!({"tools":tools}))?;
+                    }
+                    Some("tools/call") => {
+                        passed.expect(&id);
+                        scope.spawn(move || {
+                            let (content, failed) = match run(&id, params) {
+                                Ok(content) => (content, false),
+                                Err(error) => (said(&format!("{error:#}")), true),
+                            };
+                            passed.forget(&id);
+                            let result = json!({"content":content, "isError":failed});
+                            // Fails only once the agent is gone, which the input's end also tells.
+                            let _ = answer(&id, "result", &result);
+                        });
+                    }
+                    _ => {
+                        let error = json!({"code":-32601, "message":"Method not found"});
+                        answer(&id, "error", &error)?;
+                    }
                 }
             }
-        }
-        Ok(())
+            Ok(())
+        };
+        let read = read();
+        // Ends the calls they have, which the scope waits for.
+        servers.stop();
+        read
     })
 }
 
@@ -682,8 +798,8 @@ fn requests_get_one_answer_each_and_notifications_none() {
     let mut output = Vec::new();
     serve(
         Path::new("/none"),
-        "7",
-        "",
+        ("7", ""),
+        &Servers::default(),
         input.concat().as_bytes(),
         &mut output,
     )

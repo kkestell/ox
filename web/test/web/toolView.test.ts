@@ -198,6 +198,18 @@ test("a newline sent to a command shows, unlike only closing its input", () => {
   expect(bodies("")).toEqual([]);
 });
 
+test("a call of an MCP server's tool names both and shows its arguments once", () => {
+  const input = { text: "hello" };
+  expect(show("probe__say_it", input)).toMatchObject({
+    verb: "Call",
+    subject: "say_it",
+    note: "on probe",
+    bodies: [{ kind: "text", text: JSON.stringify(input, null, 2) }],
+  });
+  expect(otherArguments("probe__say_it", { ...input })).toEqual([]);
+  expect(show("probe__say_it", {}).bodies).toEqual([]);
+});
+
 test("an approval names each argument its view leaves out", () => {
   const input = { command: "cat", description: "Echo", stdin: true };
   expect(otherArguments("shell", input)).toEqual([

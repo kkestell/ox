@@ -29,6 +29,26 @@ export type HarnessModel = Model & {
   harness: string;
 };
 
+/** An MCP server of the user's. */
+export type McpServer = {
+  name: string;
+  command: string;
+  args: readonly string[];
+  /** The names of the variables set for it. oxd keeps their values to itself. */
+  env: readonly string[];
+  /** Whether agents get its tools. */
+  on: boolean;
+};
+
+/** An MCP server to save. */
+export type McpServerDraft = {
+  name: string;
+  command: string;
+  args: readonly string[];
+  /** All its variables by name. Null keeps the value one has. */
+  env: Readonly<Record<string, string | null>>;
+};
+
 /** A skill the user can run by sending `/`, its name and any arguments. */
 export type Skill = {
   name: string;
@@ -405,6 +425,16 @@ export type RequestBody =
   /** Replaces it, once a search with it works. */
   | { type: "save_search_key"; key: string }
   | { type: "remove_search_key" }
+  | { type: "mcp_servers"; request: "read" }
+  /** Adds a server, or replaces one, once it starts and lists its tools. */
+  | {
+      type: "mcp_servers";
+      request: "save";
+      replaces: string | null;
+      server: McpServerDraft;
+    }
+  | { type: "mcp_servers"; request: "switch"; name: string; on: boolean }
+  | { type: "mcp_servers"; request: "remove"; name: string }
   | { type: "watch_sessions" }
   /** Adds the directory at an absolute path, unless it is a workspace already. */
   | { type: "workspace"; request: "add"; path: string }
@@ -498,6 +528,8 @@ export type Response = { id: number } & (
   | { type: "pairing"; code: string | null }
   /** Whether the user has a key for Brave Search. */
   | { type: "search_key"; saved: boolean }
+  /** The user's MCP servers, by name. */
+  | { type: "mcp_servers"; servers: readonly McpServer[] }
   | { type: "session"; session: SessionInfo }
   | { type: "sessions_deleted"; sessions: readonly number[] }
   /** Every workspace, in no order. */

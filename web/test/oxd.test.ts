@@ -485,6 +485,29 @@ test("the page knows how to show every tool agents have, and no other", async ()
   page.stop();
 });
 
+test("the settings save an MCP server once it works", async () => {
+  const page = new Page();
+  await page.until(({ link }) => link === "open");
+  page.model.showSettings();
+  const servers = () => page.model.state.settings?.servers;
+  await page.until(() => servers()?.saved != null);
+  const draft = { name: "probe", command: "absent", args: [], env: {} };
+  expect(await page.model.saveMcpServer(null, draft)).toContain("absent");
+  const fixture = join(crates, "oxd/tests/fixtures/mcp/server");
+  const works = {
+    ...draft,
+    command: "sh",
+    args: [fixture],
+    env: { TOKEN: "red" },
+  };
+  expect(await page.model.saveMcpServer(null, works)).toBeNull();
+  await page.model.switchMcpServer("probe", false);
+  expect(servers()?.saved).toEqual([{ ...works, env: ["TOKEN"], on: false }]);
+  await page.model.removeMcpServer("probe");
+  expect(servers()).toEqual({ saved: [], changing: false, error: null });
+  page.stop();
+});
+
 test("in Manual a call waits for an answer, which every page sees", async () => {
   const page = new Page();
   await page.until(({ link }) => link === "open");

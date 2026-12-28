@@ -351,6 +351,21 @@ private final class App {
         try await waitUntil { app.store.searchKey == SearchKey(saved: false) }
     }
 
+    @Test func anMcpServerIsSavedOnceItWorks() async throws {
+        let app = try await App()
+        app.store.loadMcpServers()
+        try await waitUntil { app.store.mcpServers.saved == [] }
+        let fixture = URL(filePath: #filePath).appending(path: "../../../../crates/oxd/tests/fixtures/mcp/server")
+        let server = McpServerDraft(
+            name: "probe", command: "sh", args: [fixture.standardizedFileURL.path], env: ["TOKEN": "red"])
+        app.store.saveMcpServer(server, replacing: nil)
+        try await waitUntil { !app.store.mcpServers.changing }
+        #expect(app.store.mcpServers.refusal == nil)
+        #expect(app.store.mcpServers.saved?.first?.env == ["TOKEN"])
+        app.store.removeMcpServer("probe")
+        try await waitUntil { app.store.mcpServers == McpServers(saved: []) }
+    }
+
     // An iPhone that scanned the code reaches oxd's port for devices.
     @Test func aPairedDeviceConnects() async throws {
         let app = try await App()

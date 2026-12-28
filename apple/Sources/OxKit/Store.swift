@@ -68,6 +68,7 @@ private enum Pending: Equatable {
     case skills
     case pairing
     case searchKey
+    case mcpServers
     // chat is the session's send, configuration, or Stop.
     case chat(String)
     // followUp is the session's follow-up edit or removal.
@@ -231,6 +232,8 @@ public final class Store {
     public private(set) var pairing: Loaded<DevicePairing>?
     // searchKey is the key agents search the web with, as the settings show it.
     public private(set) var searchKey = SearchKey()
+    // mcpServers are the servers whose tools agents get, as the settings show them.
+    public private(set) var mcpServers = McpServers()
     // section is the part of the session list the sidebar shows.
     public var section: SidebarSection = .workspaces
     // sidebarTop is the ID of the row at the top of the iPhone's sidebar, where
@@ -300,6 +303,9 @@ public final class Store {
     // settles.
     @ObservationIgnored private var requests: [RequestID: Pending] = [:]
     @ObservationIgnored private var fetches: [RequestID: CheckedContinuation<Response?, Never>] = [:]
+    // savesMcpServer is whether the change of the MCP servers under way saves
+    // one, whose form shows why if oxd refuses.
+    @ObservationIgnored private var savesMcpServer = false
     @ObservationIgnored private var watch: Watch?
     @ObservationIgnored private var repositoryWatch: RequestID?
     // opening is the selected session's conversation, and earlier the page
@@ -484,6 +490,7 @@ public final class Store {
         case .skills: settleSkills(outcome)
         case .pairing: settlePairing(outcome)
         case .searchKey: settleSearchKey(outcome)
+        case .mcpServers: settleMcpServers(outcome)
         case .chat(let id): settleChat(id, outcome)
         case .followUp(let id): settleFollowUp(id, outcome)
         case .aside(let title): settleAside(title, outcome)
@@ -765,6 +772,45 @@ public final class Store {
         default: break
         }
         searchKey.saving = false
+    }
+
+    // loadMcpServers asks oxd for the user's MCP servers, when the link is up
+    // and no request is pending.
+    public func loadMcpServers() {
+        if !asking(.mcpServers) { ask(.readMcpServers, for: .mcpServers) }
+    }
+
+    // saveMcpServer has oxd check server and then keep it, in place of the one
+    // called replaced if given.
+    public func saveMcpServer(_ server: McpServerDraft, replacing replaced: String?) {
+        savesMcpServer = changeMcpServers(.saveMcpServer(server, replacing: replaced))
+    }
+
+    public func switchMcpServer(_ name: String, on: Bool) { changeMcpServers(.switchMcpServer(name, on: on)) }
+
+    public func removeMcpServer(_ name: String) { changeMcpServers(.removeMcpServer(name)) }
+
+    @discardableResult
+    private func changeMcpServers(_ request: Request) -> Bool {
+        guard !asking(.mcpServers), ask(request, for: .mcpServers) else { return false }
+        mcpServers = McpServers(saved: mcpServers.saved, changing: true)
+        return true
+    }
+
+    private func settleMcpServers(_ outcome: Outcome) {
+        let (saves, changing) = (savesMcpServer, mcpServers.changing)
+        savesMcpServer = false
+        mcpServers.changing = false
+        let problem: String
+        switch outcome {
+        case .reply(.mcpServers(let servers)):
+            mcpServers = McpServers(saved: servers)
+            return
+        case .reply(.failure(let message)): problem = message
+        case .lost where changing: problem = lostConnection
+        default: return
+        }
+        if saves { mcpServers.refusal = problem } else { mcpServers.error = problem }
     }
 
     // offeredSkills are the skills the session's draft completes to.

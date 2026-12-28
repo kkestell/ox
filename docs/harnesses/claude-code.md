@@ -1098,6 +1098,17 @@ was answered only once an `alwaysLoad` server had connected or failed. A failed
 server's entry had `status: "failed"` and an `error`. `${NAME}` in a server's
 `headers` was filled in from Claude's environment.
 
+In 2.1.358, against a loopback provider, a stdio server with `alwaysLoad` left
+`initialize` unanswered for 8 or 22 seconds. Claude answered the host's own
+`initialize` before the server was up, but held the first prompt's request until
+it was, and that request had the server's tools. This was with
+`MCP_CONNECT_TIMEOUT_MS` unset. Of 6,000 characters of a server's `instructions`,
+the model got 4,096.
+
+When the host interrupted a turn with a stdio call unanswered, the server got
+`notifications/cancelled` with the call's `requestId`. When Claude got SIGTERM, it
+sent the server SIGINT (2.1.358).
+
 How long an HTTP MCP server could leave a `tools/call` unanswered (2.1.354):
 
 | Response while waiting | Claude gave up after |

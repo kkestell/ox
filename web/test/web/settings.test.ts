@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 import {
+  blankServer,
   type Chosen,
+  drafted,
+  formOf,
   keyOf,
   rowsOf,
   type Ticked,
@@ -53,4 +56,30 @@ test("a model ticks at every effort, keeps their order, and unticks without its 
   expect(toggleModel(high, deep).size).toBe(0);
   // One that takes no effort ticks alone.
   expect([...toggleModel(none, plain).values()]).toEqual([plain]);
+});
+
+test("an edited server keeps the values not typed again and drops blank lines", () => {
+  const form = formOf({
+    name: "old",
+    command: "run",
+    args: ["a", "b"],
+    env: ["KEPT", "NEW"],
+    on: true,
+  });
+  expect(form.args).toBe("a\nb");
+  const [kept, changed] = form.variables;
+  if (!kept || !changed) throw new Error("expected two variables");
+  const variables = [
+    kept,
+    { ...changed, value: "red" },
+    { name: " ", value: "", saved: false },
+  ];
+  const args = "-y\n\n some package\n";
+  expect(drafted({ ...form, name: " probe ", args, variables })).toEqual({
+    name: "probe",
+    command: "run",
+    args: ["-y", "some package"],
+    env: { KEPT: null, NEW: "red" },
+  });
+  expect(drafted(blankServer).args).toEqual([]);
 });

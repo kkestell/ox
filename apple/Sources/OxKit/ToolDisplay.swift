@@ -12,8 +12,8 @@ public struct DiffLine: Sendable, Equatable {
     public let text: String
 }
 
-/// How a call of one of Ox's tools shows: what it does, what it is about, how it went and what
-/// opening it shows. `web/src/web/toolView.ts` is the web client's.
+/// How a call of one of Ox's tools, or of an MCP server's, shows: what it does, what it is about,
+/// how it went and what opening it shows. `web/src/web/toolView.ts` is the web client's.
 public struct ToolDisplay: Sendable, Equatable {
     /// A part of what opening a call shows.
     public enum Body: Sendable, Equatable {
@@ -67,9 +67,15 @@ extension ToolDisplay {
         if let show = tools[name] {
             self = show(Call(arguments: arguments, output: output, directory: directory))
         } else {
-            // A call the agent got wrong can name any tool.
             self.init(symbol: "wrench.and.screwdriver", verb: name)
-            bodies = arguments == .null ? [] : plain(arguments.pretty)
+            bodies = arguments == .null || arguments == .object([:]) ? [] : plain(arguments.pretty)
+            // oxd names an MCP server's tools after the server. A call the agent got wrong can
+            // name any tool.
+            guard let end = name.range(of: "__") else { return }
+            verb = "Call"
+            subject = String(name[end.upperBound...])
+            isCode = true
+            note = "on \(name[..<end.lowerBound])"
         }
     }
 
@@ -104,7 +110,8 @@ extension Approval {
 
     /// The arguments that `display` leaves out, for a user who must know all that a call would do.
     public var otherArguments: [Argument] {
-        guard case .object(let fields) = arguments else { return [] }
+        // The display of a tool that isn't Ox's shows them all.
+        guard tools[tool] != nil, case .object(let fields) = arguments else { return [] }
         let seen = shownArguments[tool] ?? []
         return fields.sorted { $0.key < $1.key }.compactMap { name, value in
             if seen.contains(name) || value == .bool(false) || value == .object([:]) { return nil }

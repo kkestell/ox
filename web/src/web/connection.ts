@@ -226,6 +226,30 @@ export class Connection implements Socket {
         return this.searchKey({ type: "save_search_key", key: command.key });
       case "search.removeKey":
         return this.searchKey({ type: "remove_search_key" });
+      case "servers.read":
+        return this.servers({ type: "mcp_servers", request: "read" });
+      case "servers.save": {
+        const { replaces, server } = command;
+        return this.servers({
+          type: "mcp_servers",
+          request: "save",
+          replaces,
+          server,
+        });
+      }
+      case "servers.switch": {
+        const { name, on } = command;
+        return this.servers({
+          type: "mcp_servers",
+          request: "switch",
+          name,
+          on,
+        });
+      }
+      case "servers.remove": {
+        const { name } = command;
+        return this.servers({ type: "mcp_servers", request: "remove", name });
+      }
       case "session.create": {
         const reply = await this.request({
           type: "start_session",
@@ -389,6 +413,13 @@ export class Connection implements Socket {
     const reply = await this.request(body);
     if (reply.type !== "search_key") throw new Error(reply.type);
     return { saved: reply.saved };
+  }
+
+  /** Sends `body`, which is about the MCP servers. */
+  private async servers(body: RequestBody) {
+    const reply = await this.request(body);
+    if (reply.type !== "mcp_servers") throw new Error(reply.type);
+    return { servers: reply.servers };
   }
 
   private connect() {
@@ -612,6 +643,7 @@ export class Connection implements Socket {
       case "harness_models":
       case "pairing":
       case "search_key":
+      case "mcp_servers":
       case "image":
       case "folder":
       case "text":

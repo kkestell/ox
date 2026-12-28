@@ -37,6 +37,7 @@ import {
   opened,
   type Pairing,
   type SearchKey,
+  type Servers,
   type Settings,
   type Ticked,
   toggleEffort,
@@ -62,6 +63,7 @@ import type {
   Diff,
   FolderEntry,
   HarnessModel,
+  McpServerDraft,
   Prompt,
   PullRequest,
   Purpose,
@@ -153,6 +155,7 @@ export type Dialog =
   | { kind: "renameWorkspace"; path: string; name: string }
   /** Asks whether to remove the workspace at `path`, which goes by `name`. */
   | { kind: "removeWorkspace"; path: string; name: string }
+  | { kind: "removeMcpServer"; name: string }
   /** Asks whether to delete `session` and its `children`, by their number. */
   | {
       kind: "deleteSession";
@@ -473,6 +476,7 @@ export class Model {
     void this.readChosen(settings.id, "sessions");
     void this.readChosen(settings.id, "children");
     void this.askSearchKey({ type: "search.key" });
+    void this.askServers({ type: "servers.read" });
     void this.readPairing(settings.id);
     void this.putSharing(() => this.host.sharing());
     this.askModels(true);
@@ -534,6 +538,51 @@ export class Model {
     } catch (error) {
       put({ saving: false, error: messageOf(error) });
       return false;
+    }
+  }
+
+  /**
+   * Gives agents the tools of `server`, in place of the one called `replaces`
+   * if given, if it works. Resolves why it wasn't saved, or null once it is.
+   */
+  saveMcpServer(replaces: string | null, server: McpServerDraft) {
+    return this.askServers({ type: "servers.save", replaces, server });
+  }
+
+  async switchMcpServer(name: string, on: boolean) {
+    await this.askServers({ type: "servers.switch", name, on });
+  }
+
+  /** Asks the user before forgetting an MCP server. */
+  showRemoveMcpServer(name: string) {
+    this.set({ dialog: { kind: "removeMcpServer", name } });
+  }
+
+  async removeMcpServer(name: string) {
+    await this.askServers({ type: "servers.remove", name });
+  }
+
+  private async askServers(
+    command: Extract<Command, { type: `servers.${string}` }>,
+  ) {
+    const { settings } = this.state;
+    if (settings === null) return null;
+    const { id } = settings;
+    const put = (change: Partial<Servers>) =>
+      this.putSettings(id, ({ servers }) => ({
+        servers: { ...servers, ...change },
+      }));
+    put({ changing: command.type !== "servers.read", error: null });
+    try {
+      const { servers } = await this.request(command);
+      put({ saved: servers, changing: false });
+      return null;
+    } catch (error) {
+      const message = messageOf(error);
+      // The form shows why one wasn't saved.
+      const shown = command.type === "servers.save" ? null : message;
+      put({ changing: false, error: shown });
+      return message;
     }
   }
 

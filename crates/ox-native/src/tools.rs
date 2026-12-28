@@ -112,6 +112,13 @@ impl Tools {
         writeln!(self.input, "{call}").context("calling a tool")?;
         Ok(self.serial)
     }
+
+    /// Tell the server that no one waits for the call it was given as number `serial`.
+    pub fn cancel(&mut self, serial: u64) -> Result<()> {
+        let cancel = json!({"jsonrpc":"2.0", "method":"notifications/cancelled",
+            "params":{"requestId":serial}});
+        writeln!(self.input, "{cancel}").context("cancelling a tool call")
+    }
 }
 
 impl Drop for Tools {

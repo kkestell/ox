@@ -15,7 +15,8 @@ use crate::agent;
 
 /// A server of the tools `look` and `see`, of which it answers two at once, the last first,
 /// `change` and `hang`, which it never answers. Each returns its call's ID, and `see` an image too,
-/// whose contents are that ID.
+/// whose contents are that ID. It keeps the last cancellation it hears of in `cancelled`, in the
+/// directory it is given.
 const TOOLS: &str = r#"
 answer() {
     id=${1#*\"id\":}; id=${id%%,*}
@@ -26,6 +27,7 @@ answer() {
 }
 while read -r line; do
     case $line in
+    *'"notifications/cancelled"'*) printf '%s' "$line" > "$0/new"; mv "$0/new" "$0/cancelled" ;;
     *'"initialize"'*) echo '{"id":1,"result":{"instructions":"Know this."}}' ;;
     *'"tools/list"'*) echo '{"id":2,"result":{"tools":[
         {"name":"look","inputSchema":{},"annotations":{"readOnlyHint":true}},
@@ -103,7 +105,11 @@ impl Session {
     pub fn try_start(home: &Path, fake: &Fake, session: i64) -> Result<Self> {
         let tools = ToolServer {
             program: "/bin/sh".into(),
-            args: vec!["-c".into(), TOOLS.into()],
+            args: vec![
+                "-c".into(),
+                TOOLS.into(),
+                home.to_str().expect("a UTF-8 path").into(),
+            ],
             instructions: String::new(),
         };
         let (native, launch) = Native::start(session, home, &tools, None);

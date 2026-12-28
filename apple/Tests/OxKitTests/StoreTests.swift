@@ -1300,6 +1300,37 @@ private final class ShownFiles {
         try await waitUntil { h.store.searchKey == SearchKey(saved: false) }
     }
 
+    @Test func anMcpServerThatFailsIsNotSavedAndTheFormSaysWhy() async throws {
+        let h = try Harness()
+        try await h.connect()
+        h.store.loadMcpServers()
+        try await h.peer.write(answer(try await h.next("mcp_servers").id, "mcp_servers", ["servers": [Any]()]))
+        try await waitUntil { h.store.mcpServers == McpServers(saved: []) }
+
+        let old: McpServer = decoded(["name": "old", "command": "run", "args": ["a", "b"], "env": ["KEPT", "NEW"], "on": true])
+        var form = McpServerForm(old)
+        #expect(form.args == "a\nb")
+        form.name = " probe "
+        form.args = "-y\n\n some package\n"
+        form.variables[1].value = "red"
+        form.addVariable()
+        h.store.saveMcpServer(form.draft, replacing: "old")
+        #expect(h.store.mcpServers.changing)
+        let save = try await h.next("mcp_servers")
+        #expect(save.fields["replaces"] as? String == "old")
+        let server = try #require(save.fields["server"] as? [String: Any])
+        #expect(server["name"] as? String == "probe")
+        #expect(server["args"] as? [String] == ["-y", "some package"])
+        let env = try #require(server["env"] as? [String: Any])
+        #expect(env["KEPT"] is NSNull && env["NEW"] as? String == "red" && env.count == 2)
+        try await h.peer.write(refuse(save.id, "No luck."))
+        try await waitUntil { h.store.mcpServers == McpServers(saved: [], refusal: "No luck.") }
+
+        h.store.switchMcpServer("old", on: false)
+        try await h.peer.write(refuse(try await h.next("mcp_servers").id, "Disk full."))
+        try await waitUntil { h.store.mcpServers == McpServers(saved: [], error: "Disk full.") }
+    }
+
     @Test func aProcessThatWontStopRaisesAnAlert() async throws {
         let h = try Harness()
         try await h.connect([sessionFields(1, processes: [process("p")])])

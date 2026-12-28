@@ -5,8 +5,8 @@ use std::sync::Mutex;
 use anyhow::{Context, Result, bail, ensure};
 use ox_github::Told;
 use ox_protocol::{
-    ApprovalMode, ChildName, HarnessModel, Output, PullRequestUrl, Purpose, ResponseBody,
-    SessionInfo, Span, Workspace,
+    ApprovalMode, ChildName, HarnessModel, McpServer, McpServerDraft, McpServerInfo, Output,
+    PullRequestUrl, Purpose, ResponseBody, ServerName, SessionInfo, Span, Workspace,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -83,7 +83,7 @@ INSERT INTO sqlite_sequence VALUES ('sessions', 0);";
 /// What changed the format of `SCHEMA` since, in order, each with the `user_version` of a database
 /// that has it. Add to the end, and change none that was installed: each runs once in every
 /// database, new ones too. A database from before the first has a lower version or none.
-const MIGRATIONS: [(i64, &str); 2] = [
+const MIGRATIONS: [(i64, &str); 3] = [
     (
         25,
         "
@@ -101,6 +101,19 @@ CREATE TABLE pull_requests (
         "
 -- The user's key for Brave Search, in its only row, if they saved one.
 CREATE TABLE search_key (one INTEGER PRIMARY KEY CHECK (one=1), key TEXT NOT NULL) STRICT;",
+    ),
+    (
+        27,
+        "
+-- The user's MCP servers. Agents get the tools of those that are on. The arguments are a list and
+-- the variables an object, both in JSON.
+CREATE TABLE mcp_servers (
+    name TEXT PRIMARY KEY,
+    command TEXT NOT NULL,
+    args TEXT NOT NULL,
+    env TEXT NOT NULL,
+    \"on\" INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;",
     ),
 ];
 
@@ -219,6 +232,28 @@ fn waiting(db: &Connection, id: i64) -> Result<Vec<Prompt>> {
         });
     }
     Ok(prompts)
+}
+
+fn no_mcp_server(name: &ServerName) -> String {
+    format!("there is no server {}", name.as_str())
+}
+
+/// The user's MCP servers by name, and whether each is on.
+fn mcp_servers(db: &Connection) -> Result<Vec<(McpServer, bool)>> {
+    let mut query =
+        db.prepare("SELECT name, command, args, env, \"on\" FROM mcp_servers ORDER BY name")?;
+    let mut rows = query.query([])?;
+    let mut servers = Vec::new();
+    while let Some(row) = rows.next()? {
+        let server = McpServer {
+            name: ServerName::try_from(row.get::<_, String>(0)?).map_err(anyhow::Error::msg)?,
+            command: row.get(1)?,
+            args: serde_json::from_str(&row.get::<_, String>(2)?)?,
+            env: serde_json::from_str(&row.get::<_, String>(3)?)?,
+        };
+        servers.push((server, row.get(4)?));
+    }
+    Ok(servers)
 }
 
 /// The setup of session `id`, unless it is archived.
@@ -658,6 +693,93 @@ impl Store {
         Ok(())
     }
 
+    /// The user's MCP servers, by name.
+    pub fn mcp_servers(&self) -> Result<Vec<McpServerInfo>> {
+        let servers = mcp_servers(&self.db.lock().unwrap())?;
+        let servers = servers.into_iter().map(|(server, on)| McpServerInfo {
+            name: server.name,
+            command: server.command,
+            args: server.args,
+            env: server.env.into_keys().collect(),
+            on,
+        });
+        Ok(servers.collect())
+    }
+
+    /// How to run the MCP servers that are on.
+    pub fn launch_mcp_servers(&self) -> Result<Vec<McpServer>> {
+        let servers = mcp_servers(&self.db.lock().unwrap())?.into_iter();
+        Ok(servers
+            .filter_map(|(server, on)| on.then_some(server))
+            .collect())
+    }
+
+    /// The server that `draft` is, with the values it keeps of the one it `replaces`.
+    pub fn drafted_mcp_server(
+        &self,
+        replaces: Option<&ServerName>,
+        draft: McpServerDraft,
+    ) -> Result<McpServer> {
+        let mut servers = mcp_servers(&self.db.lock().unwrap())?;
+        let old = replaces.map(|name| {
+            let old = servers.iter().position(|(server, _)| server.name == *name);
+            let old = old.with_context(|| no_mcp_server(name))?;
+            anyhow::Ok(servers.remove(old).0)
+        });
+        let kept = old.transpose()?.map(|old| old.env).unwrap_or_default();
+        let taken = servers.iter().any(|(server, _)| server.name == draft.name);
+        ensure!(!taken, "there already is a server {}", draft.name.as_str());
+        let env = draft.env.into_iter().map(|(name, value)| {
+            let value = value.or_else(|| kept.get(&name).cloned());
+            let value = value.with_context(|| format!("{name} has no value"))?;
+            Ok((name, value))
+        });
+        Ok(McpServer {
+            name: draft.name,
+            command: draft.command,
+            args: draft.args,
+            env: env.collect::<Result<_>>()?,
+        })
+    }
+
+    /// Save `server`, on, or in place of the one it `replaces`, on or off as that is.
+    pub fn save_mcp_server(&self, replaces: Option<&ServerName>, server: &McpServer) -> Result<()> {
+        let name = server.name.as_str();
+        let (args, env) = (
+            serde_json::to_string(&server.args)?,
+            serde_json::to_string(&server.env)?,
+        );
+        let db = self.db.lock().unwrap();
+        if let Some(old) = replaces {
+            let changed = db.execute(
+                "UPDATE mcp_servers SET name=?, command=?, args=?, env=? WHERE name=?",
+                [name, &server.command, &args, &env, old.as_str()],
+            )?;
+            ensure!(changed == 1, no_mcp_server(old));
+        } else {
+            db.execute(
+                "INSERT INTO mcp_servers VALUES (?, ?, ?, ?, 1)",
+                [name, &server.command, &args, &env],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Turn the MCP server `name` on or off.
+    pub fn switch_mcp_server(&self, name: &ServerName, on: bool) -> Result<()> {
+        let sql = "UPDATE mcp_servers SET \"on\"=? WHERE name=?";
+        let changed = (self.db.lock().unwrap()).execute(sql, params![on, name.as_str()])?;
+        ensure!(changed == 1, no_mcp_server(name));
+        Ok(())
+    }
+
+    /// Forget the MCP server `name`, if there is one.
+    pub fn remove_mcp_server(&self, name: &ServerName) -> Result<()> {
+        let db = self.db.lock().unwrap();
+        db.execute("DELETE FROM mcp_servers WHERE name=?", [name.as_str()])?;
+        Ok(())
+    }
+
     /// The setup of session `id`, unless it is archived.
     pub fn setup(&self, id: i64) -> Result<Setup> {
         setup(&self.db.lock().unwrap(), id)
@@ -1040,6 +1162,7 @@ fn a_database_from_before_a_migration_keeps_its_data_and_is_updated_once() {
             assert_eq!(store.workspaces().unwrap()[0].path, "/project");
             assert_eq!(store.pulls().unwrap(), []);
             assert_eq!(store.search_key().unwrap(), None);
+            assert_eq!(store.mcp_servers().unwrap(), []);
         }
     }
 }

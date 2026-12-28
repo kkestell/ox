@@ -36,6 +36,11 @@ function wording(dialog: Dialog) {
         title: `Remove “${dialog.name}”?`,
         message: "The folder stays on disk.",
       };
+    case "removeMcpServer":
+      return {
+        title: `Remove “${dialog.name}”?`,
+        message: "Agents lose its tools, and Ox forgets its variables.",
+      };
     case "deleteSession":
       return {
         title: `Delete “${dialog.title}”?`,
@@ -50,6 +55,7 @@ const actions = {
   addWorkspace: "Add",
   renameWorkspace: "Rename",
   removeWorkspace: "Remove",
+  removeMcpServer: "Remove",
   deleteSession: "Delete",
 } as const;
 
@@ -69,6 +75,7 @@ export function AppDialog({ dialog }: { dialog: Dialog }) {
     addWorkspace: "Absolute path",
     renameWorkspace: "Name",
     removeWorkspace: null,
+    removeMcpServer: null,
     deleteSession: null,
     unpair: null,
     alert: null,
@@ -102,6 +109,9 @@ export function AppDialog({ dialog }: { dialog: Dialog }) {
             break;
           case "removeWorkspace":
             void store.removeWorkspace(dialog.path);
+            break;
+          case "removeMcpServer":
+            void store.removeMcpServer(dialog.name);
             break;
           case "deleteSession":
             void store.deleteSession(dialog.session);

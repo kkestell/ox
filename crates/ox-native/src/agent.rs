@@ -427,7 +427,16 @@ impl<W: Write> Agent<W> {
                 }
             }
             while !running.is_empty() {
-                if let Input::Called(Some(called)) = self.next()?
+                let input = match self.next() {
+                    Ok(input) => input,
+                    Err(stop) => {
+                        for &serial in running.keys() {
+                            self.tools.cancel(serial)?;
+                        }
+                        return Err(stop);
+                    }
+                };
+                if let Input::Called(Some(called)) = input
                     && let Some(call) = running.remove(&called.serial)
                 {
                     self.ended(call, called.text, called.images, called.failed)?;

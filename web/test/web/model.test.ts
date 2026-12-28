@@ -1463,6 +1463,35 @@ test("a search key is saved once it works, and one refused leaves the old", asyn
   expect(searchKey()).toEqual({ saved: false, saving: false, error: null });
 });
 
+test("an MCP server that doesn't work isn't saved, and the form hears why", async () => {
+  const page = new Page();
+  page.connect(snapshot());
+  page.model.showSettings();
+  page.last("servers.read").resolve({ servers: [] });
+  await settled();
+  const servers = () => page.state.settings?.servers;
+  expect(servers()).toEqual({ saved: [], changing: false, error: null });
+  const draft = { name: "probe", command: "probe", args: [], env: {} };
+  const refused = page.model.saveMcpServer(null, draft);
+  expect(servers()?.changing).toBe(true);
+  page.last("servers.save").reject(new Error("no luck"));
+  expect(await refused).toBe("no luck");
+  expect(servers()).toEqual({ saved: [], changing: false, error: null });
+  const saved = page.model.saveMcpServer(null, draft);
+  const server = { ...draft, env: [], on: true };
+  page.last("servers.save").resolve({ servers: [server] });
+  expect(await saved).toBeNull();
+  expect(servers()?.saved).toEqual([server]);
+  const kept = page.model.switchMcpServer("probe", false);
+  page.last("servers.switch").reject(new Error("disk full"));
+  await kept;
+  expect(servers()).toMatchObject({ saved: [server], error: "disk full" });
+  const removed = page.model.removeMcpServer("probe");
+  page.last("servers.remove").resolve({ servers: [] });
+  await removed;
+  expect(servers()).toEqual({ saved: [], changing: false, error: null });
+});
+
 test("a tick in the settings saves at once, one at a time, and is undone if refused", async () => {
   const page = new Page();
   page.connect(snapshot());

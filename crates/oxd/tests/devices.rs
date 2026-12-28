@@ -11,7 +11,8 @@ use base64::prelude::{BASE64_STANDARD, BASE64_URL_SAFE_NO_PAD};
 use graviola::hashing::hmac::Hmac;
 use graviola::hashing::{Hash, Sha256};
 use ox_protocol::{
-    Paths, Request, RequestBody, Response, ResponseBody, read_message, write_message,
+    McpServersRequest, Paths, Request, RequestBody, Response, ResponseBody, read_message,
+    write_message,
 };
 use rustix::process::Signal;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -179,7 +180,11 @@ fn a_paired_device_is_a_client_until_unpaired() {
         panic!("expected a refusal")
     };
     assert!(message.contains(&harness));
-    for body in [RequestBody::ReadPairing, RequestBody::UnpairDevices] {
+    for body in [
+        RequestBody::ReadPairing,
+        RequestBody::UnpairDevices,
+        RequestBody::McpServers(McpServersRequest::Launch),
+    ] {
         assert!(matches!(device.request(body), ResponseBody::Error { .. }));
     }
 

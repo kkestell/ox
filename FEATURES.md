@@ -132,7 +132,8 @@ close the browser without stopping the work.
   - Agents resume saved conversations where the harness supports it.
 - Give agents Ox's own file and search tools: `read`, `write`, `edit`, `glob`,
   and `grep`.
-  - No harness gets other tools but Ox's.
+  - No harness gets other tools but Ox's and those of your
+    [MCP servers](#mcp-servers).
   - `read` also gives agents PNG, JPEG, GIF and WebP images of up to 10 MiB, such
     as screenshots they take. A model that can't see images is told so.
   - Read long text files in parts. `glob` and `grep` respect ripgrep's ignore
@@ -175,6 +176,32 @@ close the browser without stopping the work.
   Markdown and returns other UTF-8 text as is, in parts of up to 32 KiB.
   - It runs no scripts and reads no PDFs.
 
+## MCP servers
+
+- Give every session the tools of your own MCP servers, on both harnesses. Add,
+  edit, turn off or remove servers in Settings > MCP Servers, in the Mac app or
+  the web page, on each computer that runs Ox.
+  - A server is a program that runs on that computer and speaks MCP on its
+    standard streams. It has a name, a command, arguments and environment
+    variables.
+  - Ox saves a server only once it starts and lists its tools, and otherwise says
+    why. It has two minutes, as it may have to be downloaded.
+  - Settings show the names of a server's variables, never their values. They are
+    unencrypted in Ox's database.
+  - A change reaches an idle session with your next prompt, and one at work the
+    next time its agent starts.
+- An agent knows a tool as `<server>__<tool>`. Every tool of every server that is
+  on takes up some of the model's context.
+- Each agent runs its own copy of each server, in the folder its session started
+  in. The copies stop with the agent, which parks when idle, so a server loses
+  what it holds only in memory.
+- An agent goes on without a server that takes over 20 seconds to start or fails,
+  and is told why.
+- A result reaches the agent as text of up to 32 KiB, without the middle of a
+  longer one, and images. The transcript shows only the text.
+- Stopping a turn cancels its calls. Servers can't ask you questions, and Ox
+  ignores the resources and prompts they offer.
+
 ## Shell commands
 
 - `shell` runs a labeled Bash command in the session's directory. After five
@@ -213,7 +240,8 @@ close the browser without stopping the work.
 - In Manual, Ox asks before its tools write or edit any file, before they run,
   write to or stop a shell command, and before they read, show, search, move, or
   start a child session outside the session's current directory. It asks before
-  every web search and fetch, which send data off the machine. It resolves
+  every web search and fetch, which send data off the machine, and before every
+  call to an MCP server, whatever the server says the tool does. It resolves
   symlinks to decide what is outside. Reading the full output of the session's
   own commands, or the skills in `~/.config/ox/skills`, never asks.
 - An allowed call is refused if the turn ends before the call runs.
@@ -403,7 +431,7 @@ cannot message each other.
     - Settings > Connection names a computer, changes its address, scans its new
       code, or removes it with its unsent drafts.
   - Their Settings choose the same models as the web page's, and save the same
-    Brave Search key.
+    Brave Search key. Only the Mac app's have your MCP servers.
   - The Mac app notifies you of approvals, and of turns that end while it is in
     the background.
 

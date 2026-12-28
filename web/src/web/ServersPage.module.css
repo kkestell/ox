@@ -1,0 +1,139 @@
+@import "./tokens.css";
+
+.description {
+  margin: 0 0 var(--space-5);
+  color: var(--color-label-secondary);
+}
+
+.error {
+  margin: 0;
+  color: var(--color-error);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.servers {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.servers li {
+  display: flex;
+  gap: var(--space-5);
+  align-items: center;
+  padding-block: var(--space-5);
+}
+
+.servers li + li {
+  border-block-start: 1px solid var(--color-pane-separator);
+}
+
+.servers button {
+  flex: none;
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+}
+
+.command {
+  display: block;
+  overflow: hidden;
+  color: var(--color-label-secondary);
+  font-size: var(--text-subheading);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.switch {
+  composes: switch from "./ModelsPage.module.css";
+}
+
+.add {
+  flex: none;
+  align-self: flex-start;
+  margin-block: var(--space-5) var(--space-6);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-height: 0;
+  padding-block-end: var(--space-6);
+  overflow-y: auto;
+}
+
+.form > * {
+  flex: none;
+}
+
+.form h3 {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+}
+
+.form label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.field {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--row-height);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-separator);
+  border-radius: var(--radius-sm);
+  background: var(--color-background);
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-body);
+}
+
+.field:read-only {
+  color: var(--color-label-secondary);
+}
+
+textarea.field {
+  padding-block: var(--space-3);
+  resize: vertical;
+}
+
+.variables {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  align-items: flex-start;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.variables legend {
+  padding: 0 0 var(--space-2);
+}
+
+.variable {
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+  width: 100%;
+}
+
+.actions {
+  display: flex;
+  gap: var(--space-4);
+  justify-content: flex-end;
+}
+
+.remove {
+  margin-inline-end: auto;
+}

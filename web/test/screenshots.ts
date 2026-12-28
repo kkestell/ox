@@ -539,6 +539,25 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await capture("31b-child-sessions", effort("High"));
   await settings.getByRole("button", { name: "Web Search" }).click();
   await capture("31c-web-search", settings.getByText("No key is saved"));
+  await settings.getByRole("button", { name: "MCP Servers" }).click();
+  await capture("31d-mcp-servers", settings.getByText("No servers yet."));
+  await settings.getByRole("button", { name: "Add Server…" }).click();
+  const typed = async (name: string, value: string) =>
+    settings.getByLabel(name, { exact: true }).fill(value);
+  await typed("Name", "probe");
+  await typed("Command", "absent");
+  await typed("Arguments, one per line", join(fixtures, "mcp/server"));
+  await settings.getByRole("button", { name: "Add Variable" }).click();
+  await typed("Variable name", "TOKEN");
+  await typed("Value of TOKEN", "red");
+  await settings.getByRole("button", { name: "Save" }).click();
+  await capture("31e-mcp-server-refused", settings.getByRole("alert"));
+  await typed("Command", "sh");
+  await settings.getByRole("button", { name: "Save" }).click();
+  await capture("31f-mcp-server", settings.getByRole("switch"));
+  await settings.getByRole("button", { name: "Edit probe" }).click();
+  await capture("31g-mcp-server-form", settings.getByText("Edit probe"));
+  await settings.getByRole("button", { name: "Cancel" }).click();
   await settings.getByRole("button", { name: "Devices" }).click();
   await settings.getByText("Off").waitFor({ state: "attached" });
   await capture("32-devices", settings.getByRole("img"));

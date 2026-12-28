@@ -53,7 +53,7 @@
   padding: var(--space-6) var(--space-7) 0;
 }
 
-/* The pages are a segmented control over the one chosen. */
+/* The pages are a segmented control over the one chosen, which scrolls where they don't fit. */
 @media (pointer: coarse) and (orientation: portrait) {
   .modal[open] {
     grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr);
@@ -69,12 +69,15 @@
     width: auto;
     margin-inline: var(--space-6);
     padding: var(--space-1);
+    overflow-x: auto;
+    scrollbar-width: none;
     border-inline-end: none;
     border-radius: var(--radius-md);
     background: var(--color-segments);
   }
 
   .pages > * {
+    flex: 1 0 max-content;
     justify-content: center;
   }
 

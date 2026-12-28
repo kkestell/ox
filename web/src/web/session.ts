@@ -10,6 +10,8 @@ import type {
   Diff,
   FolderEntry,
   HarnessModel,
+  McpServer,
+  McpServerDraft,
   Model,
   Output,
   Prompt,
@@ -233,6 +235,15 @@ export type Command =
   /** Replaces it, once a search with it works. */
   | { type: "search.saveKey"; key: string }
   | { type: "search.removeKey" }
+  | { type: "servers.read" }
+  /** Adds an MCP server, or replaces one, once it starts and lists its tools. */
+  | {
+      type: "servers.save";
+      replaces: string | null;
+      server: McpServerDraft;
+    }
+  | { type: "servers.switch"; name: string; on: boolean }
+  | { type: "servers.remove"; name: string }
   /**
    * Creates a session on `agent` in `cwd`, an absolute path, with `text` and
    * `images` as its first prompt, once its agent runs on `settings`, values by
@@ -334,6 +345,10 @@ type Values = {
   "search.key": { saved: boolean };
   "search.saveKey": { saved: boolean };
   "search.removeKey": { saved: boolean };
+  "servers.read": { servers: readonly McpServer[] };
+  "servers.save": { servers: readonly McpServer[] };
+  "servers.switch": { servers: readonly McpServer[] };
+  "servers.remove": { servers: readonly McpServer[] };
   "session.create": { session: SessionId };
 };
 

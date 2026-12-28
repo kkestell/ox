@@ -7,6 +7,8 @@ use std::fs;
 use std::io::Write;
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use ox_harness::{Change, ImageData, ImageType, Item, Outcome, ToolStatus};
 use serde_json::{Value, json};
@@ -160,6 +162,18 @@ fn a_steer_reaches_the_model_before_the_turn_ends() {
     assert_eq!(session.taken, [7]);
 }
 
+/// The cancellation that the tool server with its files in `home` hears of.
+fn cancelled(home: &Path) -> Value {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        if let Ok(line) = fs::read(home.join("cancelled")) {
+            return serde_json::from_slice(&line).unwrap();
+        }
+        assert!(Instant::now() < deadline, "no cancellation came");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
 #[test]
 fn an_interrupted_turn_stays_in_the_conversation() {
     let home = tempfile::tempdir().unwrap();
@@ -175,6 +189,9 @@ fn an_interrupted_turn_stays_in_the_conversation() {
     session.until(|change| matches!(change, Change::ToolStarted(_)));
     session.interrupt();
     assert_eq!(session.finish(), Outcome::Interrupted);
+    // The first call, after two requests that aren't.
+    let cancelled = cancelled(home.path());
+    assert_eq!(cancelled["params"], json!({"requestId":3}));
 
     session.prompt("Again");
     let request = fake.request();

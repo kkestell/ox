@@ -1,5 +1,5 @@
 // How the page shows a call of one of Ox's tools: its name, what it is about,
-// how it went and what opening it shows. No DOM here.
+// how it went and what opening it shows. Also of an MCP server's. No DOM here.
 
 import type { Exit, Image, Match, Output, ProcessInfo } from "../shared/oxd";
 import type { EndedEntry, ToolEntry } from "./entries";
@@ -463,9 +463,21 @@ export function viewOf(
     const short = (path: string) => relative(path, directory);
     return { ...blank, ...show(fieldsOf(input), output, short) };
   }
+  const given =
+    fieldsOf(input).size === 0 ? "" : JSON.stringify(input, null, 2);
+  const view = { ...blank, icon: "other", bodies: plain(given) } as const;
+  // oxd names an MCP server's tools after the server.
+  const end = name.indexOf("__");
   // A call the agent got wrong can name any tool.
-  const given = input === null ? "" : JSON.stringify(input, null, 2);
-  return { ...blank, icon: "other", verb: name, bodies: plain(given) };
+  if (end === -1) return { ...view, verb: name };
+  const [server, tool] = [name.slice(0, end), name.slice(end + 2)];
+  return {
+    ...view,
+    verb: "Call",
+    subject: tool,
+    code: true,
+    note: `on ${server}`,
+  };
 }
 
 /** Why a call failed, from `message`, without the `subject` its row names. */
@@ -533,6 +545,8 @@ export function otherArguments(
   name: string,
   input: Readonly<Record<string, unknown>>,
 ) {
+  // The view of a tool that isn't Ox's shows them all.
+  if (!tools.has(name)) return [];
   const seen = shown.get(name) ?? [];
   return Object.entries(input).flatMap(([field, value]) => {
     if (seen.includes(field) || value === false) return [];
