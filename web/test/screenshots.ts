@@ -63,16 +63,17 @@ async function prepareTranscript(directory: string) {
 
 /**
  * Puts a scripted `gh` on oxd's path in `root`, signed in as alice, who has a
- * pull request in every group but one. The one it opens has a new comment.
+ * pull request in every group. The one it opens has a comment from `minute`.
  */
-async function installGitHub(root: string) {
+async function installGitHub(root: string, minute: number) {
+  const now = `2026-01-01T11:0${minute}:00Z`;
   const list = (...nodes: object[]) => ({ nodes });
   const pull = (number: number, title: string, rest: object = {}) => ({
     id: `PR_${number}`,
     url: `https://github.com/railway/stock/pull/${number}`,
     title,
     state: "OPEN",
-    updatedAt: "2026-01-01T11:00:00Z",
+    updatedAt: now,
     isDraft: false,
     headRefOid: "head",
     mergeStateStatus: "CLEAN",
@@ -91,13 +92,15 @@ async function installGitHub(root: string) {
     reviewThreads: list(),
     commits: list(),
     timelineItems: list(),
+    requests: list(),
     statusCheckRollup: null,
   };
   const comment = {
     author: { __typename: "User", login: "bob" },
     authorAssociation: "MEMBER",
-    createdAt: "2026-01-01T11:00:00Z",
+    createdAt: now,
   };
+  const old = { oid: "old" };
   const asked = pull(40, "Record every brake test", {
     author: { login: "bob" },
   });
@@ -106,6 +109,9 @@ async function installGitHub(root: string) {
       pull(41, "Stop couplings working loose"),
       pull(38, "Log the wheel temperatures"),
       pull(36, "Paint the buffers", { isDraft: true }),
+      pull(33, "Move the timetable to the new clock", {
+        author: { login: "carol" },
+      }),
     ),
     asked: list(asked),
     itself: list(asked),
@@ -114,7 +120,16 @@ async function installGitHub(root: string) {
     p0: { ...details, comments: list(comment) },
     p1: details,
     p2: details,
-    p3: details,
+    p3: {
+      ...details,
+      mine: list({ submittedAt: "2026-01-01T10:00:00Z", commit: old }),
+      latestOpinionatedReviews: list({
+        author: { login: "alice" },
+        state: "CHANGES_REQUESTED",
+        commit: old,
+      }),
+    },
+    p4: details,
   };
   const json = (data: object) => JSON.stringify({ data });
   await Bun.write(join(root, "overviews.json"), json(overviews));
@@ -476,8 +491,10 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await Bun.write(join(root, "points-detector/docs/blade.png"), chart);
   await showFiles(capture, tab);
 
-  await installGitHub(root);
+  await installGitHub(root, 0);
   const coupler = await draft("couplings", "Fix the coupling and open a PR");
+  const remote = "git@github.com:railway/stock.git";
+  await Bun.$`git init --quiet && git remote add origin ${remote}`.cwd(coupler);
   await button("Send").click();
   await echoed("Fix the coupling and open a PR");
   await ready.waitFor();
@@ -491,8 +508,17 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
     "47-pull-request-news",
     transcript.getByRole("link", { name: "railway/stock#41" }),
   );
+  // Its agent hears of the next while another session shows.
+  await ready.waitFor();
+  await installGitHub(root, 1);
+  await button("Check startup").click();
   await button("Pull Requests").click();
-  await capture("48-pull-requests", button("Stop couplings working loose"));
+  const page = tab.getByRole("main");
+  await page.getByRole("img", { name: "Unread" }).waitFor();
+  await capture("48-pull-requests", button("Record every brake test"));
+  await button("Record every brake test").click();
+  const review = "Review https://github.com/railway/stock/pull/40";
+  await capture("49-review-draft", tab.getByText(review).last());
 
   const limited = await draft("timetable", "Check the timetable");
   await button("Send").click();

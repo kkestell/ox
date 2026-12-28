@@ -1404,7 +1404,7 @@ public final class Store {
     // first.
     public func openNewSession(workspace: String? = nil) {
         guard !harnesses.isEmpty, let listing else { return }
-        if let draft = shownNewSession, draftLabels[draft.id] == nil {
+        if let draft = shownNewSession, draftLabels[draft.id] == nil, draft.form.pull == nil {
             if let workspace {
                 var form = draft.form
                 form.workspaceID = workspace
@@ -1415,10 +1415,37 @@ public final class Store {
         let selected = shownNewSession?.form.workspaceID
             ?? selectedSession.flatMap(session).map(listing.workspace(of:))
         guard let id = workspace ?? selected ?? byName(listing.workspaces).first?.id else { return }
-        let draft = NewSession(form: settled(NewSessionForm(workspaceID: id, harness: harnesses[0].id)))
+        openDraft(NewSessionForm(workspaceID: id, harness: harnesses[0].id))
+    }
+
+    // openDraft shows a new draft that holds text.
+    private func openDraft(_ form: NewSessionForm, text: String = "") {
+        let draft = NewSession(form: settled(form))
         newSessions.append(draft)
+        setDraft(draft.id, text)
         select(item: .newSession(draft.id))
         askOffers(again: true)
+    }
+
+    // target is what a pull request opens: its session, or else the draft of
+    // one, or else a new one where its repository is, or else GitHub.
+    public func target(of pull: PullRequest) -> PullTarget {
+        if let session = pull.session.flatMap(session) { return .session(session) }
+        if let draft = newSessions.first(where: { $0.form.pull == pull.url }) { return .draft(draft.id) }
+        guard canNewSession, let workspace = pull.workspace.flatMap({ listing?.workspace($0) }) else { return .gitHub }
+        return .new(workspace: workspace.id)
+    }
+
+    // open shows what the pull request opens, unless that is GitHub.
+    public func open(_ pull: PullRequest) {
+        switch target(of: pull) {
+        case .session(let session): select(session.id)
+        case .draft(let id): select(item: .newSession(id))
+        case .new(let workspace):
+            let form = NewSessionForm(workspaceID: workspace, harness: harnesses[0].id, pull: pull.url)
+            openDraft(form, text: pullRequests?.prompt(for: pull) ?? "")
+        case .gitHub: break
+        }
     }
 
     // retryModels asks each harness that couldn't say what it offers again.
@@ -1633,7 +1660,7 @@ public final class Store {
         let prompt = chats[id, default: Chat()].take(&texts[id, default: ""])
         let start = SessionStart(
             directory: form.workspaceID, harness: form.harness, settings: form.picks.settings, mode: form.mode,
-            text: prompt.text, images: prompt.images.map(\.data))
+            text: prompt.text, images: prompt.images.map(\.data), pull: form.pull)
         ask(.startSession(start), for: .creation(id))
         chats[id]!.request = .create(prompt)
         chats[id]!.error = nil

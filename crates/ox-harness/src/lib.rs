@@ -91,11 +91,11 @@ pub enum Author {
         /// Whether it was asked to stop.
         stopped: bool,
     },
-    /// Ox, telling that something happened to a pull request the agent opened. The text says what.
+    /// Ox, telling that something happened to the session's pull request. The text says what.
     PullRequest {
         /// Its address.
         url: String,
-        /// The login of the GitHub account that opened it.
+        /// The login of the user's GitHub account that it concerns.
         account: String,
     },
 }

@@ -355,14 +355,21 @@ const Row = memo(function Row({
     }
     case "news":
       return (
-        <div className={styles.notice}>
+        <div className={styles.plain}>
+          <span className={styles.slot} />
           <GitPullRequest aria-hidden />
-          <span>
-            <a href={entry.url} target="_blank" rel="noreferrer">
+          <div className={styles.line}>
+            <a
+              href={entry.url}
+              target="_blank"
+              rel="noreferrer"
+              title="Open on GitHub"
+              className={styles.from}
+            >
               {pullName(entry.url)}
-            </a>{" "}
+            </a>
             {entry.text}
-          </span>
+          </div>
         </div>
       );
     case "end":

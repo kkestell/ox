@@ -179,10 +179,18 @@ export type PullRequest = {
   /** The login of the user's account that it concerns. */
   account: string;
   group: PullRequestGroup;
-  /** Why it is in the group, in a sentence. */
-  reason: string;
-  /** The session whose agent opened it, if one did, which can be archived. */
+  /** Why it is in the group, in a few words, unless the group says it all. */
+  reason: string | null;
+  /**
+   * The session it belongs to, if one does, which can be archived: the one
+   * whose agent opened it or that the user started for it.
+   */
   session: number | null;
+  /**
+   * The workspace to start a session for it in: one with a clone of its
+   * repository, if any has.
+   */
+  workspace: string | null;
 };
 
 /** The pull requests that concern the user. */
@@ -417,6 +425,8 @@ export type RequestBody =
       text: string;
       /** Files in base64. */
       images: readonly string[];
+      /** The address of the pull request it is for, if any. */
+      pull?: string;
     }
   | {
       type: "send";

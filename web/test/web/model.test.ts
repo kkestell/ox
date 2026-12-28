@@ -19,7 +19,12 @@ import { closeTab } from "../../src/web/tabs";
 import { folderName } from "../../src/web/groups";
 import { picksOf, settingsOf } from "../../src/web/offer";
 import type { Images } from "../../src/web/unsent";
-import type { Model as Offered, Prompt, Setting } from "../../src/shared/oxd";
+import type {
+  Model as Offered,
+  Prompt,
+  PullRequest,
+  Setting,
+} from "../../src/shared/oxd";
 
 const work = "/work/app";
 
@@ -548,6 +553,42 @@ test("a draft starts a session with its first prompt, and a refused one keeps it
   expect(page.path).toBe("/session/s9");
   expect(page.previous).toEqual(["/"]);
   expect(page.commands().at(-1)).toEqual(watch("s9"));
+});
+
+test("a draft for a pull request keeps it across visits, up to its session", async () => {
+  const pull: PullRequest = {
+    url: "https://github.com/o/r/pull/7",
+    title: "Fix it",
+    author: "bob",
+    account: "me",
+    group: "review",
+    reason: null,
+    session: null,
+    workspace: work,
+  };
+  const before = new Page("/pulls");
+  before.connect(snapshot());
+  before.model.newPullDraft(pull, work);
+  const page = before.reloaded();
+  page.connect(snapshot());
+  const { route } = page.state;
+  if (route.kind !== "draft") throw new Error("expected a draft");
+  await answer(page);
+  void page.model.submitDraft(route.id);
+  await settled();
+  expect(page.last("session.create").command).toMatchObject({
+    text: `Review ${pull.url}`,
+    pull: pull.url,
+  });
+
+  // An emptied one is not taken for another session.
+  page.model.newPullDraft(pull, work);
+  const emptied = page.state.route;
+  if (emptied.kind !== "draft") throw new Error("expected a draft");
+  page.model.editDraft(emptied.id, { text: "" });
+  page.model.newDraft(work);
+  expect(page.state.route).not.toEqual(emptied);
+  expect(page.state.drafts.has(emptied.id)).toBe(false);
 });
 
 /** The agents asked what they offer so far. */

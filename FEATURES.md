@@ -353,10 +353,17 @@ cannot message each other.
   in to the GitHub CLI, `gh`, on the computer running Ox.
   - They are grouped by what they ask of you: yours to fix, replies and
     re-reviews, ready to merge, and reviews to do. Those waiting on others come
-    last. Each says why it is there.
+    last. Each says why it is there, unless its group does.
+  - One with a session is marked as the session is in the sidebar: what its agent
+    is doing, and whether it is unread.
   - Ox looks every minute, and when you open the list.
 - A pull request belongs to the session whose agent opened it with `gh pr create`
-  in a shell command. Its title opens that session, or GitHub if there is none.
+  in a shell command, or that you started for it. A click opens that session.
+  - One without a session opens a draft of one, in the first workspace by path
+    with a clone of its repository. The draft asks for a review, or for your own
+    pull request holds its address. Nothing runs until you send it.
+  - If no workspace has a clone, it opens on GitHub, as the button at its end
+    always does.
 - The agent that opened a pull request hears what happens to it: a review, a
   comment, a failed check, a conflict with its base branch, or that someone else
   merged or closed it. An idle agent takes it up in a new turn, and one at work hears it
@@ -366,6 +373,9 @@ cannot message each other.
     which your agents work as.
   - A session you stopped or archived hears it once you go on with it.
   - The turn counts as yours: the session is unread when it ends.
+- An agent you started for someone else's pull request hears each time you are
+  asked by name for another review, and nothing else. Ox stops following the pull
+  request once it is merged or closed.
 
 ## Mac and iPhone apps
 

@@ -1,27 +1,34 @@
 @import "./tokens.css";
 
+.loading {
+  margin: auto;
+  color: var(--color-label-secondary);
+}
+
 .page {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
 }
 
-/* Fills the pane, so an empty one centers its message. */
+/* The column a session's transcript has. */
 .content {
   display: flex;
   flex-direction: column;
+  gap: var(--space-5);
   max-width: var(--detail-column-width);
-  min-height: 100%;
   margin: 0 auto;
-  padding: var(--space-6) var(--space-8);
-  overflow-wrap: anywhere;
+  padding: var(--space-4) var(--space-6) var(--space-6);
 }
 
 .problem {
   display: flex;
   gap: var(--space-4);
-  margin: 0 0 var(--space-6);
+  margin: 0;
+  padding: var(--space-3) var(--space-4) 0;
   color: var(--color-label-secondary);
+  line-height: var(--leading-body);
+  overflow-wrap: anywhere;
 }
 
 .problem svg {
@@ -30,54 +37,101 @@
   height: var(--icon-slot);
 }
 
-.content section + section {
-  margin-block-start: var(--space-7);
-}
-
-.content h2 {
+.heading {
   margin: 0;
-  padding-block-end: var(--space-3);
-  border-block-end: 1px solid var(--color-pane-separator);
+  padding: var(--space-3) var(--space-4);
   color: var(--color-label-secondary);
   font-size: var(--text-subheading);
   font-weight: var(--weight-semibold);
 }
 
-.content ul {
+.list {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+/* Laid out as a sidebar row is, with a line more. */
 .pull {
-  padding-block: var(--space-5);
+  position: relative;
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  padding: var(--space-3) var(--space-4);
+  line-height: var(--leading-body);
 }
 
-.pull + .pull {
-  border-block-start: 1px solid var(--color-pane-separator);
+/* Beside the first line. */
+.lead {
+  display: flex;
+  flex: none;
+  align-items: center;
+  align-self: flex-start;
+  justify-content: center;
+  width: var(--icon-size);
+  height: var(--icon-slot);
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The title, and the unread mark at its end. */
+.first {
+  display: flex;
+  gap: var(--space-4);
+  align-items: center;
+  justify-content: space-between;
 }
 
 .title {
-  display: block;
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--color-label);
+  color: inherit;
   font: inherit;
+  line-height: inherit;
   text-align: start;
   text-decoration: none;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
-.title:hover {
-  text-decoration: underline;
+/* The whole row is the title's to click. */
+.title::after {
+  position: absolute;
+  inset: 0;
+  content: "";
 }
 
-.about {
-  margin: var(--space-2) 0 0;
+.unread {
+  font-weight: var(--weight-semibold);
+}
+
+.detail {
+  margin: 0;
   color: var(--color-label-secondary);
   font-size: var(--text-sm);
 }
 
-.about a {
-  color: inherit;
+/* Over the title's reach. */
+.github {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--icon-button-size);
+  height: var(--icon-button-size);
+  color: var(--color-label-secondary);
+}
+
+.github svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
 }

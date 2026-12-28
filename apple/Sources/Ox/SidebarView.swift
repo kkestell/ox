@@ -22,7 +22,10 @@ struct SidebarView: View {
                     .reportsTop(SidebarRow.pullRequests, to: store, under: barHeight)
             }
             ForEach(groups, id: \.id) { group in
-                groupHeading(group).reportsTop(group.id, to: store, under: barHeight)
+                groupHeading(group)
+                    // The pull requests stand apart from the workspaces.
+                    .padding(.top, group.id == groups.first?.id ? 8 : 0)
+                    .reportsTop(group.id, to: store, under: barHeight)
                 groupRows(group, selected: selected)
             }
         }
@@ -467,17 +470,17 @@ struct SidebarSessionRow: View {
 private let rowHeight: CGFloat = 32
 // A Mac list insets its rows 16 points itself.
 private let rowInset: CGFloat = 0
-private let leadWidth: CGFloat = 18
-private let rowFont = Font.body
+let leadWidth: CGFloat = 18
+let rowFont = Font.body
 private let headingFont = Font.callout
-private let iconFont = Font.body
+let iconFont = Font.body
 #else
 private let rowHeight: CGFloat = 44
 private let rowInset: CGFloat = 16
-private let leadWidth: CGFloat = 22
-private let rowFont = Font.callout
+let leadWidth: CGFloat = 22
+let rowFont = Font.callout
 private let headingFont = Font.subheadline
-private let iconFont = Font.subheadline
+let iconFont = Font.subheadline
 #endif
 
 // childIndent steps each child session in from its parent.
@@ -503,9 +506,7 @@ private struct PullRequestsRow: View {
 
     private var content: some View {
         HStack(spacing: 6) {
-            Image(systemName: "arrow.triangle.pull")
-                .font(iconFont)
-                .foregroundStyle(AdaptiveColor.secondary)
+            LeadIcon(symbol: "arrow.triangle.pull")
                 .frame(width: leadWidth)
                 .accessibilityHidden(true)
             Text("Pull Requests").lineLimit(1)
@@ -541,10 +542,7 @@ private struct SidebarDraftRow: View {
 
     private var content: some View {
         HStack(spacing: 6) {
-            Image(systemName: "doc")
-                .font(iconFont)
-                .foregroundStyle(AdaptiveColor.secondary)
-                .frame(width: leadWidth)
+            LeadIcon(symbol: "doc").frame(width: leadWidth)
             FadingText(text: label)
         }
         .font(rowFont)
@@ -588,7 +586,7 @@ extension Place {
 // StatusDot is a session row's lead: a dot colored for what its agent does,
 // hollow while no agent holds the session open, or an alert for a call that
 // waits for approval.
-private struct StatusDot: View {
+struct StatusDot: View {
     let session: Session
 
     var body: some View {
@@ -608,6 +606,23 @@ private struct StatusDot: View {
     private var hollow: some View { Circle().strokeBorder(lineWidth: 1.5).frame(width: size, height: size) }
 
     private let size: CGFloat = 9
+}
+
+// LeadIcon is the lead of a row that stands for no session yet.
+struct LeadIcon: View {
+    let symbol: String
+
+    var body: some View {
+        Image(systemName: symbol).font(iconFont).foregroundStyle(AdaptiveColor.secondary)
+    }
+}
+
+// UnreadMark marks a session whose last turn the user has yet to see the end
+// of.
+struct UnreadMark: View {
+    var body: some View {
+        Circle().fill(AdaptiveColor.accent).frame(width: 8, height: 8)
+    }
 }
 
 // SessionRow is a session's row, with the chevron that shows or hides its
@@ -657,9 +672,7 @@ struct SessionRow: View, Equatable {
                 if processes > 0 {
                     Image(systemName: "apple.terminal").font(iconFont).foregroundStyle(AdaptiveColor.success)
                 }
-                if unread {
-                    Circle().fill(AdaptiveColor.accent).frame(width: 8, height: 8)
-                }
+                if unread { UnreadMark() }
             }
             .accessibilityHidden(true)
         }

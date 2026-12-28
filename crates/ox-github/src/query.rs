@@ -28,7 +28,9 @@ fragment details on PullRequest{
   reviewThreads(first:100){nodes{isResolved
     first:comments(first:1){nodes{...comment}} last:comments(last:1){nodes{...comment}}}}
   commits(last:1){nodes{commit{committedDate}}}
-  timelineItems(last:1,itemTypes:CLOSED_EVENT){nodes{...on ClosedEvent{actor{login}}}}}";
+  timelineItems(last:1,itemTypes:CLOSED_EVENT){nodes{...on ClosedEvent{actor{login}}}}
+  requests:timelineItems(last:30,itemTypes:REVIEW_REQUESTED_EVENT){
+    nodes{...on ReviewRequestedEvent{createdAt actor{login} requestedReviewer{...on User{login}}}}}}";
 
 /// A list as GitHub gives one.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -95,6 +97,8 @@ pub struct Details {
     pub commits: Nodes<Committed>,
     /// The last time it was closed, as merging it does too.
     pub timeline_items: Nodes<Closed>,
+    /// Each time someone was asked for a review, the last time last.
+    pub requests: Nodes<Ask>,
     pub status_check_rollup: Option<Checks>,
 }
 
@@ -159,6 +163,20 @@ pub struct Dated {
 #[derive(Clone, Debug, Deserialize)]
 pub struct Closed {
     pub actor: Option<Actor>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Ask {
+    pub created_at: String,
+    pub actor: Option<Actor>,
+    pub requested_reviewer: Option<Reviewer>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Reviewer {
+    /// None for a team.
+    pub login: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]

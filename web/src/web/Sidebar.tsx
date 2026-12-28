@@ -1,24 +1,18 @@
 import {
   ChevronDown,
   ChevronRight,
-  CircleAlert,
-  CircleSmall,
-  File,
   FolderMinus,
-  GitPullRequest,
   Pencil,
   SquarePen,
   Trash2,
 } from "lucide-react";
 import { type RefObject, useRef, useState } from "react";
-import type { SessionId, SessionSummary } from "./session";
+import type { SessionId } from "./session";
 import { CheckoutMarks } from "./Changes";
-import { classNames } from "./classNames";
 import {
   type Draft,
   draftTitle,
   type Group,
-  phaseLabels,
   type Section,
   sessionTitle,
   type ShownGroup,
@@ -32,33 +26,14 @@ import { needing } from "./pulls";
 import { unfinished } from "./repositories";
 import { Row } from "./Row";
 import { sessionActions } from "./sessionActions";
+import {
+  DraftIcon,
+  PullRequestIcon,
+  StatusDot,
+  UnreadMark,
+} from "./SessionMarks";
 import styles from "./Sidebar.module.css";
 import { store, useGroups, usePlace, useStore } from "./store";
-
-/** A session row's lead: a dot colored for its phase, or an alert for a call waiting for approval. */
-function StatusDot({ session }: { session: SessionSummary }) {
-  const Icon = session.asking ? CircleAlert : CircleSmall;
-  return (
-    <span
-      role="img"
-      aria-label={
-        session.asking ? "Waiting for approval" : phaseLabels[session.phase]
-      }
-      className={classNames(
-        styles.dot,
-        session.asking ? styles.asking : styles[session.phase],
-      )}
-    >
-      <Icon aria-hidden />
-    </span>
-  );
-}
-
-const draftLead = (
-  <span role="img" aria-label="Draft" className={styles.icon}>
-    <File aria-hidden />
-  </span>
-);
 
 /** A workspace's menu. */
 function WorkspaceMenu({
@@ -161,7 +136,7 @@ function DraftRow({ draft, selected }: { draft: Draft; selected: boolean }) {
       <Row
         title={draftTitle(draft)}
         selected={selected}
-        lead={draftLead}
+        lead={<DraftIcon />}
         onClick={() => store.navigate({ kind: "draft", id: draft.id })}
         menu={menu}
       />
@@ -248,13 +223,7 @@ function SessionItem({
               {processStarts.length > 0 && (
                 <ProcessesMark starts={processStarts} />
               )}
-              {unread !== null && (
-                <span
-                  role="img"
-                  aria-label="Unread"
-                  className={styles.unread}
-                />
-              )}
+              {unread !== null && <UnreadMark />}
             </>
           )
         }
@@ -294,11 +263,7 @@ function PullRequestsRow() {
     <Row
       title="Pull Requests"
       selected={selected}
-      lead={
-        <span className={styles.icon}>
-          <GitPullRequest aria-hidden />
-        </span>
-      }
+      lead={<PullRequestIcon />}
       trail={count > 0 && <span className={styles.count}>{count}</span>}
       onClick={() => store.navigate({ kind: "pulls" })}
     />
@@ -329,7 +294,9 @@ export function Sidebar({ section }: { section: Section }) {
   const shown = shownGroups(all, section);
   return (
     <div className={styles.groups}>
-      <PullRequestsRow />
+      <div className={styles.pullRequests}>
+        <PullRequestsRow />
+      </div>
       {shown.length === 0 && (
         <p className={styles.empty}>{emptyTexts[section]}</p>
       )}

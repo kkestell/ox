@@ -112,7 +112,7 @@ pub use message::{
     Approval, ApprovalMode, Caller, Decision, FilesRequest, FolderEntry, HarnessInfo, HarnessModel,
     Match, Output, Page, ProcessCall, ProcessInfo, ProcessState, Prompt, Purpose, Request,
     RequestBody, Response, ResponseBody, SessionInfo, SessionState, ShellCall, SkillInfo, Span,
-    Stop, ToolCall, WebCall, Workspace, WorkspaceRequest,
+    StartRequest, Stop, ToolCall, WebCall, Workspace, WorkspaceRequest,
 };
 #[doc(inline)]
 pub use name::{ChildName, SessionTitle};
@@ -124,7 +124,7 @@ pub use ox_harness::{
 #[doc(inline)]
 pub use paths::Paths;
 #[doc(inline)]
-pub use pull_request::{PullRequest, PullRequestGroup};
+pub use pull_request::{PullRequest, PullRequestGroup, PullRequestUrl};
 #[doc(inline)]
 pub use repository::{
     Change, ChangedFile, Checkout, Comparison, Diff, GitRequest, Hunk, LineCounts, Repository,

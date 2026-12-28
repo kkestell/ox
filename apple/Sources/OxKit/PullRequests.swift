@@ -7,11 +7,11 @@ public struct PullGroup: Sendable, Equatable {
 
     public var title: String {
         switch group {
-        case .fix: "Your pull requests to fix"
-        case .replies: "Replies and re-reviews"
-        case .merge: "Ready to merge"
-        case .review: "Reviews to do"
-        case .waiting: "Waiting on others"
+        case .fix: "Yours to Fix"
+        case .replies: "Replies and Re-reviews"
+        case .merge: "Ready to Merge"
+        case .review: "Reviews to Do"
+        case .waiting: "Waiting on Others"
         }
     }
 }
@@ -28,12 +28,36 @@ extension PullRequests {
     public var needing: Int {
         Set(pulls.filter { $0.group != .waiting }.map(\.url)).count
     }
+
+    /// What is known of `pull` beside its title: its name, its people and why it is listed.
+    public func detail(of pull: PullRequest) -> String {
+        [
+            pullName(pull.url), pull.author == pull.account ? nil : pull.author,
+            severalAccounts ? "as \(pull.account)" : nil, pull.reason,
+        ].compactMap(\.self).joined(separator: " · ")
+    }
+
+    /// The first prompt of a session for `pull`, for the user to add to. It names the account when
+    /// several are concerned, since the agent has to pick one.
+    func prompt(for pull: PullRequest) -> String {
+        let task = pull.author == pull.account ? pull.url : "Review \(pull.url)"
+        return severalAccounts ? "\(task) as \(pull.account)" : task
+    }
+
+    private var severalAccounts: Bool { Set(pulls.map(\.account)).count > 1 }
 }
 
-/// What GitHub calls the pull request at `url`, such as `owner/name#7`, linked to it.
-public func pullLink(_ url: String) -> AttributedString {
+/// What the app opens for a pull request.
+public enum PullTarget: Sendable, Equatable {
+    case session(Session)
+    case draft(String)
+    /// A new draft in a workspace.
+    case new(workspace: String)
+    case gitHub
+}
+
+/// What GitHub calls the pull request at `url`, such as `owner/name#7`.
+public func pullName(_ url: String) -> String {
     let parts = url.split(separator: "/")
-    var name = AttributedString("\(parts[2])/\(parts[3])#\(parts[5])")
-    name.link = URL(string: url)
-    return name
+    return "\(parts[2])/\(parts[3])#\(parts[5])"
 }

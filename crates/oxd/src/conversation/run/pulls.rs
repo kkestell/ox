@@ -1,14 +1,15 @@
-//! The user's pull requests on GitHub, and the news of those that agents opened.
+//! The user's pull requests on GitHub, and the news of those that belong to sessions.
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
+use std::path::Path;
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use ox_github::{Account, GitHub, Seen, opened};
+use ox_github::{Account, GitHub, Seen, Told, is_remote_of, opened};
 use ox_protocol::PullRequest;
 
 use super::{Author, Message, Sessions};
@@ -24,8 +25,17 @@ pub(super) struct Pulls {
     asked: Mutex<Option<Receiver<()>>>,
 }
 
-/// What each account last saw, by login.
-type Views = BTreeMap<String, View>;
+/// What the latest looks found.
+#[derive(Default)]
+struct Views {
+    /// What each account saw, by login.
+    accounts: BTreeMap<String, View>,
+    /// The pull requests of sessions: the address of each, the session and what its agent was
+    /// told.
+    followed: Vec<(String, i64, Option<Told>)>,
+    /// The path of each workspace, with the remotes of the repository it is in.
+    clones: Vec<(String, Vec<String>)>,
+}
 
 #[derive(Default)]
 struct View {
@@ -53,7 +63,7 @@ impl Sessions {
         let asked = asked.context("already following the pull requests")?;
         let sessions = Arc::clone(self);
         thread::Builder::new().spawn(move || {
-            let (mut accounts, mut views) = (HashMap::new(), Views::new());
+            let (mut accounts, mut views) = (HashMap::new(), Views::default());
             let mut problem = None;
             loop {
                 let failed = sessions.look(&mut accounts, &mut views).err();
@@ -90,6 +100,21 @@ impl Sessions {
         }
     }
 
+    /// The path of each workspace, with the remotes of the repository it is in.
+    fn clones(&self) -> Vec<(String, Vec<String>)> {
+        let workspaces = self.summaries.lock().unwrap().workspaces.clone();
+        let git = self.repositories.git();
+        let read = |path: String| {
+            let remotes = git.remotes(Path::new(&path)).unwrap_or_else(|error| {
+                self.log.line(&format!("reading remotes: {error:#}"));
+                Vec::new()
+            });
+            (path, remotes)
+        };
+        let paths = workspaces.into_iter().map(|workspace| workspace.path);
+        paths.map(read).collect()
+    }
+
     /// Look at the pull requests of each account, show them and tell agents the news of theirs.
     /// No account waits for another.
     fn look(
@@ -98,10 +123,11 @@ impl Sessions {
         views: &mut Views,
     ) -> Result<()> {
         let logins = self.pulls.github.logins()?;
-        let opened = self.store.pulls()?;
-        let followed: Vec<_> = opened.iter().map(|(url, ..)| url.clone()).collect();
+        views.followed = self.store.pulls()?;
+        let addresses: Vec<_> = views.followed.iter().map(|(url, ..)| url.clone()).collect();
         accounts.retain(|login, _| logins.contains(login));
-        views.retain(|login, _| logins.contains(login));
+        views.accounts.retain(|login, _| logins.contains(login));
+        views.clones = self.clones();
         for login in &logins {
             let account = || Account::new(login.clone());
             accounts.entry(login.clone()).or_insert_with(account);
@@ -112,11 +138,11 @@ impl Sessions {
         let views = Mutex::new(views);
         thread::scope(|scope| {
             for account in accounts.values_mut() {
-                let (views, logins, followed) = (&views, &logins, &followed);
+                let (views, logins, addresses) = (&views, &logins, &addresses);
                 scope.spawn(move || {
-                    let read = account.read(&self.pulls.github, logins, followed);
+                    let read = account.read(&self.pulls.github, logins, addresses);
                     let mut views = views.lock().unwrap();
-                    let view = views.entry(account.login().into()).or_default();
+                    let view = views.accounts.entry(account.login().into()).or_default();
                     match read {
                         Ok(seen) => {
                             *view = View {
@@ -136,19 +162,31 @@ impl Sessions {
                 });
             }
         });
-        for (url, session, told) in &opened {
-            let views = views.lock().unwrap();
-            // Only the account that opened it says what happened.
-            let happened = views.iter().find_map(|(login, view)| {
+        let views = views.into_inner().unwrap();
+        for (url, session, told) in &views.followed {
+            // How each account that sees it says it stands.
+            let happened = views.accounts.iter().filter_map(|(login, view)| {
                 let seen = view.seen.iter().find(|seen| seen.url == *url)?;
-                Some((login.clone(), seen.happened.clone()?))
+                Some((login, seen.happened.as_ref()?))
             });
-            drop(views);
-            let Some((account, happened)) = happened else {
+            let happened: Vec<_> = happened.collect();
+            let Some(told) = told else {
+                // The user started its session on it as it is, so none of that is news.
+                let known = happened
+                    .iter()
+                    .fold(Told::default(), |told, (_, happened)| {
+                        happened.since(&told).map_or(told, |(_, told)| told)
+                    });
+                if !happened.is_empty() {
+                    self.store.set_told(url, &known)?;
+                }
                 continue;
             };
-            let Some((text, told)) = happened.since(told) else {
-                if happened.ended {
+            let ended = happened.iter().any(|(_, happened)| happened.ended);
+            let mut news = happened.iter();
+            let news = news.find_map(|&(login, happened)| Some((login, happened.since(told)?)));
+            let Some((account, (text, told))) = news else {
+                if ended {
                     self.store.drop_pull(url)?;
                 }
                 continue;
@@ -156,13 +194,13 @@ impl Sessions {
             let message = Message {
                 from: Author::PullRequest {
                     url: url.clone(),
-                    account,
+                    account: account.clone(),
                 },
                 text,
                 images: Vec::new(),
                 skill: None,
             };
-            let told = (!happened.ended).then_some(&told);
+            let told = (!ended).then_some(&told);
             if self.store.tell_pull(*session, url, &message, told)? {
                 self.wake(*session);
             }
@@ -172,15 +210,16 @@ impl Sessions {
 
     /// Tell the clients what `views` have, and any `problem` beside theirs.
     fn show_pulls(&self, views: &Views, problem: Option<String>) {
-        let opened = self.store.pulls().unwrap_or_else(|error| {
-            self.log.line(&format!("reading pull requests: {error:#}"));
-            Vec::new()
-        });
         let mut pulls = Vec::new();
-        for (account, view) in views {
+        for (account, view) in &views.accounts {
             pulls.extend(view.seen.iter().filter_map(|seen| {
                 let turn = seen.turn.clone()?;
-                let session = opened.iter().find(|(url, ..)| *url == seen.url);
+                let session = views.followed.iter().find(|(url, ..)| *url == seen.url);
+                let mut clones = views.clones.iter();
+                let workspace = clones.find(|(_, remotes)| {
+                    let mut remotes = remotes.iter();
+                    remotes.any(|remote| is_remote_of(remote, &seen.url))
+                });
                 Some(PullRequest {
                     url: seen.url.clone(),
                     title: seen.title.clone(),
@@ -189,12 +228,16 @@ impl Sessions {
                     group: turn.group,
                     reason: turn.reason,
                     session: session.map(|&(_, session, _)| session),
+                    workspace: workspace.map(|(path, _)| path.clone()),
                 })
             }));
         }
         // Stable, so each account's stay in its order.
         pulls.sort_by_key(|pull| pull.group);
-        let problems = views.values().filter_map(|view| view.problem.clone());
+        let problems = views
+            .accounts
+            .values()
+            .filter_map(|view| view.problem.clone());
         let problems = problem.into_iter().chain(problems).collect();
         self.summaries.lock().unwrap().set_pulls(pulls, problems);
     }

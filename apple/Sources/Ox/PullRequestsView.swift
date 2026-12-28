@@ -15,30 +15,43 @@ struct PullRequestsView: View {
             NoListing(store: store, title: "Can’t Connect to oxd")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let known = store.pullRequests {
-            let accounts = Set(known.pulls.map(\.account))
-            List {
-                ForEach(known.problems, id: \.self) { problem in
-                    Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
-                }
-                ForEach(known.groups, id: \.group) { group in
-                    Section(group.title) {
-                        ForEach(group.pulls, id: \.key) { pull in
-                            PullRow(store: store, pull: pull, showsAccount: accounts.count > 1)
+            if known.pulls.isEmpty, known.problems.isEmpty {
+                ContentUnavailableView(
+                    "No Pull Requests", systemImage: "checkmark.circle",
+                    description: Text("Those that concern the accounts signed in to the GitHub CLI show here."))
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(known.problems, id: \.self) { problem in
+                            Label(problem, systemImage: "exclamationmark.triangle")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                                .padding(.vertical, 6)
+                        }
+                        ForEach(known.groups, id: \.group) { group in
+                            Text(group.title)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .accessibilityAddTraits(.isHeader)
+                                .padding(.vertical, 6)
+                            VStack(spacing: 0) {
+                                ForEach(group.pulls, id: \.key) { pull in
+                                    PullRow(store: store, pull: pull, detail: known.detail(of: pull))
+                                }
+                            }
+                            .padding(.bottom, 12)
                         }
                     }
+                    // The column a session's transcript has.
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: 800, alignment: .leading)
+                    .frame(maxWidth: .infinity)
                 }
-            }
-            .overlay {
-                if known.pulls.isEmpty, known.problems.isEmpty {
-                    ContentUnavailableView(
-                        "No Pull Requests", systemImage: "checkmark.circle",
-                        description: Text("Those that concern the accounts signed in to the GitHub CLI show here."))
-                }
+                .accessibilityLabel("Pull requests")
             }
         } else {
-            ContentUnavailableView(
-                "Checking GitHub…", systemImage: "arrow.triangle.pull",
-                description: Text("Ox reads your pull requests with the GitHub CLI."))
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }
@@ -48,37 +61,74 @@ extension PullRequest {
     fileprivate var key: [String] { [account, url] }
 }
 
-// PullRow is a pull request. Its title opens the session whose agent opened it,
-// or GitHub if there is none.
+// PullRow is a pull request, marked as its session is in the sidebar. It opens
+// what the store finds for it, and the button at its end opens GitHub.
 private struct PullRow: View {
     let store: Store
     let pull: PullRequest
-    // showsAccount is whether to tell which of the user's accounts it concerns.
-    let showsAccount: Bool
+    let detail: String
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if let session = pull.session, store.listing?.sessions[session] != nil {
-                Button(pull.title) { store.select(session) }
-                    .buttonStyle(.plain)
-                    .help("Open Session")
-            } else if let url = URL(string: pull.url) {
-                Link(pull.title, destination: url)
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.primary)
+        let target = store.target(of: pull)
+        let unread = if case .session(let session) = target { store.isUnread(session.id) } else { false }
+        HStack(spacing: 6) {
+            Button {
+                if target == .gitHub { openGitHub() } else { store.open(pull) }
+            } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    // The text puts the mark beside the title's first line.
+                    Text(verbatim: "0").hidden()
+                        .frame(width: leadWidth)
+                        .overlay { lead(target) }
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(pull.title)
+                                .fontWeight(unread ? .semibold : nil)
+                                .lineLimit(2)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            if unread { UnreadMark().accessibilityLabel("Unread") }
+                        }
+                        Text(detail)
+                            .font(.tool)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
             }
-            Text(about)
-                .font(.callout)
-                .foregroundStyle(.secondary)
+            .accessibilityIdentifier("pull-request")
+            Button(action: openGitHub) {
+                Image(systemName: "arrow.up.forward.square")
+                    .font(iconFont)
+                    .foregroundStyle(.secondary)
+                    .frame(width: buttonSize, height: buttonSize, alignment: .trailing)
+                    .contentShape(Rectangle())
+            }
+            .help("Open on GitHub")
+            .accessibilityLabel("Open \(pull.title) on GitHub")
         }
-        .padding(.vertical, 4)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("pull-request")
+        .font(rowFont)
+        .buttonStyle(.plain)
     }
 
-    private var about: AttributedString {
-        let author = pull.author == pull.account ? "" : " by \(pull.author)"
-        let account = showsAccount ? " · \(pull.account)" : ""
-        return pullLink(pull.url) + AttributedString("\(author)\(account) · \(pull.reason)")
+    @ViewBuilder private func lead(_ target: PullTarget) -> some View {
+        switch target {
+        case .session(let session): StatusDot(session: session)
+        case .draft: LeadIcon(symbol: "doc").accessibilityLabel("Draft")
+        case .new, .gitHub: LeadIcon(symbol: "arrow.triangle.pull").accessibilityHidden(true)
+        }
     }
+
+    private func openGitHub() {
+        if let url = URL(string: pull.url) { openURL(url) }
+    }
+
+#if os(macOS)
+    private let buttonSize: CGFloat = 32
+#else
+    private let buttonSize: CGFloat = 44
+#endif
 }

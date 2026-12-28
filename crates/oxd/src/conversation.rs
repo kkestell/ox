@@ -82,9 +82,10 @@ impl Conversation {
             }
             Author::PullRequest { url, account } => {
                 return format!(
-                    "There is news of {url}, a pull request you opened. This comes from Ox, not \
+                    "There is news of this session’s pull request, {url}. This comes from Ox, not \
                      from the user.\n\n{text}\n\nSee what’s new with gh and deal with it. Run gh as \
-                     the account that opened it, with GH_TOKEN=\"$(gh auth token --user {account})\"."
+                     the user’s account that it concerns, with \
+                     GH_TOKEN=\"$(gh auth token --user {account})\"."
                 );
             }
             Author::Session(name) => name,

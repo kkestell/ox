@@ -375,16 +375,9 @@ fn carry_out(
             setting,
             value,
         } => act(session, Action::Configure(setting, value)),
-        RequestBody::StartSession {
-            directory,
-            harness,
-            settings,
-            mode,
-            text,
-            images,
-        } => {
+        RequestBody::StartSession(request) => {
             return later(client, open, id, move |sessions| {
-                started(sessions.start(&directory, &harness, settings, mode, text, images))
+                started(sessions.start(request))
             });
         }
         RequestBody::Send {
@@ -409,7 +402,9 @@ fn carry_out(
             harness,
             settings,
         } => did(sessions.start_child(&caller, &name, message, directory, harness, settings)),
-        RequestBody::SendMessage { token, to, text } => accepted(sessions.tell(&token, &to, text)),
+        RequestBody::SendMessage { token, to, text } => {
+            accepted(sessions.send_from(&token, &to, text))
+        }
         RequestBody::InterruptChild {
             token,
             name,

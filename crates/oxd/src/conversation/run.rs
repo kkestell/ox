@@ -17,8 +17,8 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use ox_harness::{Launch, ToolServer, Usage};
 use ox_protocol::{
     Approval, ApprovalMode, Attachments, Caller, ChildName, Decision, HarnessModel, Output, Paths,
-    PullRequest, Purpose, ResponseBody, SessionInfo, SessionTitle, SkillInfo, Span, ToolCall,
-    WebCall, Workspace,
+    PullRequest, Purpose, ResponseBody, SessionInfo, SessionTitle, SkillInfo, Span, StartRequest,
+    ToolCall, WebCall, Workspace,
 };
 use ox_skills::Skills;
 use ox_tools::{Plan, Tools};
@@ -463,26 +463,26 @@ impl Sessions {
         }
     }
 
-    /// Start an agent in `directory` with the `chosen` settings, and create a session of the
-    /// user's for it to take a prompt of `text` and `images` in. Until the agent runs on them there
-    /// is no session.
-    pub fn start(
-        self: &Arc<Self>,
-        directory: &str,
-        harness: &str,
-        chosen: BTreeMap<String, String>,
-        mode: ApprovalMode,
-        text: String,
-        images: Attachments,
-    ) -> Result<i64> {
-        let directory = existing(Path::new(directory))?;
+    /// Start an agent as `request` says, and create a session of the user's for it to take the
+    /// prompt in. Until the agent runs on its settings there is no session.
+    pub fn start(self: &Arc<Self>, request: StartRequest) -> Result<i64> {
+        let StartRequest {
+            directory,
+            harness,
+            settings,
+            mode,
+            text,
+            images,
+            pull,
+        } = request;
+        let directory = existing(Path::new(&directory))?;
         let path = directory.to_str().context("directory is not UTF-8")?;
         let message = &self.user_message(path, text, images)?;
-        let harness = self::harness(harness)?;
+        let harness = self::harness(&harness)?;
         let name = harness.name();
         let id = self.store.reserve()?;
         let (agent, launch, token) = self.agent(harness, id, None, path)?;
-        let settings = required(chosen).collect();
+        let settings = required(settings).collect();
         let mut conversation = Conversation {
             session: Session::new(
                 None,
@@ -513,6 +513,7 @@ impl Sessions {
                 settings: &session.settings,
                 conversation: session.conversation.as_deref(),
                 message,
+                pull: pull.as_ref(),
             };
             let slot = Arc::new(Slot {
                 agent: Mutex::new(Some(input.clone())),
@@ -530,6 +531,11 @@ impl Sessions {
         };
         let ((), child, pipes) = self.attempt(name, launch, &directory, (tx, rx), begin)?;
         self.serve(id, name, conversation, child, Ok(pipes));
+        if pull.is_some()
+            && let Err(error) = self.refresh_pulls()
+        {
+            self.log.line(&format!("session {id}: {error:#}"));
+        }
         Ok(id)
     }
 
@@ -655,6 +661,7 @@ impl Sessions {
                 images: Vec::new(),
                 skill: None,
             },
+            pull: None,
         };
         self.create(&mut list, &new, &slot)?;
         drop(list);
@@ -815,7 +822,7 @@ impl Sessions {
     }
 
     /// Send `text` from the session whose agent holds `token` to its parent or child `to`.
-    pub fn tell(self: &Arc<Self>, token: &str, to: &str, text: String) -> Result<()> {
+    pub fn send_from(self: &Arc<Self>, token: &str, to: &str, text: String) -> Result<()> {
         let (id, _) = self.holder(token)?;
         let (to, from) = {
             let list = self.summaries.lock().unwrap();

@@ -25,30 +25,33 @@ struct DetailView: View {
             .sessionTitle(title)
             .navigationSubtitle(subtitle)
             .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Toggle(isOn: shows(.files)) { filesLabel }
-                        .help("Files")
-                        .accessibilityIdentifier("files")
-                        .disabled(session == nil)
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Toggle(isOn: shows(.changes)) { changesLabel }
-                        .help("Changes")
-                        .accessibilityIdentifier("changes")
-                        .disabled(session == nil)
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    ProcessCount(starts: session?.processStarts ?? []) { count in
-                        Toggle(isOn: shows(.processes)) {
-                            ProcessesButtonLabel(count: count)
-                        }
+                // These are a session's.
+                if store.selection != .pullRequests {
+                    ToolbarItem(placement: .primaryAction) {
+                        Toggle(isOn: shows(.files)) { filesLabel }
+                            .help("Files")
+                            .accessibilityIdentifier("files")
+                            .disabled(session == nil)
                     }
-                    .help("Processes")
-                    .accessibilityIdentifier("processes")
-                    .disabled(session == nil)
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    sessionMenu().disabled(session == nil)
+                    ToolbarItem(placement: .primaryAction) {
+                        Toggle(isOn: shows(.changes)) { changesLabel }
+                            .help("Changes")
+                            .accessibilityIdentifier("changes")
+                            .disabled(session == nil)
+                    }
+                    ToolbarItem(placement: .primaryAction) {
+                        ProcessCount(starts: session?.processStarts ?? []) { count in
+                            Toggle(isOn: shows(.processes)) {
+                                ProcessesButtonLabel(count: count)
+                            }
+                        }
+                        .help("Processes")
+                        .accessibilityIdentifier("processes")
+                        .disabled(session == nil)
+                    }
+                    ToolbarItem(placement: .primaryAction) {
+                        sessionMenu().disabled(session == nil)
+                    }
                 }
             }
             // The inspector is an inner split beside the transcript, and the
@@ -818,11 +821,20 @@ private struct RowContent: View {
             }
             .foregroundStyle(.secondary)
         case .news(let url, let text):
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                RowIcon(symbol: "arrow.triangle.pull")
-                Text(pullLink(url) + AttributedString(" \(text)"))
+            // As a message from another session, whose sender opens on GitHub.
+            DisclosureRow(opens: false, expanded: false, setExpanded: { _ in }) {
+                RowIcon(symbol: "arrow.triangle.pull").foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    if let page = URL(string: url) {
+                        Link(pullName(url), destination: page)
+                            .fontWeight(.medium)
+                            .foregroundStyle(.primary)
+                            .help("Open on GitHub")
+                    }
+                    Text(text).foregroundStyle(.secondary)
+                }
+            } content: {
             }
-            .foregroundStyle(.secondary)
         case .error(let text):
             Label(text, systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.red)

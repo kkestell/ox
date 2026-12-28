@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use ox_protocol::{
     Approval, ApprovalMode, Attachments, Choice, Connection, Decision, HarnessModel, Model, Output,
     Paths, Purpose, Request, RequestBody, Response, ResponseBody, SessionInfo, SessionState, Span,
-    Stop, read_message, write_message,
+    StartRequest, Stop, read_message, write_message,
 };
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
@@ -235,14 +235,15 @@ pub fn starting(
 ) -> RequestBody {
     let directory = paths.state().join(folder);
     fs::create_dir_all(&directory).unwrap();
-    RequestBody::StartSession {
+    RequestBody::StartSession(StartRequest {
         directory: directory.display().to_string(),
         harness: harness.into(),
         settings: chosen(settings),
         mode,
         text: text.into(),
         images: Attachments::default(),
-    }
+        pull: None,
+    })
 }
 
 /// A request to send `text` to `session`.

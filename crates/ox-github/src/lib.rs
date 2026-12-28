@@ -11,7 +11,7 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
-use ox_protocol::PullRequestGroup;
+use ox_protocol::{PullRequestGroup, PullRequestUrl};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -48,7 +48,7 @@ pub struct Seen {
     pub author: String,
     /// Whose move it is and why, unless it is closed or none of the account's concern.
     pub turn: Option<Turn>,
-    /// What happened to it, if the account opened it.
+    /// What happened to it that concerns the account, unless another of the user's opened it.
     pub happened: Option<Happened>,
 }
 
@@ -59,32 +59,34 @@ pub struct Turn {
     pub group: PullRequestGroup,
     /// Its place among those of the group, the most pressing first.
     rank: u8,
-    /// Why, in a sentence.
-    pub reason: String,
+    /// Why, in a few words, unless the group says it all.
+    pub reason: Option<String>,
 }
 
 /// The addresses of the pull requests that a shell command which `printed` this opened: `gh`
 /// prints each on a line of its own.
 #[must_use]
-pub fn opened(command: &str, printed: &str) -> Vec<String> {
+pub fn opened(command: &str, printed: &str) -> Vec<PullRequestUrl> {
     if !command.contains("pr create") {
         return Vec::new();
     }
-    let lines = printed.lines().map(str::trim);
-    lines
-        .filter(|line| is_address(line))
-        .map(String::from)
-        .collect()
+    let lines = printed.lines().map(|line| line.trim().to_owned());
+    lines.filter_map(|line| line.try_into().ok()).collect()
 }
 
-/// Whether `line` is the address of a pull request and no more.
-fn is_address(line: &str) -> bool {
-    let Some(path) = line.strip_prefix("https://github.com/") else {
-        return false;
+/// Whether `remote`, as Git has it, is the address of the repository that the pull request at
+/// `url` is in. Its host doesn't matter: with SSH it can be an alias for an account's key.
+#[must_use]
+pub fn is_remote_of(remote: &str, url: &str) -> bool {
+    let remote = remote.trim_end_matches('/').trim_end_matches(".git");
+    let mut remote = remote.rsplit(['/', ':']);
+    let (name, owner) = (remote.next(), remote.next());
+    let mut url = url.split('/').skip(3);
+    let same = |one: Option<&str>, other: Option<&str>| {
+        one.zip(other)
+            .is_some_and(|(one, other)| one.eq_ignore_ascii_case(other))
     };
-    let parts: Vec<_> = path.split('/').collect();
-    matches!(*parts, [owner, name, "pull", number]
-        if !owner.is_empty() && !name.is_empty() && number.parse::<u64>().is_ok())
+    same(url.next(), owner) && same(url.next(), name)
 }
 
 impl GitHub {

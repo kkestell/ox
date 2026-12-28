@@ -5,8 +5,8 @@ use std::sync::Mutex;
 use anyhow::{Context, Result, bail, ensure};
 use ox_github::Told;
 use ox_protocol::{
-    ApprovalMode, ChildName, HarnessModel, Output, Purpose, ResponseBody, SessionInfo, Span,
-    Workspace,
+    ApprovalMode, ChildName, HarnessModel, Output, PullRequestUrl, Purpose, ResponseBody,
+    SessionInfo, Span, Workspace,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -86,8 +86,9 @@ INSERT INTO sqlite_sequence VALUES ('sessions', 0);";
 const MIGRATIONS: [(i64, &str); 1] = [(
     25,
     "
--- The pull requests that agents opened, until they are merged or closed, by address, with what
--- each agent was told of its own.
+-- The pull requests of sessions, until they are merged or closed, by address: those that agents
+-- opened, and those the user started a session for. Each has what the agent was told of it, or
+-- null until Ox sees how one that the user started on stands.
 CREATE TABLE pull_requests (
     url TEXT PRIMARY KEY,
     session INTEGER NOT NULL REFERENCES sessions(id),
@@ -156,6 +157,8 @@ pub(super) struct NewSession<'a> {
     pub conversation: Option<&'a str>,
     /// The first message its agent takes.
     pub message: &'a Message<ImageData>,
+    /// The pull request that the user starts it for.
+    pub pull: Option<&'a PullRequestUrl>,
 }
 
 fn items(db: &Connection, id: i64) -> Result<Vec<Item>> {
@@ -299,6 +302,22 @@ fn add(db: &Connection, id: i64, message: &Message<ImageData>, queued: bool) -> 
         message: saved,
         queued,
     })
+}
+
+/// Save that the pull request at `url` is session `id`'s, unless it is another's, and what its
+/// agent was `told`.
+fn add_pull(db: &Connection, id: i64, url: &PullRequestUrl, told: Option<&Told>) -> Result<()> {
+    db.execute(
+        "INSERT OR IGNORE INTO pull_requests VALUES (?, ?, ?)",
+        params![url.as_str(), id, serde_json::to_string(&told)?],
+    )?;
+    Ok(())
+}
+
+fn set_told(db: &Connection, url: &str, told: &Told) -> Result<()> {
+    let sql = "UPDATE pull_requests SET told=? WHERE url=?";
+    db.execute(sql, params![serde_json::to_string(told)?, url])?;
+    Ok(())
 }
 
 fn drop_pull(db: &Connection, url: &str) -> Result<()> {
@@ -546,6 +565,9 @@ impl Store {
             ],
         )?;
         let first = add(&tx, new.id, new.message, false)?;
+        if let Some(url) = new.pull {
+            add_pull(&tx, new.id, url, None)?;
+        }
         tx.commit()?;
         Ok((name, first))
     }
@@ -712,19 +734,14 @@ impl Store {
         add(&self.db.lock().unwrap(), id, message, false).map(|_| ())
     }
 
-    /// Save that session `id` opened the pull request at `url`, unless another did.
-    pub fn open_pull(&self, id: i64, url: &str) -> Result<()> {
-        let told = serde_json::to_string(&Told::default())?;
-        self.db.lock().unwrap().execute(
-            "INSERT OR IGNORE INTO pull_requests VALUES (?, ?, ?)",
-            params![url, id, told],
-        )?;
-        Ok(())
+    /// Save that session `id` opened the pull request at `url`, unless it is another's.
+    pub fn open_pull(&self, id: i64, url: &PullRequestUrl) -> Result<()> {
+        add_pull(&self.db.lock().unwrap(), id, url, Some(&Told::default()))
     }
 
-    /// The pull requests that sessions opened, until they ended: the address of each, the
-    /// session and what it was told.
-    pub fn pulls(&self) -> Result<Vec<(String, i64, Told)>> {
+    /// The pull requests of sessions, until they end: the address of each, the session and what
+    /// its agent was told, which one that the user started for it wasn't yet.
+    pub fn pulls(&self) -> Result<Vec<(String, i64, Option<Told>)>> {
         let db = self.db.lock().unwrap();
         let mut query = db.prepare("SELECT url, session, told FROM pull_requests ORDER BY url")?;
         let mut rows = query.query([])?;
@@ -734,6 +751,11 @@ impl Store {
             pulls.push((row.get(0)?, row.get(1)?, told));
         }
         Ok(pulls)
+    }
+
+    /// Save that the agent whose pull request is at `url` knows this much of it.
+    pub fn set_told(&self, url: &str, told: &Told) -> Result<()> {
+        set_told(&self.db.lock().unwrap(), url, told)
     }
 
     /// Forget the pull request at `url`, which has ended.
@@ -759,10 +781,7 @@ impl Store {
         }
         add(&tx, id, message, false)?;
         if let Some(told) = told {
-            tx.execute(
-                "UPDATE pull_requests SET told=? WHERE url=?",
-                params![serde_json::to_string(told)?, url],
-            )?;
+            set_told(&tx, url, told)?;
         } else {
             drop_pull(&tx, url)?;
         }
@@ -966,6 +985,7 @@ fn a_session_saves_while_another_loads() {
         settings: &[],
         conversation: None,
         message: &message,
+        pull: None,
     };
     store.create(&new).unwrap();
     let mut loading = Connection::open(&store.path).unwrap();

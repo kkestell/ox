@@ -5,11 +5,16 @@ mod common;
 
 use std::fs::{self, Permissions};
 use std::os::unix::fs::PermissionsExt;
+use std::process::Command;
 
-use ox_protocol::{ApprovalMode, Paths, PullRequest, PullRequestGroup, RequestBody, ResponseBody};
+use ox_protocol::{
+    ApprovalMode, Paths, PullRequest, PullRequestGroup, RequestBody, ResponseBody, WorkspaceRequest,
+};
 use serde_json::{Value, json};
 
-use common::{Agent, Client, idle, prompt, received, request, roots, scripted, session};
+use common::{
+    Agent, Client, idle, prompt, received, request, roots, scripted, session, started, starting,
+};
 
 const URL: &str = "https://github.com/o/r/pull/7";
 
@@ -36,19 +41,33 @@ esac
     fs::set_permissions(gh, Permissions::from_mode(0o755)).unwrap();
 }
 
-/// Has GitHub show alice's pull request with `comments`, last changed at `minute`. If it isn't
-/// open, bob closed it.
-fn publish(paths: &Paths, minute: u8, state: &str, comments: &[Value]) {
+/// Has GitHub show the pull request of `author` with `comments`, for which bob has asked for
+/// alice's review at the minutes `asked`, last changed at `minute`. If it isn't open, bob closed
+/// it.
+fn publish(
+    paths: &Paths,
+    author: &str,
+    (minute, state): (u8, &str),
+    comments: &[Value],
+    asked: &[u8],
+) {
     let updated = format!("2026-12-01T10:{minute:02}:00Z");
     let pull = json!({"id":"PR_7", "url":URL, "title":"Fix it", "state":state,
         "updatedAt":updated, "isDraft":false, "headRefOid":"new", "mergeStateStatus":"CLEAN",
-        "reviewDecision":null, "author":{"login":"alice"},
+        "reviewDecision":null, "author":{"login":author},
         "reviewRequests":{"totalCount":0}, "reviewThreads":{"nodes":[]},
         "statusCheckRollup":null});
     let none = json!({"nodes":[]});
+    let requests: Vec<_> = (asked.iter())
+        .map(|minute| {
+            json!({"createdAt":format!("2026-12-01T10:{minute:02}:00Z"),
+                "actor":{"login":"bob"}, "requestedReviewer":{"login":"alice"}})
+        })
+        .collect();
     let details = json!({"reviews":none, "mine":none, "latestOpinionatedReviews":none,
         "comments":{"nodes":comments}, "reviewThreads":none, "commits":none,
-        "timelineItems":{"nodes":[{"actor":{"login":"bob"}}]}, "statusCheckRollup":null});
+        "timelineItems":{"nodes":[{"actor":{"login":"bob"}}]},
+ "requests":{"nodes":requests}, "statusCheckRollup":null});
     // Ahead of the overview that has oxd read them.
     let write = |name: &str, answer: Value| {
         let next = paths.state().join("next");
@@ -56,7 +75,13 @@ fn publish(paths: &Paths, minute: u8, state: &str, comments: &[Value]) {
         fs::rename(next, paths.state().join(name)).unwrap();
     };
     write("details.json", json!({"p0":details}));
-    let overviews = json!({"involved":none, "asked":none, "itself":none, "f0":pull});
+    let itself = if asked.is_empty() {
+        &none
+    } else {
+        &json!({"nodes":[{"url":URL}]})
+    };
+    let involved = json!({"nodes":if author == "alice" { vec![] } else { vec![&pull] }});
+    let overviews = json!({"involved":involved, "asked":none, "itself":itself, "f0":pull});
     write("overviews.json", overviews);
 }
 
@@ -75,11 +100,91 @@ fn listed(list: &mut Client) -> Vec<PullRequest> {
     }
 }
 
+/// Has oxd look at GitHub.
+fn look(paths: &Paths) {
+    let looked = request(paths, RequestBody::RefreshPullRequests);
+    assert_eq!(looked, ResponseBody::Accepted);
+}
+
+#[test]
+fn a_session_started_for_a_review_hears_when_it_is_asked_for_again() {
+    let (_dir, paths) = roots();
+    install_gh(&paths);
+    let ask = |minute, state, asked: &[u8]| {
+        publish(&paths, "bob", (minute, state), &[comment(minute)], asked);
+    };
+    ask(1, "OPEN", &[1]);
+    let mut start = starting(&paths, "project", "ox", &[], ApprovalMode::Yolo, "review");
+    let project = paths.state().join("project");
+    for args in [
+        &["init", "--quiet"][..],
+        &["remote", "add", "origin", "git@work:o/r.git"],
+    ] {
+        let mut git = Command::new("git");
+        assert!(
+            git.args(args)
+                .current_dir(&project)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    let project = project.canonicalize().unwrap().display().to_string();
+    let _daemon = scripted(&paths, &[]);
+    let add = WorkspaceRequest::Add {
+        path: project.clone(),
+    };
+    request(&paths, RequestBody::Workspace(add));
+    let mut list = Client::new(&paths);
+    list.send(1, RequestBody::WatchSessions);
+    // The first look may have been before the workspace was there.
+    look(&paths);
+    let pull = PullRequest {
+        url: URL.into(),
+        title: "Fix it".into(),
+        author: "bob".into(),
+        account: "alice".into(),
+        group: PullRequestGroup::Review,
+        reason: None,
+        session: None,
+        workspace: Some(project),
+    };
+    while listed(&mut list) != [pull.clone()] {}
+
+    let RequestBody::StartSession(new) = &mut start else {
+        unreachable!()
+    };
+    new.pull = Some(URL.to_owned().try_into().unwrap());
+    let id = started(request(&paths, start));
+    let session = Some(id);
+    assert_eq!(listed(&mut list), [PullRequest { session, ..pull }]);
+    received(&paths, "project", 1);
+    idle(&paths, id);
+
+    // What it was started for and what the author does since are no news, but a new request is.
+    ask(2, "OPEN", &[1]);
+    look(&paths);
+    ask(3, "OPEN", &[1, 3]);
+    look(&paths);
+    let news = received(&paths, "project", 2).remove(1);
+    let asked = "bob requested your review.";
+    assert!(news.contains(URL) && news.contains(asked), "{news}");
+    idle(&paths, id);
+
+    // Nothing follows it once it ends.
+    ask(4, "MERGED", &[1, 3]);
+    look(&paths);
+    assert_eq!(listed(&mut list), []);
+    ask(5, "OPEN", &[1, 3, 5]);
+    look(&paths);
+    assert_eq!(listed(&mut list)[0].session, None);
+}
+
 #[test]
 fn the_agent_that_opened_a_pull_request_hears_its_news() {
     let (_dir, paths) = roots();
     install_gh(&paths);
-    publish(&paths, 1, "OPEN", &[]);
+    publish(&paths, "alice", (1, "OPEN"), &[], &[]);
     // Nobody follows it before it is opened, so nothing finds it.
     let nothing = json!({"data":{"involved":{"nodes":[]}, "asked":{"nodes":[]},
         "itself":{"nodes":[]}}});
@@ -101,8 +206,9 @@ fn the_agent_that_opened_a_pull_request_hears_its_news() {
         author: "alice".into(),
         account: "alice".into(),
         group: PullRequestGroup::Merge,
-        reason: "Ready to merge.".into(),
+        reason: None,
         session: Some(agent.id),
+        workspace: None,
     };
     assert_eq!(listed(&mut list), [pull]);
     agent.accepted(prompt(agent.id, "finish"));
@@ -110,13 +216,8 @@ fn the_agent_that_opened_a_pull_request_hears_its_news() {
     idle(&paths, agent.id);
 
     // An idle agent takes it up, and the user hears of that.
-    let look = || {
-        assert_eq!(
-            request(&paths, RequestBody::RefreshPullRequests),
-            ResponseBody::Accepted
-        );
-    };
-    publish(&paths, 2, "OPEN", &[comment(2)]);
+    let look = || look(&paths);
+    publish(&paths, "alice", (2, "OPEN"), &[comment(2)], &[]);
     look();
     let news = received(&paths, "project", 3).remove(2);
     assert!(
@@ -126,7 +227,10 @@ fn the_agent_that_opened_a_pull_request_hears_its_news() {
     assert!(news.contains("gh auth token --user alice"), "{news}");
     idle(&paths, agent.id);
     assert!(session(&paths, "project-1").unread.is_some());
-    assert_eq!(listed(&mut list)[0].reason, "1 unanswered comment.");
+    assert_eq!(
+        listed(&mut list)[0].reason.as_deref(),
+        Some("1 unanswered comment")
+    );
 
     // An archived one hears it once it is back, and then no more.
     let archive = |archived| {
@@ -134,7 +238,7 @@ fn the_agent_that_opened_a_pull_request_hears_its_news() {
         agent.accepted(RequestBody::ArchiveSession { session, archived });
     };
     archive(true);
-    publish(&paths, 3, "MERGED", &[comment(2)]);
+    publish(&paths, "alice", (3, "MERGED"), &[comment(2)], &[]);
     look();
     assert_eq!(listed(&mut list), []);
     archive(false);

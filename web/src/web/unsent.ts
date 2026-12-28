@@ -56,13 +56,14 @@ export function serializeUnsent({ drafts, composing }: Unsent) {
   const saved: Saved = {
     drafts: [...drafts.values()]
       .filter((draft) => !blank(draft))
-      .map(({ id, cwd, agent, picks, text, mode }) => ({
+      .map(({ id, cwd, agent, picks, text, mode, pull }) => ({
         id,
         cwd,
         agent,
         picks,
         text,
         mode,
+        ...(pull && { pull }),
       })),
     composing: [...composing]
       .filter(([, composed]) => !blank(composed))

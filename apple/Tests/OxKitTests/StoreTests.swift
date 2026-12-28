@@ -574,7 +574,7 @@ private final class ShownFiles {
             [
                 "url": "https://github.com/o/r/pull/\(number)",
                 "title": "Change \(number)", "author": "me", "account": account, "group": group,
-                "reason": "A check failed.", "session": session as Any? ?? NSNull(),
+                "reason": NSNull(), "session": session as Any? ?? NSNull(), "workspace": NSNull(),
             ]
         }
         let pulls = [
@@ -588,7 +588,43 @@ private final class ShownFiles {
         #expect(known.pulls.map(\.session) == ["1", nil, nil, nil])
         #expect(known.problems == ["work: offline"])
         #expect(known.needing == 2, "one of two accounts counts once, and one that waits not at all")
-        #expect(String(pullLink(known.pulls[0].url).characters) == "o/r#3")
+        #expect(pullName(known.pulls[0].url) == "o/r#3")
+        #expect(known.pulls.map(h.store.target) == [.session(h.store.listing!.sessions["1"]!), .gitHub, .gitHub, .gitHub])
+    }
+
+    @Test func aPullRequestWithoutASessionOpensADraftOfOne() async throws {
+        let folder = TemporaryFolder()
+        let h = try Harness(folder: folder)
+        try await h.connect()
+        func pull(_ number: Int, by author: String, reason: Any = NSNull()) -> [String: Any] {
+            [
+                "url": "https://github.com/o/r/pull/\(number)", "title": "Change \(number)", "author": author,
+                "account": "me", "group": "review", "reason": reason, "session": NSNull(), "workspace": "/w",
+            ]
+        }
+        let pulls = [pull(1, by: "bob"), pull(2, by: "me", reason: "Draft")]
+        try await h.peer.write(answer(h.watch, "pull_requests", ["pulls": pulls, "problems": []]))
+        try await waitUntil { h.store.pullRequests != nil }
+        let known = try #require(h.store.pullRequests)
+        let (review, own) = (known.pulls[0], known.pulls[1])
+        #expect(known.detail(of: review) == "o/r#1 · bob" && known.detail(of: own) == "o/r#2 · Draft")
+        #expect(known.prompt(for: own) == own.url)
+        #expect(h.store.target(of: review) == .new(workspace: "/w"))
+
+        h.store.open(review)
+        let id = try #require(h.store.shownNewSession).id
+        #expect(h.store.draft(id) == "Review \(review.url)")
+        #expect(h.store.shownNewSession?.form.workspaceID == "/w")
+        h.store.select(row: .pullRequests)
+        #expect(h.store.target(of: review) == .draft(id))
+        #expect(try Harness(folder: folder).store.newSessions.map(\.form.pull) == [review.url], "a saved draft keeps it")
+
+        // An emptied one is not taken for another session.
+        h.store.open(review)
+        h.store.setDraft(id, "")
+        h.store.openNewSession()
+        #expect(h.store.shownNewSession?.id != id && h.store.shownNewSession?.form.pull == nil)
+        #expect(h.store.newSession(id) == nil)
     }
 
     // MARK: Approvals

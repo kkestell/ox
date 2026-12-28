@@ -242,6 +242,8 @@ export type Command =
       text: string;
       /** Files in base64. */
       images: readonly string[];
+      /** The address of the pull request it is for, if any. */
+      pull?: string;
     }
   /**
    * Watches a session, or stops watching with `null`. A watch starts with a

@@ -35,7 +35,13 @@ pub fn see(
         // GitHub's own name for an account that was deleted.
         author: author.unwrap_or("ghost").into(),
         turn,
-        happened: mine.then(|| Happened::new(pull, details, own)),
+        happened: if mine {
+            Some(Happened::new(pull, details, own))
+        } else if author.is_some_and(|author| own.iter().any(|login| login == author)) {
+            None
+        } else {
+            Some(Happened::asked(pull, details, login, own))
+        },
     }
 }
 
@@ -49,7 +55,16 @@ fn turn(group: PullRequestGroup, rank: u8, reason: impl Into<String>) -> Turn {
     Turn {
         group,
         rank,
-        reason: reason.into(),
+        reason: Some(reason.into()),
+    }
+}
+
+/// One whose group says it all.
+fn plain(group: PullRequestGroup) -> Turn {
+    Turn {
+        group,
+        rank: 0,
+        reason: None,
     }
 }
 
@@ -82,46 +97,46 @@ impl View<'_> {
         });
         let merge = self.pull.merge_state_status.as_str();
         if self.pull.is_draft {
-            return waiting("Draft.");
+            return waiting("Draft");
         }
         if failed {
-            return turn(Fix, 0, "A required check failed.");
+            return turn(Fix, 0, "Required check failed");
         }
         match merge {
-            "DIRTY" => return turn(Fix, 0, "Has merge conflicts."),
-            "BEHIND" => return turn(Fix, 0, "Behind the base branch."),
+            "DIRTY" => return turn(Fix, 0, "Merge conflicts"),
+            "BEHIND" => return turn(Fix, 0, "Behind the base branch"),
             _ => (),
         }
         if changes && !answered {
-            return turn(Fix, 0, "Changes requested.");
+            return turn(Fix, 0, "Changes requested");
         }
         // Once a push answers the changes requested, only newer comments count, so they come
         // before waiting for the reviewers.
         if unanswered > 0 {
             let comments = plural(unanswered, "unanswered comment", "unanswered comments");
-            return turn(Fix, 0, comments + ".");
+            return turn(Fix, 0, comments);
         }
         if changes {
-            return waiting("Waiting for another review.");
+            return waiting("Waiting for another review");
         }
         // Without branch protection GitHub lets one merge that reviewers have yet to answer.
         if self.pull.review_requests.total_count > 0 && decision != Some("APPROVED") {
-            return waiting("Waiting for review.");
+            return waiting("Waiting for review");
         }
         if matches!(merge, "CLEAN" | "HAS_HOOKS" | "UNSTABLE") {
-            return turn(Merge, 0, "Ready to merge.");
+            return plain(Merge);
         }
         let rollup = self.pull.status_check_rollup.as_ref();
         if rollup.is_some_and(|rollup| matches!(&*rollup.state, "PENDING" | "EXPECTED")) {
-            return waiting("Checks running.");
+            return waiting("Checks running");
         }
         if decision == Some("REVIEW_REQUIRED") {
-            return waiting("Waiting for review.");
+            return waiting("Waiting for review");
         }
         waiting(if merge == "BLOCKED" {
-            "Blocked from merging."
+            "Blocked from merging"
         } else {
-            "Waiting on GitHub."
+            "Waiting on GitHub"
         })
     }
 
@@ -129,7 +144,7 @@ impl View<'_> {
     fn review(&self, asked: Option<Asked>) -> Option<Turn> {
         use PullRequestGroup::{Replies, Review};
         if asked == Some(Asked::Itself) {
-            return Some(turn(Review, 0, "Review requested."));
+            return Some(plain(Review));
         }
         let mut opinions = self.details.latest_opinionated_reviews.nodes.iter();
         let opinion = opinions.find(|opinion| {
@@ -138,17 +153,17 @@ impl View<'_> {
         });
         let changes = opinion.is_some_and(|opinion| opinion.state == "CHANGES_REQUESTED");
         if changes && self.author_responded() {
-            return Some(turn(Replies, 0, "Updated since you requested changes."));
+            return Some(turn(Replies, 0, "Updated since you requested changes"));
         }
         let unanswered = self.unanswered_threads(false, false);
         if unanswered > 0 {
             let replies = plural(unanswered, "reply", "replies");
-            return Some(turn(Replies, 1, format!("{replies} to your comments.")));
+            return Some(turn(Replies, 1, format!("{replies} to your comments")));
         }
         if asked == Some(Asked::ItsTeam) && opinion.is_none() {
-            return Some(turn(Review, 1, "Review requested from your team."));
+            return Some(turn(Review, 1, "Your team was asked"));
         }
-        changes.then(|| waiting("You requested changes."))
+        changes.then(|| waiting("You requested changes"))
     }
 
     /// Whether a push came after every request for changes that stands, which leaves the pull

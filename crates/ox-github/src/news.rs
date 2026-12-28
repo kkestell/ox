@@ -1,14 +1,14 @@
-//! What happened to a pull request that the agent which opened it should hear of.
+//! What happened to a pull request that the agent of its session should hear of.
 
 use serde::{Deserialize, Serialize};
 
 use crate::query::{Actor, Details, Overview};
 
-/// What others did to a pull request of the user's, and how it stands.
+/// What others did to a pull request that concerns the user, and how it stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Happened {
-    /// The reviews and comments, each with when it came, as GitHub writes times, which sort as
-    /// text.
+    /// The reviews and comments, or the requests for the user's review, each with when it came,
+    /// as GitHub writes times, which sort as text.
     events: Vec<(String, String)>,
     /// Its last commit.
     head: String,
@@ -23,7 +23,7 @@ pub struct Happened {
 /// What an agent was told of its pull request. The default is nothing.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Told {
-    /// When the latest review or comment came that it heard of.
+    /// When the latest event came that it heard of.
     since: String,
     /// The commit whose checks it heard failed.
     failed: Option<String>,
@@ -38,8 +38,31 @@ fn trusted(association: &str) -> bool {
 }
 
 impl Happened {
-    /// What `pull` and its `details` tell, but for what the accounts in `own` did, as an agent
-    /// writes as one of them.
+    /// What `pull`, which someone else opened, and its `details` tell the account `login`: only
+    /// that it was asked for its review, and by another than the accounts in `own`.
+    pub(crate) fn asked(pull: &Overview, details: &Details, login: &str, own: &[String]) -> Self {
+        let ended = pull.state != "OPEN";
+        let requests = details.requests.nodes.iter().filter(|_| !ended);
+        let events = requests.filter_map(|request| {
+            let reviewer = request.requested_reviewer.as_ref()?.login.as_ref()?;
+            let author = &request.actor.as_ref()?.login;
+            (reviewer == login && !own.contains(author)).then(|| {
+                let event = format!("{author} requested your review.");
+                (request.created_at.clone(), event)
+            })
+        });
+        Self {
+            events: events.collect(),
+            head: pull.head_ref_oid.clone(),
+            failing: false,
+            conflicting: false,
+            ended,
+            end: None,
+        }
+    }
+
+    /// What `pull`, one of the user's own, and its `details` tell, but for what the accounts in
+    /// `own` did, as an agent writes as one of them.
     pub(crate) fn new(pull: &Overview, details: &Details, own: &[String]) -> Self {
         let other = |author: &Actor| !own.contains(&author.login);
         // Bots that review were let in to do that. Their comments mostly report on each push.

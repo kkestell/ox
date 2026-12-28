@@ -229,6 +229,7 @@ export class Connection implements Socket {
           mode: command.mode,
           text: command.text,
           images: command.images,
+          ...(command.pull && { pull: command.pull }),
         });
         if (reply.type !== "session_started") throw new Error(reply.type);
         return { session: String(reply.session) };

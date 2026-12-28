@@ -101,6 +101,7 @@
   display: block;
   color: var(--color-label);
   font-weight: var(--weight-semibold);
+  text-decoration: none;
 }
 
 .quiet {
@@ -124,10 +125,6 @@
   flex: none;
   width: var(--icon-sm);
   height: var(--icon-slot);
-}
-
-.notice a {
-  color: inherit;
 }
 
 /* Holds a chevron's place, so a plain tool row lines up with a disclosure. */

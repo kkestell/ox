@@ -1,51 +1,99 @@
-import { CircleCheck, GitPullRequest, TriangleAlert } from "lucide-react";
+import {
+  CircleCheck,
+  LoaderCircle,
+  SquareArrowOutUpRight,
+  TriangleAlert,
+} from "lucide-react";
+import { useId } from "react";
 import type { PullRequest } from "../shared/oxd";
+import { classNames } from "./classNames";
 import { EmptyState } from "./EmptyState";
 import styles from "./PullRequests.module.css";
-import { pullGroups, pullName } from "./pulls";
+import { pullDetail, pullGroups, type PullTarget, pullTarget } from "./pulls";
+import {
+  DraftIcon,
+  PullRequestIcon,
+  StatusDot,
+  UnreadMark,
+} from "./SessionMarks";
 import { store, useStore } from "./store";
 
+const none = { sessions: new Map(), workspaces: [] };
+
+function show(pull: PullRequest, target: PullTarget) {
+  switch (target.kind) {
+    case "session":
+      return store.navigate({ kind: "session", id: target.session.id });
+    case "draft":
+      return store.navigate({ kind: "draft", id: target.id });
+    case "new":
+      return store.newPullDraft(pull, target.cwd);
+    case "github":
+      return undefined;
+  }
+}
+
 /**
- * A pull request. Its title opens the session whose agent opened it, or GitHub
- * if there is none.
+ * A pull request, marked as its session is in the sidebar. A click anywhere
+ * but on the button at its end opens what `pullTarget` finds for it.
  */
 function Pull({
   pull,
-  showsAccount,
+  pulls,
 }: {
   pull: PullRequest;
-  /** Whether to tell which of the user's accounts it concerns. */
-  showsAccount: boolean;
+  /** All that are listed. */
+  pulls: readonly PullRequest[];
 }) {
-  const { url, title, author, account, reason } = pull;
-  const session = useStore(({ server }) => {
-    const id = String(pull.session);
-    return server?.sessions.has(id) ? id : null;
-  });
+  const { url, title } = pull;
+  const leadId = useId();
+  const detailId = useId();
+  const { sessions, workspaces } = useStore(({ server }) => server) ?? none;
+  const drafts = useStore((state) => state.drafts);
+  const target = pullTarget(pull, sessions, drafts, workspaces);
+  const session = target.kind === "session" ? target.session : null;
+  const unread = session !== null && session.unread !== null;
+  const link = { href: url, target: "_blank", rel: "noreferrer" };
+  const main = {
+    className: classNames(styles.title, unread && styles.unread),
+    "aria-describedby": `${leadId} ${detailId}`,
+  };
   return (
     <li className={styles.pull}>
-      {session === null ? (
-        <a href={url} target="_blank" rel="noreferrer" className={styles.title}>
-          {title}
-        </a>
-      ) : (
-        <button
-          type="button"
-          title="Open Session"
-          className={styles.title}
-          onClick={() => store.navigate({ kind: "session", id: session })}
-        >
-          {title}
-        </button>
-      )}
-      <p className={styles.about}>
-        <a href={url} target="_blank" rel="noreferrer">
-          {pullName(url)}
-        </a>
-        {author !== account && ` by ${author}`}
-        {showsAccount && ` · ${account}`}
-        {` · ${reason}`}
-      </p>
+      <span id={leadId} className={styles.lead}>
+        {session ? (
+          <StatusDot session={session} />
+        ) : target.kind === "draft" ? (
+          <DraftIcon />
+        ) : (
+          <PullRequestIcon />
+        )}
+      </span>
+      <div className={styles.text}>
+        <div className={styles.first}>
+          {target.kind === "github" ? (
+            <a {...link} {...main}>
+              {title}
+            </a>
+          ) : (
+            <button type="button" {...main} onClick={() => show(pull, target)}>
+              {title}
+            </button>
+          )}
+          {unread && <UnreadMark />}
+        </div>
+        <p id={detailId} className={styles.detail}>
+          {pullDetail(pull, pulls)}
+        </p>
+      </div>
+      <a
+        {...link}
+        className={styles.github}
+        aria-label={`Open ${title} on GitHub`}
+        title="Open on GitHub"
+      >
+        <SquareArrowOutUpRight aria-hidden />
+      </a>
     </li>
   );
 }
@@ -55,16 +103,21 @@ export function PullRequests() {
   const known = useStore((state) => state.server?.pullRequests);
   if (!known) {
     return (
-      <EmptyState
-        icon={GitPullRequest}
-        title="Checking GitHub…"
-        description="Ox reads your pull requests with the GitHub CLI."
-      />
+      <p role="status" className={styles.loading}>
+        <LoaderCircle aria-label="Loading" className="spin" />
+      </p>
     );
   }
   const { pulls, problems } = known;
-  const groups = pullGroups(pulls);
-  const accounts = new Set(pulls.map(({ account }) => account));
+  if (pulls.length === 0 && problems.length === 0) {
+    return (
+      <EmptyState
+        icon={CircleCheck}
+        title="No Pull Requests"
+        description="Those that concern the accounts signed in to the GitHub CLI show here."
+      />
+    );
+  }
   return (
     <div className={styles.page}>
       <div className={styles.content}>
@@ -74,22 +127,15 @@ export function PullRequests() {
             <span>{problem}</span>
           </p>
         ))}
-        {groups.length === 0 && problems.length === 0 && (
-          <EmptyState
-            icon={CircleCheck}
-            title="No Pull Requests"
-            description="Those that concern the accounts signed in to the GitHub CLI show here."
-          />
-        )}
-        {groups.map(({ group, title, pulls }) => (
+        {pullGroups(pulls).map(({ group, title, pulls: listed }) => (
           <section key={group} aria-label={title}>
-            <h2>{title}</h2>
-            <ul>
-              {pulls.map((pull) => (
+            <h2 className={styles.heading}>{title}</h2>
+            <ul className={styles.list}>
+              {listed.map((pull) => (
                 <Pull
                   key={`${pull.account} ${pull.url}`}
                   pull={pull}
-                  showsAccount={accounts.size > 1}
+                  pulls={pulls}
                 />
               ))}
             </ul>

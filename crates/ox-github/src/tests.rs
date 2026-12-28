@@ -43,7 +43,7 @@ fn details() -> Value {
         "latestOpinionatedReviews": {"nodes": []}, "comments": {"nodes": []},
         "reviewThreads": {"nodes": []},
         "commits": {"nodes": [{"commit": {"committedDate": at(10)}}]},
-        "timelineItems": {"nodes": []},
+        "timelineItems": {"nodes": []}, "requests": {"nodes": []},
         "statusCheckRollup": null})
 }
 
@@ -68,10 +68,14 @@ fn seen(login: &str, asked: Option<Asked>, pull: Value, more: Value) -> Seen {
     )
 }
 
+/// An empty `reason` stands for none.
 #[track_caller]
 fn own(pull: Value, more: Value, group: PullRequestGroup, reason: &str) {
     let turn = seen("alice", None, pull, more).turn.unwrap();
-    assert_eq!((turn.group, &*turn.reason), (group, reason));
+    assert_eq!(
+        (turn.group, turn.reason.as_deref()),
+        (group, Some(reason).filter(|reason| !reason.is_empty()))
+    );
 }
 
 #[test]
@@ -87,58 +91,58 @@ fn a_pull_request_of_the_users_waits_on_who_must_act() {
     };
     let changes = json!({"reviewDecision": "CHANGES_REQUESTED", "mergeStateStatus": "BLOCKED"});
     let none = || json!({});
-    own(none(), none(), Merge, "Ready to merge.");
-    own(json!({"isDraft": true}), checks(true), Waiting, "Draft.");
-    own(none(), checks(true), Fix, "A required check failed.");
-    own(none(), checks(false), Merge, "Ready to merge.");
+    own(none(), none(), Merge, "");
+    own(json!({"isDraft": true}), checks(true), Waiting, "Draft");
+    own(none(), checks(true), Fix, "Required check failed");
+    own(none(), checks(false), Merge, "");
     own(
         json!({"mergeStateStatus": "DIRTY"}),
         none(),
         Fix,
-        "Has merge conflicts.",
+        "Merge conflicts",
     );
     own(
         json!({"mergeStateStatus": "BEHIND"}),
         none(),
         Fix,
-        "Behind the base branch.",
+        "Behind the base branch",
     );
-    own(changes.clone(), requested("new"), Fix, "Changes requested.");
+    own(changes.clone(), requested("new"), Fix, "Changes requested");
     own(
         changes.clone(),
         requested("old"),
         Waiting,
-        "Waiting for another review.",
+        "Waiting for another review",
     );
     own(
         json!({"reviewRequests": {"totalCount": 1}}),
         none(),
         Waiting,
-        "Waiting for review.",
+        "Waiting for review",
     );
 
     // A comment waits for a reply or a push, except where a push answered the review it was in.
     let talk = |minute| json!({"comments": {"nodes": [comment("bob", minute)]}});
-    own(none(), talk(11), Fix, "1 unanswered comment.");
-    own(none(), talk(9), Merge, "Ready to merge.");
+    own(none(), talk(11), Fix, "1 unanswered comment");
+    own(none(), talk(9), Merge, "");
     let replied = json!({"comments": {"nodes": [comment("bob", 11), comment("alice", 12)]}});
-    own(none(), replied, Merge, "Ready to merge.");
+    own(none(), replied, Merge, "");
     let threads = |minute| {
         let said = comment("bob", minute);
         json!({"reviewThreads": {"nodes": [thread(&said, &said)]}})
     };
-    own(none(), threads(9), Fix, "1 unanswered comment.");
+    own(none(), threads(9), Fix, "1 unanswered comment");
     own(
         changes.clone(),
         with(requested("old"), threads(9)),
         Waiting,
-        "Waiting for another review.",
+        "Waiting for another review",
     );
     own(
         changes,
         with(requested("old"), threads(11)),
         Fix,
-        "1 unanswered comment.",
+        "1 unanswered comment",
     );
 }
 
@@ -149,31 +153,31 @@ fn a_pull_request_of_anothers_waits_on_the_user_when_they_can_act() {
         let turn = seen("alice", asked, author, more).turn?;
         Some((turn.group, turn.reason))
     };
-    let expect = |group, reason: &str| Some((group, reason.to_owned()));
+    let expect = |group, reason: &str| Some((group, Some(reason.to_owned())));
     let mine = |commit| {
         json!({"mine": {"nodes": [{"submittedAt": at(5), "commit": {"oid": commit}}]},
             "latestOpinionatedReviews": {"nodes": [{"author": {"login": "alice"},
                 "state": "CHANGES_REQUESTED", "commit": {"oid": commit}}]}})
     };
     assert_eq!(turn(None, json!({})), None);
-    let asked = expect(Review, "Review requested.");
+    let asked = Some((Review, None));
     assert_eq!(turn(Some(Asked::Itself), mine("new")), asked);
-    let team = expect(Review, "Review requested from your team.");
+    let team = expect(Review, "Your team was asked");
     assert_eq!(turn(Some(Asked::ItsTeam), json!({})), team);
-    let updated = expect(Replies, "Updated since you requested changes.");
+    let updated = expect(Replies, "Updated since you requested changes");
     assert_eq!(turn(None, mine("old")), updated);
     let answered = with(
         mine("new"),
         json!({"comments": {"nodes": [comment("bob", 6)]}}),
     );
     assert_eq!(turn(None, answered), updated);
-    let waits = expect(Waiting, "You requested changes.");
+    let waits = expect(Waiting, "You requested changes");
     assert_eq!(turn(None, mine("new")), waits);
     let threads = |starter| {
         let thread = thread(&comment(starter, 1), &comment("bob", 2));
         json!({"reviewThreads": {"nodes": [thread]}})
     };
-    let replies = expect(Replies, "1 reply to your comments.");
+    let replies = expect(Replies, "1 reply to your comments");
     assert_eq!(turn(None, threads("alice")), replies);
     assert_eq!(turn(None, threads("carol")), None);
 }
@@ -248,10 +252,52 @@ fn an_agent_hears_nothing_of_strangers_or_the_users_accounts() {
 }
 
 #[test]
+fn an_agent_that_reviews_hears_only_that_the_review_is_asked_for() {
+    let request = |actor: &str, reviewer: Value, minute| json!({"createdAt": at(minute), "actor": {"login": actor}, "requestedReviewer": reviewer});
+    let alice = || json!({"login": "alice"});
+    let more = json!({"comments": {"nodes": [comment("bob", 30)]}, "requests": {"nodes": [
+        request("bob", alice(), 11), request("bob", json!({"login": "carol"}), 12),
+        request("bob", json!({}), 13), request("bob", Value::Null, 14),
+        request("alice-work", alice(), 15), request("bob", alice(), 16)]}});
+    let happened = |state| {
+        let pull = json!({"state": state, "author": {"login": "bob"}, "mergeStateStatus": "DIRTY"});
+        seen("alice", None, pull, more.clone()).happened.unwrap()
+    };
+    let (text, told) = happened("OPEN").since(&Told::default()).unwrap();
+    assert_eq!(text, "bob requested your review.");
+    assert_eq!(happened("OPEN").since(&told), None);
+    let before = serde_json::from_value(json!({"since": at(11)})).unwrap();
+    happened("OPEN").since(&before).unwrap();
+    // The end of someone else's is no news.
+    assert_eq!(happened("MERGED").since(&Told::default()), None);
+    assert!(happened("MERGED").ended);
+    // The account that opened it hears of it, and no other of the user's.
+    let own = json!({"author": {"login": "alice-work"}});
+    assert_eq!(seen("alice", None, own, json!({})).happened, None);
+}
+
+#[test]
+fn a_clone_is_told_by_its_remote() {
+    for remote in [
+        "https://github.com/o/r",
+        "https://github.com/o/r.git/",
+        "git@github.com:O/R.git",
+        "ssh://git@work/o/r.git",
+        "work:o/r",
+    ] {
+        assert!(is_remote_of(remote, URL), "{remote}");
+    }
+    for remote in ["https://github.com/o/other", "git@github.com:a/r", "r", ""] {
+        assert!(!is_remote_of(remote, URL), "{remote}");
+    }
+}
+
+#[test]
 fn a_command_that_opens_pull_requests_names_them() {
     let printed = format!("pushing\nhttps://github.com/o/r/pull/new/fix\nsee {URL}1\n{URL}\n");
-    assert_eq!(opened("git push && gh pr create --fill", &printed), [URL]);
-    assert_eq!(opened("gh pr view 7", &printed), Vec::<String>::new());
+    let url = PullRequestUrl::try_from(URL.to_owned()).unwrap();
+    assert_eq!(opened("git push && gh pr create --fill", &printed), [url]);
+    assert_eq!(opened("gh pr view 7", &printed), []);
 }
 
 /// A `gh` with the accounts alice and bob, which records the queries it is asked and answers each
@@ -314,9 +360,9 @@ fn only_a_changed_pull_request_has_its_details_read_again() {
         };
         pull.turn.clone().unwrap().reason
     };
-    assert_eq!(read(), "Ready to merge.");
-    assert_eq!(read(), "Ready to merge.");
-    assert_eq!(read(), "Blocked from merging.");
+    assert_eq!(read(), None);
+    assert_eq!(read(), None);
+    assert_eq!(read().unwrap(), "Blocked from merging");
     let asked = |index: usize| fs::read_to_string(directory.path().join(format!("asked.{index}")));
     let first = asked(0).unwrap();
     assert!(first.starts_with("token-alice\n") && first.contains(URL));

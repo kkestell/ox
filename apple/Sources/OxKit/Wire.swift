@@ -309,10 +309,13 @@ public struct PullRequest: Sendable, Equatable, Decodable {
     /// The login of the user's account that it concerns.
     public let account: String
     public let group: Group
-    /// Why it is in the group, in a sentence.
-    public let reason: String
-    /// The session whose agent opened it, if one did, which can be archived.
+    /// Why it is in the group, in a few words, unless the group says it all.
+    public let reason: String?
+    /// The session it belongs to, if one does, which can be archived: the one whose agent opened
+    /// it or that the user started for it.
     public let session: String?
+    /// The workspace to start a session for it in: one with a clone of its repository, if any has.
+    public let workspace: String?
 
     public init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: Name.self)
@@ -321,8 +324,9 @@ public struct PullRequest: Sendable, Equatable, Decodable {
         author = try fields.get("author")
         account = try fields.get("account")
         group = try fields.get("group")
-        reason = try fields.get("reason")
+        reason = try fields.find("reason")
         session = try fields.find("session", as: Int.self).map(String.init)
+        workspace = try fields.find("workspace")
     }
 }
 
@@ -681,6 +685,8 @@ public struct SessionStart: Sendable, Equatable {
     public let mode: ApprovalMode
     public let text: String
     public let images: [Data]
+    /// The address of the pull request it is for, if any.
+    public let pull: String?
 }
 
 /// A request of `oxd`.
@@ -800,6 +806,7 @@ private struct Line: Encodable {
             try set("mode", start.mode)
             try set("text", start.text)
             try set("images", start.images)
+            if let pull = start.pull { try set("pull", pull) }
         case .send(let session, let text, let images, let queued):
             try open("send", session)
             try set("text", text)
