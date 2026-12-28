@@ -220,6 +220,12 @@ export class Connection implements Socket {
         if (reply.type !== "pairing") throw new Error(reply.type);
         return { code: reply.code };
       }
+      case "search.key":
+        return this.searchKey({ type: "read_search_key" });
+      case "search.saveKey":
+        return this.searchKey({ type: "save_search_key", key: command.key });
+      case "search.removeKey":
+        return this.searchKey({ type: "remove_search_key" });
       case "session.create": {
         const reply = await this.request({
           type: "start_session",
@@ -376,6 +382,13 @@ export class Connection implements Socket {
     return new Promise<Response>((resolve, reject) => {
       this.pending.set(this.post(body), { resolve, reject });
     });
+  }
+
+  /** Sends `body`, which is about the key for Brave Search. */
+  private async searchKey(body: RequestBody) {
+    const reply = await this.request(body);
+    if (reply.type !== "search_key") throw new Error(reply.type);
+    return { saved: reply.saved };
   }
 
   private connect() {
@@ -598,6 +611,7 @@ export class Connection implements Socket {
       case "skills":
       case "harness_models":
       case "pairing":
+      case "search_key":
       case "image":
       case "folder":
       case "text":

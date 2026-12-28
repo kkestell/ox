@@ -228,6 +228,11 @@ export type Command =
   | { type: "devices.pairing" }
   /** Disconnects every device and replaces the code. */
   | { type: "devices.unpair" }
+  /** Asks whether the user saved a key for Brave Search. */
+  | { type: "search.key" }
+  /** Replaces it, once a search with it works. */
+  | { type: "search.saveKey"; key: string }
+  | { type: "search.removeKey" }
   /**
    * Creates a session on `agent` in `cwd`, an absolute path, with `text` and
    * `images` as its first prompt, once its agent runs on `settings`, values by
@@ -326,6 +331,9 @@ type Values = {
   /** Null if oxd has no port for devices. */
   "devices.pairing": { code: string | null };
   "devices.unpair": { code: string | null };
+  "search.key": { saved: boolean };
+  "search.saveKey": { saved: boolean };
+  "search.removeKey": { saved: boolean };
   "session.create": { session: SessionId };
 };
 

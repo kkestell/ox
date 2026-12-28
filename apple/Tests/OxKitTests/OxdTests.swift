@@ -343,6 +343,14 @@ private final class App {
         #expect(app.store.draft(draft) == "Hello")
     }
 
+    @Test func theSettingsSayWhetherOxdHasASearchKey() async throws {
+        let app = try await App()
+        app.store.loadSearchKey()
+        try await waitUntil { app.store.searchKey == SearchKey(saved: false) }
+        app.store.removeSearchKey()
+        try await waitUntil { app.store.searchKey == SearchKey(saved: false) }
+    }
+
     // An iPhone that scanned the code reaches oxd's port for devices.
     @Test func aPairedDeviceConnects() async throws {
         let app = try await App()

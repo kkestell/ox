@@ -19,7 +19,7 @@ const PATIENCE: Duration = Duration::from_secs(30);
 pub struct Web {
     agent: Agent,
     /// Where to search.
-    exa: String,
+    brave: String,
 }
 
 impl Default for Web {
@@ -37,23 +37,37 @@ impl Default for Web {
             .user_agent("Mozilla/5.0 (compatible)");
         Self {
             agent: config.build().into(),
-            exa: search::EXA.into(),
+            brave: search::BRAVE.into(),
         }
     }
 }
 
 impl Web {
-    /// Carry out `call`. A search that waits for its turn gives up once `cancelled`.
+    /// Carry out `call`, a search with the user's `key` for Brave Search. One that waits for its
+    /// turn gives up once `cancelled`.
     ///
     /// # Errors
-    /// If the call fails or was cancelled.
-    pub fn run(&self, call: &WebCall, cancelled: impl Fn() -> bool) -> Result<Output> {
+    /// If the call fails or was cancelled, or is a search without a key.
+    pub fn run(
+        &self,
+        call: &WebCall,
+        key: Option<&str>,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Output> {
         match call {
             WebCall::WebSearch { query, domains } => {
-                search::search(self, query, domains, cancelled)
+                search::search(self, key, query, domains, cancelled)
             }
             WebCall::WebFetch { url, offset } => page::fetch(&self.agent, url, offset.unwrap_or(0)),
         }
+    }
+
+    /// Search with `key`, to see that Brave takes it.
+    ///
+    /// # Errors
+    /// If the search fails.
+    pub fn check(&self, key: &str) -> Result<()> {
+        search::search(self, Some(key), "Brave Search", &[], || false).map(drop)
     }
 }
 

@@ -1280,6 +1280,26 @@ private final class ShownFiles {
         try await waitUntil { h.store.pairing == .failed("No port.") }
     }
 
+    @Test func aSearchKeyIsSavedOnceItWorksAndOneRefusedLeavesTheOld() async throws {
+        let h = try Harness()
+        try await h.connect()
+        h.store.loadSearchKey()
+        try await h.peer.write(answer(try await h.next("read_search_key").id, "search_key", ["saved": false]))
+        try await waitUntil { h.store.searchKey.saved == false }
+        h.store.saveSearchKey("good")
+        #expect(h.store.searchKey.saving)
+        let save = try await h.next("save_search_key")
+        #expect(save.fields["key"] as? String == "good")
+        try await h.peer.write(answer(save.id, "search_key", ["saved": true]))
+        try await waitUntil { h.store.searchKey == SearchKey(saved: true) }
+        h.store.saveSearchKey("bad")
+        try await h.peer.write(refuse(try await h.next("save_search_key").id, "Invalid."))
+        try await waitUntil { h.store.searchKey == SearchKey(saved: true, error: "Invalid.") }
+        h.store.removeSearchKey()
+        try await h.peer.write(answer(try await h.next("remove_search_key").id, "search_key", ["saved": false]))
+        try await waitUntil { h.store.searchKey == SearchKey(saved: false) }
+    }
+
     @Test func aProcessThatWontStopRaisesAnAlert() async throws {
         let h = try Harness()
         try await h.connect([sessionFields(1, processes: [process("p")])])

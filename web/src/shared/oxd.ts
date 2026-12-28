@@ -400,6 +400,11 @@ export type RequestBody =
     }
   | { type: "read_pairing" }
   | { type: "unpair_devices" }
+  /** Asks whether the user saved a key for Brave Search. */
+  | { type: "read_search_key" }
+  /** Replaces it, once a search with it works. */
+  | { type: "save_search_key"; key: string }
+  | { type: "remove_search_key" }
   | { type: "watch_sessions" }
   /** Adds the directory at an absolute path, unless it is a workspace already. */
   | { type: "workspace"; request: "add"; path: string }
@@ -491,6 +496,8 @@ export type Response = { id: number } & (
   | { type: "harness_models"; models: HarnessModel[] }
   /** The code for a device to read; null if oxd has no port for devices. */
   | { type: "pairing"; code: string | null }
+  /** Whether the user has a key for Brave Search. */
+  | { type: "search_key"; saved: boolean }
   | { type: "session"; session: SessionInfo }
   | { type: "sessions_deleted"; sessions: readonly number[] }
   /** Every workspace, in no order. */

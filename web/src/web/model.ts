@@ -36,6 +36,7 @@ import {
   type Chosen,
   opened,
   type Pairing,
+  type SearchKey,
   type Settings,
   type Ticked,
   toggleEffort,
@@ -471,6 +472,7 @@ export class Model {
     this.set({ settings });
     void this.readChosen(settings.id, "sessions");
     void this.readChosen(settings.id, "children");
+    void this.askSearchKey({ type: "search.key" });
     void this.readPairing(settings.id);
     void this.putSharing(() => this.host.sharing());
     this.askModels(true);
@@ -502,6 +504,37 @@ export class Model {
     if (purpose !== "sessions" || server === null) return;
     this.set({ server: { ...server, chosen } });
     this.settleDrafts();
+  }
+
+  /** Has agents search the web with `key` if it works. Resolves whether it does. */
+  saveSearchKey(key: string) {
+    return this.askSearchKey({ type: "search.saveKey", key });
+  }
+
+  /** Forgets the key agents search the web with. */
+  async removeSearchKey() {
+    await this.askSearchKey({ type: "search.removeKey" });
+  }
+
+  private async askSearchKey(
+    command: Extract<Command, { type: `search.${string}` }>,
+  ) {
+    const { settings } = this.state;
+    if (settings === null) return false;
+    const { id } = settings;
+    const put = (change: Partial<SearchKey>) =>
+      this.putSettings(id, ({ searchKey }) => ({
+        searchKey: { ...searchKey, ...change },
+      }));
+    put({ saving: command.type !== "search.key", error: null });
+    try {
+      const { saved } = await this.request(command);
+      put({ saved, saving: false });
+      return true;
+    } catch (error) {
+      put({ saving: false, error: messageOf(error) });
+      return false;
+    }
   }
 
   private async readPairing(id: number) {

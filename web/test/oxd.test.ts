@@ -675,6 +675,20 @@ test("unpairing the devices replaces the code Settings show", async () => {
   page.stop();
 });
 
+test("Settings say whether oxd has a key to search the web with", async () => {
+  const page = new Page();
+  await page.until(({ link }) => link === "open");
+  page.model.showSettings();
+  await page.until(({ settings }) => settings?.searchKey.saved === false);
+  await page.model.removeSearchKey();
+  expect(page.model.state.settings?.searchKey).toEqual({
+    saved: false,
+    saving: false,
+    error: null,
+  });
+  page.stop();
+});
+
 test("a session whose agent moves it stays where it started", async () => {
   const page = new Page();
   await page.until(({ link }) => link === "open");

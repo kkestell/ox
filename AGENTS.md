@@ -47,7 +47,7 @@ Enforce these, and every rule in this file, statically wherever possible: types,
 
 Validate input only at these boundaries. Everything past them is valid.
 
-- Untrusted: lines read from the `oxd` socket, which any process of the user's can send; all that arrives on the port for devices, up to a device's proof that it is paired; harness process output; web pages and the answers of Exa, which searches the web; the answers of GitHub; `SKILL.md` files; `OX_STATE_DIR` and `OX_DATA_DIR`.
+- Untrusted: lines read from the `oxd` socket, which any process of the user's can send; all that arrives on the port for devices, up to a device's proof that it is paired; harness process output; web pages and the answers of Brave, which searches the web; the answers of GitHub; `SKILL.md` files; `OX_STATE_DIR` and `OX_DATA_DIR`.
 - Trusted: a `Request` returned by `read_message`; rows of `ox.db`; `Paths`; arguments passed between functions in the workspace; files the running process wrote itself.
 
 ## Saved data

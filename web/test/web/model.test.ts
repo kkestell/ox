@@ -1439,6 +1439,30 @@ test("unpairing devices shows the new code, and a refused one keeps the old", as
   expect(page.state.settings).toMatchObject(code("new"));
 });
 
+test("a search key is saved once it works, and one refused leaves the old", async () => {
+  const page = new Page();
+  page.connect(snapshot());
+  page.model.showSettings();
+  page.last("search.key").resolve({ saved: false });
+  await settled();
+  const searchKey = () => page.state.settings?.searchKey;
+  expect(searchKey()).toEqual({ saved: false, saving: false, error: null });
+  const saved = page.model.saveSearchKey("good");
+  expect(searchKey()?.saving).toBe(true);
+  expect(page.last("search.saveKey").command).toMatchObject({ key: "good" });
+  page.last("search.saveKey").resolve({ saved: true });
+  expect(await saved).toBe(true);
+  expect(searchKey()).toEqual({ saved: true, saving: false, error: null });
+  const refused = page.model.saveSearchKey("bad");
+  page.last("search.saveKey").reject(new Error("invalid"));
+  expect(await refused).toBe(false);
+  expect(searchKey()).toEqual({ saved: true, saving: false, error: "invalid" });
+  const removed = page.model.removeSearchKey();
+  page.last("search.removeKey").resolve({ saved: false });
+  await removed;
+  expect(searchKey()).toEqual({ saved: false, saving: false, error: null });
+});
+
 test("a tick in the settings saves at once, one at a time, and is undone if refused", async () => {
   const page = new Page();
   page.connect(snapshot());

@@ -173,8 +173,8 @@ struct ComputerMenu: View {
     }
 }
 
-// PhoneSettings are the shown computer's: the models to choose, and the
-// connection to it.
+// PhoneSettings are the shown computer's: the models to choose, the key to
+// search the web with, and the connection to it.
 private struct PhoneSettings: View {
     let computers: Computers
     let computer: Computer
@@ -190,6 +190,11 @@ private struct PhoneSettings: View {
                                 .navigationTitle(purpose.title)
                                 .navigationBarTitleDisplayMode(.inline)
                         }
+                    }
+                    NavigationLink(SearchSettings.title) {
+                        SearchSettings(store: computer.store)
+                            .navigationTitle(SearchSettings.title)
+                            .navigationBarTitleDisplayMode(.inline)
                     }
                     NavigationLink("Connection") {
                         ConnectionEditor(computers: computers, pairing: computer.pairing, close: close)

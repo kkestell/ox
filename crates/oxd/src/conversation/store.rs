@@ -83,9 +83,10 @@ INSERT INTO sqlite_sequence VALUES ('sessions', 0);";
 /// What changed the format of `SCHEMA` since, in order, each with the `user_version` of a database
 /// that has it. Add to the end, and change none that was installed: each runs once in every
 /// database, new ones too. A database from before the first has a lower version or none.
-const MIGRATIONS: [(i64, &str); 1] = [(
-    25,
-    "
+const MIGRATIONS: [(i64, &str); 2] = [
+    (
+        25,
+        "
 -- The pull requests of sessions, until they are merged or closed, by address: those that agents
 -- opened, and those the user started a session for. Each has what the agent was told of it, or
 -- null until Ox sees how one that the user started on stands.
@@ -94,7 +95,14 @@ CREATE TABLE pull_requests (
     session INTEGER NOT NULL REFERENCES sessions(id),
     told TEXT NOT NULL
 ) STRICT, WITHOUT ROWID;",
-)];
+    ),
+    (
+        26,
+        "
+-- The user's key for Brave Search, in its only row, if they saved one.
+CREATE TABLE search_key (one INTEGER PRIMARY KEY CHECK (one=1), key TEXT NOT NULL) STRICT;",
+    ),
+];
 
 /// Bring the format of the database up to date.
 fn migrate(db: &Connection) -> Result<()> {
@@ -629,6 +637,27 @@ impl Store {
         Ok(())
     }
 
+    /// The user's key for Brave Search, if they saved one.
+    pub fn search_key(&self) -> Result<Option<String>> {
+        let db = self.db.lock().unwrap();
+        let key = db.query_row("SELECT key FROM search_key", [], |row| row.get(0));
+        Ok(key.optional()?)
+    }
+
+    /// Replace the user's key for Brave Search.
+    pub fn save_search_key(&self, key: &str) -> Result<()> {
+        let sql = "INSERT OR REPLACE INTO search_key VALUES (1, ?)";
+        self.db.lock().unwrap().execute(sql, [key])?;
+        Ok(())
+    }
+
+    /// Forget the user's key for Brave Search, if they saved one.
+    pub fn remove_search_key(&self) -> Result<()> {
+        let db = self.db.lock().unwrap();
+        db.execute("DELETE FROM search_key", [])?;
+        Ok(())
+    }
+
     /// The setup of session `id`, unless it is archived.
     pub fn setup(&self, id: i64) -> Result<Setup> {
         setup(&self.db.lock().unwrap(), id)
@@ -1010,6 +1039,21 @@ fn a_database_from_before_a_migration_keeps_its_data_and_is_updated_once() {
             let (store, _) = Store::open(&path).unwrap();
             assert_eq!(store.workspaces().unwrap()[0].path, "/project");
             assert_eq!(store.pulls().unwrap(), []);
+            assert_eq!(store.search_key().unwrap(), None);
         }
     }
+}
+
+#[test]
+fn one_search_key_is_kept_until_it_is_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ox.db");
+    let (store, _) = Store::open(&path).unwrap();
+    store.save_search_key("old").unwrap();
+    store.save_search_key("new").unwrap();
+    drop(store);
+    let (store, _) = Store::open(&path).unwrap();
+    assert_eq!(store.search_key().unwrap().unwrap(), "new");
+    store.remove_search_key().unwrap();
+    assert_eq!(store.search_key().unwrap(), None);
 }

@@ -1,6 +1,6 @@
 // The settings while they are open: which models and efforts the user picks from
-// and child sessions can run on, what pairs a device, and where other devices can
-// open the page. No DOM here.
+// and child sessions can run on, whether agents have a key to search the web with,
+// what pairs a device, and where other devices can open the page. No DOM here.
 
 import type { Offered } from "./offer";
 import type { AgentId } from "./session";
@@ -28,10 +28,21 @@ export type Chosen = {
   error: string | null;
 };
 
+/** The user's key for Brave Search, which the page never sees. */
+export type SearchKey = {
+  /** Whether oxd has one, or null until it says. */
+  saved: boolean | null;
+  /** Whether a change is on its way to oxd. */
+  saving: boolean;
+  /** Why oxd can't say, or the last change was not made. */
+  error: string | null;
+};
+
 export type Settings = {
   /** Tells one opening of the settings from the next. */
   id: number;
   chosen: Readonly<Record<Purpose, Chosen>>;
+  searchKey: SearchKey;
   pairing: Pairing;
   /** Null until the server says. */
   sharing: Sharing | null;
@@ -59,6 +70,7 @@ export function opened(id: number): Settings {
   return {
     id,
     chosen: { sessions: unread, children: unread },
+    searchKey: { saved: null, saving: false, error: null },
     pairing: { state: "asking" },
     sharing: null,
   };

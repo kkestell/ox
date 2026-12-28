@@ -698,6 +698,10 @@ public enum Request: Sendable, Equatable {
     case chooseModels(Purpose, [HarnessModel])
     case readPairing
     case unpairDevices
+    case readSearchKey
+    /// Replaces the user's key for Brave Search, once a search with it works.
+    case saveSearchKey(String)
+    case removeSearchKey
     case watchSessions
     /// Has `oxd` look at GitHub now.
     case refreshPullRequests
@@ -780,6 +784,11 @@ private struct Line: Encodable {
             try set("models", models)
         case .readPairing: try open("read_pairing")
         case .unpairDevices: try open("unpair_devices")
+        case .readSearchKey: try open("read_search_key")
+        case .saveSearchKey(let key):
+            try open("save_search_key")
+            try set("key", key)
+        case .removeSearchKey: try open("remove_search_key")
         case .watchSessions: try open("watch_sessions")
         case .refreshPullRequests: try open("refresh_pull_requests")
         case .addWorkspace(let path):
@@ -883,6 +892,8 @@ public enum Response: Sendable, Equatable {
     case skills([Skill])
     case chosenModels([HarnessModel])
     case pairing(DevicePairing)
+    /// Whether the user has a key for Brave Search.
+    case searchKey(saved: Bool)
     /// A new or changed session.
     case session(Session)
     /// These sessions were deleted for good.
@@ -937,6 +948,7 @@ struct ResponseLine: Decodable {
             case "skills": .skills(try fields.get("skills"))
             case "harness_models": .chosenModels(try fields.get("models"))
             case "pairing": .pairing(DevicePairing(code: try fields.find("code")))
+            case "search_key": .searchKey(saved: try fields.get("saved"))
             case "session": .session(try fields.get("session"))
             case "sessions_deleted": .sessionsDeleted(try fields.get("sessions", as: [Int].self).map(String.init))
             case "workspaces": .workspaces(try fields.get("workspaces"))

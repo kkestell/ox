@@ -164,8 +164,13 @@ close the browser without stopping the work.
 
 ## Web
 
-- `web_search` finds pages with Exa's free public search, without an account or a
-  key. It can keep to some domains. A search waits its turn when Exa is busy.
+- `web_search` finds pages with Brave Search, on your own key. It can keep to some
+  domains. A search waits its turn when Brave is busy.
+  - Save, replace or remove the key in Settings > Web Search, on each computer
+    that runs Ox. A new key is saved only if a search with it works.
+  - Settings show whether a key is saved, never the key. It is unencrypted in
+    Ox's database.
+  - Without a key, a search fails and tells the agent where you can add one.
 - `web_fetch` reads up to 10 MiB straight from a site. It converts HTML to
   Markdown and returns other UTF-8 text as is, in parts of up to 32 KiB.
   - It runs no scripts and reads no PDFs.
@@ -397,7 +402,8 @@ cannot message each other.
       one shown last.
     - Settings > Connection names a computer, changes its address, scans its new
       code, or removes it with its unsent drafts.
-  - Their Settings choose the same models as the web page's.
+  - Their Settings choose the same models as the web page's, and save the same
+    Brave Search key.
   - The Mac app notifies you of approvals, and of turns that end while it is in
     the background.
 

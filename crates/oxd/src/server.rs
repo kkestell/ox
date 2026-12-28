@@ -189,6 +189,10 @@ fn listed(result: anyhow::Result<Vec<HarnessModel>>) -> anyhow::Result<ResponseB
     result.map(|models| ResponseBody::HarnessModels { models })
 }
 
+fn search_key(saved: anyhow::Result<bool>) -> anyhow::Result<ResponseBody> {
+    saved.map(|saved| ResponseBody::SearchKey { saved })
+}
+
 fn contents(result: anyhow::Result<String>) -> anyhow::Result<ResponseBody> {
     result.map(|data| ResponseBody::Image { data })
 }
@@ -226,6 +230,18 @@ fn list_models(
 ) -> io::Result<Outcome> {
     later(client, streams, id, move |sessions| {
         models(sessions.list_models(&harness))
+    })
+}
+
+/// Answer request `id` once `key` is checked and saved, which delays no other request.
+fn save_search_key(
+    client: &Arc<Client>,
+    streams: Option<&Streams>,
+    id: u64,
+    key: String,
+) -> io::Result<Outcome> {
+    later(client, streams, id, move |sessions| {
+        search_key(sessions.save_search_key(&key).map(|()| true))
     })
 }
 
@@ -369,6 +385,9 @@ fn carry_out(
         }
         RequestBody::ReadPairing => client.pairing.read(),
         RequestBody::UnpairDevices => client.pairing.unpair(),
+        RequestBody::ReadSearchKey => search_key(sessions.has_search_key()),
+        RequestBody::SaveSearchKey { key } => return save_search_key(client, open, id, key),
+        RequestBody::RemoveSearchKey => search_key(sessions.remove_search_key().map(|()| false)),
         RequestBody::ListChildModels { token } => listed(sessions.child_models(&token)),
         RequestBody::Configure {
             session,

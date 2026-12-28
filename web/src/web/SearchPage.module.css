@@ -1,0 +1,51 @@
+@import "./tokens.css";
+
+.description {
+  margin: 0 0 var(--space-5);
+  color: var(--color-label-secondary);
+}
+
+.form {
+  display: flex;
+  gap: var(--space-4);
+}
+
+.form button {
+  flex: none;
+}
+
+.field {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--row-height);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-separator);
+  border-radius: var(--radius-sm);
+  background: var(--color-background);
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-body);
+}
+
+.error {
+  margin: var(--space-4) 0 0;
+  color: var(--color-error);
+  overflow-wrap: anywhere;
+}
+
+.status {
+  display: flex;
+  gap: var(--space-7);
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--row-height);
+  margin-block-start: var(--space-5);
+}
+
+.status p {
+  margin: 0;
+}
+
+.status button {
+  flex: none;
+}

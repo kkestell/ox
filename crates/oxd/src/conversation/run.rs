@@ -608,6 +608,23 @@ impl Sessions {
         self.store.choose_models(purpose, models)
     }
 
+    /// Whether the user saved a key for Brave Search.
+    pub fn has_search_key(&self) -> Result<bool> {
+        Ok(self.store.search_key()?.is_some())
+    }
+
+    /// Replace the user's key for Brave Search with `key`, once a search with it works.
+    pub fn save_search_key(&self, key: &str) -> Result<()> {
+        let key = key.trim();
+        self.web.check(key)?;
+        self.store.save_search_key(key)
+    }
+
+    /// Forget the user's key for Brave Search.
+    pub fn remove_search_key(&self) -> Result<()> {
+        self.store.remove_search_key()
+    }
+
     /// The models a child of the session whose agent holds `token` can run on.
     pub fn child_models(&self, token: &str) -> Result<Vec<HarnessModel>> {
         let (id, _) = self.holder(token)?;
@@ -750,7 +767,8 @@ impl Sessions {
             None
         };
         let turn = permit(&input, approval)?;
-        let output = self.web.run(call, || turn.ended())?;
+        let key = self.store.search_key()?;
+        let output = self.web.run(call, key.as_deref(), || turn.ended())?;
         Ok(record(&input, &turn, caller, output))
     }
 

@@ -7,14 +7,14 @@ use ox_protocol::Page;
 use super::*;
 
 /// Answers one request with each of `answers` in turn. Returns its URL and, once all are given,
-/// the requests' bodies.
-fn site(answers: Vec<Vec<u8>>) -> (String, JoinHandle<Vec<String>>) {
+/// the head, in lower case, and body of each request.
+fn site(answers: Vec<Vec<u8>>) -> (String, JoinHandle<Vec<(String, String)>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/", listener.local_addr().unwrap());
     let answer = move |answer: Vec<u8>| {
         let (mut stream, _) = listener.accept().unwrap();
         let mut reader = BufReader::new(&stream);
-        let mut length = 0;
+        let (mut head, mut length) = (String::new(), 0);
         for line in reader.by_ref().lines() {
             let line = line.unwrap().to_ascii_lowercase();
             if line.is_empty() {
@@ -23,11 +23,12 @@ fn site(answers: Vec<Vec<u8>>) -> (String, JoinHandle<Vec<String>>) {
             if let Some(given) = line.strip_prefix("content-length:") {
                 length = given.trim().parse().unwrap();
             }
+            head += &(line + "\n");
         }
         let mut body = String::new();
         reader.take(length).read_to_string(&mut body).unwrap();
         stream.write_all(&answer).unwrap();
-        body
+        (head, body)
     };
     (
         url,
@@ -48,27 +49,30 @@ fn page(kind: &str, body: impl AsRef<[u8]>) -> Vec<u8> {
     answer("200 OK", &format!("Content-Type: {kind}"), body)
 }
 
-/// An answer of Exa's whose text is `text`.
-fn exa(text: &str) -> Vec<u8> {
-    let message = serde_json::json!({"jsonrpc":"2.0", "id":1,
-        "result":{"content":[{"type":"text", "text":text}]}});
-    page(
-        "text/event-stream",
-        format!("event: message\ndata: {message}\n\n"),
-    )
+/// Brave's refusal of a search, which has `error` in it and can be asked again after `reset` seconds.
+fn refusal(status: &str, reset: u32, error: &serde_json::Value) -> Vec<u8> {
+    let body = serde_json::json!({"type":"ErrorResponse", "error":error}).to_string();
+    answer(status, &format!("X-RateLimit-Reset: {reset}, 292062"), body)
 }
 
-fn search(answers: Vec<Vec<u8>>, domains: &[&str]) -> (Result<Output, String>, Vec<String>) {
-    let (exa, asked) = site(answers);
-    let web = Web {
-        exa,
-        ..Web::default()
-    };
-    let call = WebCall::WebSearch {
+fn red(domains: &[&str]) -> WebCall {
+    WebCall::WebSearch {
         query: "red".into(),
         domains: domains.iter().copied().map(Into::into).collect(),
+    }
+}
+
+/// What a search with the key `<key>` comes to, and the head and body of each request it made.
+fn search(
+    answers: Vec<Vec<u8>>,
+    domains: &[&str],
+) -> (Result<Output, String>, Vec<(String, String)>) {
+    let (brave, asked) = site(answers);
+    let web = Web {
+        brave,
+        ..Web::default()
     };
-    let result = web.run(&call, || false);
+    let result = web.run(&red(domains), Some("<key>"), || false);
     (
         result.map_err(|error| format!("{error:#}")),
         asked.join().unwrap(),
@@ -77,7 +81,7 @@ fn search(answers: Vec<Vec<u8>>, domains: &[&str]) -> (Result<Output, String>, V
 
 fn fetch(answer: Vec<u8>, offset: Option<usize>) -> Result<Output, String> {
     let (url, _) = site(vec![answer]);
-    let result = Web::default().run(&WebCall::WebFetch { url, offset }, || false);
+    let result = Web::default().run(&WebCall::WebFetch { url, offset }, None, || false);
     result.map_err(|error| format!("{error:#}"))
 }
 
@@ -90,11 +94,13 @@ fn text(output: Output) -> (String, Option<usize>) {
 
 #[test]
 fn a_search_waits_its_turn_and_returns_the_pages() {
-    let found = r#"{"results":[
-        {"url":"https://a.example/", "title":"A", "highlights":["red", "maple"]},
-        {"url":"https://b.example/", "title":null}]}"#;
-    let busy = answer("429 Too Many Requests", "Retry-After: 0", "{}");
-    let (output, asked) = search(vec![busy, exa(found)], &["a.example"]);
+    let found = r#"{"grounding":{"generic":[
+        {"url":"https://a.example/", "title":"A", "snippets":["red", "maple"]},
+        {"url":"https://b.example/", "title":"", "snippets":[]}], "map":[]}, "sources":{}}"#;
+    let limited = serde_json::json!({"code":"RATE_LIMITED", "detail":"Too fast"});
+    let busy = refusal("429 Too Many Requests", 0, &limited);
+    let found = page("application/json", found);
+    let (output, asked) = search(vec![busy, found], &["a.example", "b.example"]);
     let page = |url: &str, title: &str, excerpt: &str| Page {
         url: url.into(),
         title: title.into(),
@@ -106,35 +112,45 @@ fn a_search_waits_its_turn_and_returns_the_pages() {
     ];
     assert_eq!(output.unwrap(), Output::Pages { pages });
     assert_eq!(asked[0], asked[1]);
-    let asked: serde_json::Value = serde_json::from_str(&asked[1]).unwrap();
-    let arguments = &asked["params"]["arguments"];
-    assert_eq!(arguments["query"], "red");
+    let (head, body) = &asked[1];
+    assert!(head.contains("x-subscription-token: <key>\n"), "{head}");
+    let body: serde_json::Value = serde_json::from_str(body).unwrap();
+    assert_eq!(body["q"], "red");
     assert_eq!(
-        arguments["includeDomains"],
-        serde_json::json!(["a.example"])
+        body["goggles"],
+        "$discard\n$boost,site=a.example\n$boost,site=b.example"
     );
 }
 
 #[test]
 fn a_search_can_find_nothing() {
-    let (output, _) = search(vec![exa(r#"{"requestId":"1", "searchTime":39.7}"#)], &[]);
+    let nothing = r#"{"grounding":{"generic":[], "map":[]}, "sources":{}}"#;
+    let (output, asked) = search(vec![page("application/json", nothing)], &[]);
     assert_eq!(output.unwrap(), Output::Pages { pages: Vec::new() });
+    assert!(!asked[0].1.contains("goggles"));
 }
 
 #[test]
 fn a_search_that_cannot_go_on_says_why() {
-    let spent = answer("429 Too Many Requests", "Retry-After: 3600", "{}");
-    let (spent, _) = search(vec![spent], &[]);
-    assert!(spent.unwrap_err().contains("Try again later"));
-    // Exa can explain itself in place of the pages.
-    let (refused, _) = search(vec![exa("The query is too long.")], &[]);
-    assert!(refused.unwrap_err().contains("The query is too long."));
-    let call = WebCall::WebSearch {
-        query: "red".into(),
-        domains: Vec::new(),
+    let refused = |status, reset, error| {
+        let (refused, _) = search(vec![refusal(status, reset, &error)], &[]);
+        refused.unwrap_err()
     };
-    let cancelled = Web::default().run(&call, || true).unwrap_err();
+    let limited = serde_json::json!({"code":"RATE_LIMITED", "detail":"Too fast"});
+    assert!(refused("429 Too Many Requests", 3600, limited).contains("Too fast"));
+    let spent = serde_json::json!({"code":"QUOTA_LIMITED", "detail":"Quota spent"});
+    assert!(refused("429 Too Many Requests", 0, spent).contains("Quota spent"));
+    let long = serde_json::json!({"code":"VALIDATION", "detail":"Unable to validate",
+        "meta":{"errors":[{"msg":"The query is too long."}]}});
+    assert!(refused("422 Unprocessable Entity", 0, long).contains("The query is too long."));
+    let (broken, _) = search(vec![answer("502 Bad Gateway", "X: x", "<html>")], &[]);
+    assert!(broken.unwrap_err().contains("502"));
+
+    let web = Web::default();
+    let cancelled = web.run(&red(&[]), Some("<key>"), || true).unwrap_err();
     assert!(cancelled.to_string().starts_with("your turn ended"));
+    let keyless = web.run(&red(&[]), None, || false).unwrap_err();
+    assert!(keyless.to_string().contains("Settings > Web Search"));
 }
 
 #[test]
@@ -157,7 +173,7 @@ fn a_page_keeps_the_section_asked_for() {
         url: asked.clone(),
         offset: None,
     };
-    let Output::Fetched { url, .. } = Web::default().run(&call, || false).unwrap() else {
+    let Output::Fetched { url, .. } = Web::default().run(&call, None, || false).unwrap() else {
         panic!("not a page");
     };
     assert_eq!(url, asked);

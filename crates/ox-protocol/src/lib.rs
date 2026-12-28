@@ -37,6 +37,8 @@
 //! {"id":10,"type":"accepted"}
 //! {"id":11,"type":"read_pairing"}
 //! {"id":11,"type":"pairing","code":"ox://mac.local:17841?fingerprint=<base64>&secret=<base64>"}
+//! {"id":23,"type":"save_search_key","key":"<key>"}
+//! {"id":23,"type":"search_key","saved":true}
 //! {"id":1,"type":"start_session","directory":"/tmp/my project","harness":"claude","settings":{"model":"claude-opus-5-5","effort":"high"},"mode":"yolo","text":"Read README.md","images":[]}
 //! {"id":1,"type":"session_started","session":42}
 //! {"id":8,"type":"configure","session":42,"setting":"effort","value":"low"}

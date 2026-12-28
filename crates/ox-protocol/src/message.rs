@@ -647,6 +647,16 @@ pub enum RequestBody {
     ReadPairing,
     /// Disconnect every device and replace the code, so that none can return without the new one.
     UnpairDevices,
+    /// Read whether the user saved a key for Brave Search, which agents search the web with. No
+    /// reply has the key itself.
+    ReadSearchKey,
+    /// Replace that key, once a search with it works. Other requests don't wait for that.
+    SaveSearchKey {
+        /// The key.
+        key: String,
+    },
+    /// Forget that key.
+    RemoveSearchKey,
     /// List the sessions, the workspaces, the usage of subscriptions and the pull requests, then
     /// report new and changed ones.
     WatchSessions,
@@ -920,6 +930,12 @@ pub enum ResponseBody {
         /// The code for the device to read, if `oxd` has a port for devices.
         code: Option<String>,
     },
+    /// Whether the user has a key for Brave Search, in answer to `ReadSearchKey`, `SaveSearchKey`
+    /// or `RemoveSearchKey`.
+    SearchKey {
+        /// Whether one is saved.
+        saved: bool,
+    },
     /// A new or changed summary.
     Session {
         /// Current session details.
@@ -1162,6 +1178,25 @@ mod tests {
         wire(
             &ResponseBody::Pairing { code: None },
             r#"{"type":"pairing","code":null}"#,
+        );
+    }
+
+    #[test]
+    fn the_search_key_has_its_wire_form() {
+        wire(&RequestBody::ReadSearchKey, r#"{"type":"read_search_key"}"#);
+        wire(
+            &RequestBody::SaveSearchKey {
+                key: "<key>".into(),
+            },
+            r#"{"type":"save_search_key","key":"<key>"}"#,
+        );
+        wire(
+            &RequestBody::RemoveSearchKey,
+            r#"{"type":"remove_search_key"}"#,
+        );
+        wire(
+            &ResponseBody::SearchKey { saved: true },
+            r#"{"type":"search_key","saved":true}"#,
         );
     }
 

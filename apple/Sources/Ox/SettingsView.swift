@@ -3,9 +3,9 @@ import OxKit
 import SwiftUI
 
 // SettingsView is the Settings window: a tab for the models of each purpose,
-// and one that shows the code a device scans to pair with this Mac and
-// unpairs every device. It asks oxd for what it shows whenever the link comes
-// up while it is open.
+// one for the key to search the web with, and one that shows the code a device
+// scans to pair with this Mac and unpairs every device. It asks oxd for what
+// it shows whenever the link comes up while it is open.
 struct SettingsView: View {
     let store: Store
 
@@ -13,6 +13,7 @@ struct SettingsView: View {
         TabView {
             Tab(Purpose.sessions.title, systemImage: "cpu") { models(.sessions) }
             Tab(Purpose.children.title, systemImage: "arrow.turn.down.right") { models(.children) }
+            Tab(SearchSettings.title, systemImage: "globe") { SearchSettings(store: store).frame(width: 480, height: 320) }
             Tab("Devices", systemImage: "laptopcomputer.and.iphone") {
                 Form { devices }
                     .settingsTab()

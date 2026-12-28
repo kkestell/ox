@@ -67,6 +67,7 @@ private enum Pending: Equatable {
     case models(String)
     case skills
     case pairing
+    case searchKey
     // chat is the session's send, configuration, or Stop.
     case chat(String)
     // followUp is the session's follow-up edit or removal.
@@ -228,6 +229,8 @@ public final class Store {
     public private(set) var skills: Loaded<[Skill]>?
     // pairing is how devices pair with oxd, as of its last reply.
     public private(set) var pairing: Loaded<DevicePairing>?
+    // searchKey is the key agents search the web with, as the settings show it.
+    public private(set) var searchKey = SearchKey()
     // section is the part of the session list the sidebar shows.
     public var section: SidebarSection = .workspaces
     // sidebarTop is the ID of the row at the top of the iPhone's sidebar, where
@@ -480,6 +483,7 @@ public final class Store {
         case .models(let harness): settleModels(harness, outcome)
         case .skills: settleSkills(outcome)
         case .pairing: settlePairing(outcome)
+        case .searchKey: settleSearchKey(outcome)
         case .chat(let id): settleChat(id, outcome)
         case .followUp(let id): settleFollowUp(id, outcome)
         case .aside(let title): settleAside(title, outcome)
@@ -734,6 +738,33 @@ public final class Store {
         case .reply(.failure(let message)): pairing = .failed(message)
         default: break
         }
+    }
+
+    // loadSearchKey asks oxd whether it has a key to search the web with, when
+    // the link is up and no request is pending.
+    public func loadSearchKey() {
+        if !asking(.searchKey) { ask(.readSearchKey, for: .searchKey) }
+    }
+
+    // saveSearchKey has oxd check key and then keep it in place of any before.
+    public func saveSearchKey(_ key: String) { changeSearchKey(.saveSearchKey(key)) }
+
+    public func removeSearchKey() { changeSearchKey(.removeSearchKey) }
+
+    private func changeSearchKey(_ request: Request) {
+        guard !asking(.searchKey), ask(request, for: .searchKey) else { return }
+        searchKey.saving = true
+        searchKey.error = nil
+    }
+
+    private func settleSearchKey(_ outcome: Outcome) {
+        switch outcome {
+        case .reply(.searchKey(let saved)): searchKey = SearchKey(saved: saved)
+        case .reply(.failure(let message)): searchKey.error = message
+        case .lost: if searchKey.saving { searchKey.error = lostConnection }
+        default: break
+        }
+        searchKey.saving = false
     }
 
     // offeredSkills are the skills the session's draft completes to.

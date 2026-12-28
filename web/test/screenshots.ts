@@ -537,6 +537,8 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await capture("31-settings", allow("Reflect test/reflect"));
   await childSessions.click();
   await capture("31b-child-sessions", effort("High"));
+  await settings.getByRole("button", { name: "Web Search" }).click();
+  await capture("31c-web-search", settings.getByText("No key is saved"));
   await settings.getByRole("button", { name: "Devices" }).click();
   await settings.getByText("Off").waitFor({ state: "attached" });
   await capture("32-devices", settings.getByRole("img"));
