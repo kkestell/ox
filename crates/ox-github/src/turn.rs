@@ -31,8 +31,6 @@ pub fn see(
     };
     Seen {
         url: pull.url.clone(),
-        repository: pull.repository.name_with_owner.clone(),
-        number: pull.number,
         title: pull.title.clone(),
         // GitHub's own name for an account that was deleted.
         author: author.unwrap_or("ghost").into(),

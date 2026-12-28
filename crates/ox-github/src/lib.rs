@@ -42,10 +42,6 @@ pub struct Account {
 pub struct Seen {
     /// Its address, which names it.
     pub url: String,
-    /// Its repository, as `owner/name`.
-    pub repository: String,
-    /// Its number in the repository.
-    pub number: u64,
     /// Its title.
     pub title: String,
     /// The login of the account that opened it.

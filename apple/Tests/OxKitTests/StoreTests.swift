@@ -572,7 +572,7 @@ private final class ShownFiles {
 
         func pull(_ number: Int, _ group: String, as account: String = "me", session: Int? = nil) -> [String: Any] {
             [
-                "url": "https://github.com/o/r/pull/\(number)", "repository": "o/r", "number": number,
+                "url": "https://github.com/o/r/pull/\(number)",
                 "title": "Change \(number)", "author": "me", "account": account, "group": group,
                 "reason": "A check failed.", "session": session as Any? ?? NSNull(),
             ]

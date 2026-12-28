@@ -173,9 +173,6 @@ export type PullRequestGroup =
 export type PullRequest = {
   /** Its address, which with the account names it. */
   url: string;
-  /** Its repository, as `owner/name`. */
-  repository: string;
-  number: number;
   title: string;
   /** The login of the account that opened it. */
   author: string;

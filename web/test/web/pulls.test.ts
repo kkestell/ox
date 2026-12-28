@@ -4,8 +4,6 @@ import { needing, pullGroups, pullName } from "../../src/web/pulls";
 
 const pull = (number: number, group: PullRequestGroup): PullRequest => ({
   url: `https://github.com/o/r/pull/${number}`,
-  repository: "o/r",
-  number,
   title: `Change ${number}`,
   author: "me",
   account: "me",
@@ -18,11 +16,11 @@ test("the groups that have any show in order, each in the order told", () => {
   const pulls = [pull(1, "waiting"), pull(3, "fix"), pull(2, "fix")];
   const shown = pullGroups(pulls).map(({ group, pulls }) => [
     group,
-    pulls.map(({ number }) => number),
+    pulls.map(({ title }) => title),
   ]);
   expect(shown).toEqual([
-    ["fix", [3, 2]],
-    ["waiting", [1]],
+    ["fix", ["Change 3", "Change 2"]],
+    ["waiting", ["Change 1"]],
   ]);
 });
 

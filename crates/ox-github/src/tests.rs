@@ -31,10 +31,10 @@ fn review(login: &str, state: &str, minute: u8) -> Value {
 
 /// Alice's pull request, last pushed to at minute 10 and ready to merge.
 fn overview() -> Value {
-    json!({"id": "PR_7", "url": URL, "number": 7, "title": "Fix it", "state": "OPEN",
+    json!({"id": "PR_7", "url": URL, "title": "Fix it", "state": "OPEN",
         "updatedAt": at(10), "isDraft": false, "headRefOid": "new", "mergeStateStatus": "CLEAN",
         "reviewDecision": null, "author": {"login": "alice"},
-        "repository": {"nameWithOwner": "o/r"}, "reviewRequests": {"totalCount": 0},
+        "reviewRequests": {"totalCount": 0},
         "reviewThreads": {"nodes": []}, "statusCheckRollup": null})
 }
 
@@ -43,6 +43,7 @@ fn details() -> Value {
         "latestOpinionatedReviews": {"nodes": []}, "comments": {"nodes": []},
         "reviewThreads": {"nodes": []},
         "commits": {"nodes": [{"commit": {"committedDate": at(10)}}]},
+        "timelineItems": {"nodes": []},
         "statusCheckRollup": null})
 }
 
@@ -204,11 +205,23 @@ fn an_agent_hears_each_piece_of_news_once() {
     let (text, told) = news(bad("one"), json!({}), &told).unwrap();
     assert_eq!(text, "A check failed. It conflicts with its base branch.");
     assert_eq!(news(bad("one"), json!({}), &told), None);
-    let (_, told) = news(bad("two"), json!({}), &told).unwrap();
-    assert!(!told.ended);
-    let (text, told) = news(json!({"state": "MERGED"}), json!({}), &told).unwrap();
-    assert_eq!(text, "It was merged.");
-    assert!(told.ended);
+    news(bad("two"), json!({}), &told).unwrap();
+}
+
+#[test]
+fn an_agent_hears_that_its_pull_request_ended_unless_the_user_ended_it() {
+    let end = |state, login| {
+        let by = json!({"timelineItems": {"nodes": [{"actor": {"login": login}}]}});
+        let happened = seen("alice", None, json!({"state": state}), by).happened;
+        let happened = happened.unwrap();
+        assert!(happened.ended);
+        happened.since(&Told::default()).map(|(text, _)| text)
+    };
+    assert_eq!(end("MERGED", "bob").unwrap(), "It was merged.");
+    let closed = "It was closed without being merged.";
+    assert_eq!(end("CLOSED", "bob").unwrap(), closed);
+    assert_eq!(end("MERGED", "alice"), None);
+    assert_eq!(end("CLOSED", "alice-work"), None);
 }
 
 #[test]

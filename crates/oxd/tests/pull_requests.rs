@@ -36,18 +36,19 @@ esac
     fs::set_permissions(gh, Permissions::from_mode(0o755)).unwrap();
 }
 
-/// Has GitHub show alice's pull request with `comments`, last changed at `minute`.
+/// Has GitHub show alice's pull request with `comments`, last changed at `minute`. If it isn't
+/// open, bob closed it.
 fn publish(paths: &Paths, minute: u8, state: &str, comments: &[Value]) {
     let updated = format!("2026-12-01T10:{minute:02}:00Z");
-    let pull = json!({"id":"PR_7", "url":URL, "number":7, "title":"Fix it", "state":state,
+    let pull = json!({"id":"PR_7", "url":URL, "title":"Fix it", "state":state,
         "updatedAt":updated, "isDraft":false, "headRefOid":"new", "mergeStateStatus":"CLEAN",
-        "reviewDecision":null, "author":{"login":"alice"}, "repository":{"nameWithOwner":"o/r"},
+        "reviewDecision":null, "author":{"login":"alice"},
         "reviewRequests":{"totalCount":0}, "reviewThreads":{"nodes":[]},
         "statusCheckRollup":null});
     let none = json!({"nodes":[]});
     let details = json!({"reviews":none, "mine":none, "latestOpinionatedReviews":none,
         "comments":{"nodes":comments}, "reviewThreads":none, "commits":none,
-        "statusCheckRollup":null});
+        "timelineItems":{"nodes":[{"actor":{"login":"bob"}}]}, "statusCheckRollup":null});
     // Ahead of the overview that has oxd read them.
     let write = |name: &str, answer: Value| {
         let next = paths.state().join("next");
@@ -96,8 +97,6 @@ fn the_agent_that_opened_a_pull_request_hears_its_news() {
     agent.call("shell", &create).unwrap();
     let pull = PullRequest {
         url: URL.into(),
-        repository: "o/r".into(),
-        number: 7,
         title: "Fix it".into(),
         author: "alice".into(),
         account: "alice".into(),

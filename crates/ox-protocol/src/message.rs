@@ -1879,8 +1879,6 @@ mod tests {
             ResponseBody::PullRequests {
                 pulls: vec![PullRequest {
                     url: "https://github.com/o/r/pull/7".into(),
-                    repository: "o/r".into(),
-                    number: 7,
                     title: "Fix it".into(),
                     author: "bob".into(),
                     account: "alice".into(),
@@ -1890,7 +1888,7 @@ mod tests {
                 }],
                 problems: vec!["No network".into()],
             },
-            r#"{"id":1,"type":"pull_requests","pulls":[{"url":"https://github.com/o/r/pull/7","repository":"o/r","number":7,"title":"Fix it","author":"bob","account":"alice","group":"review","reason":"Review requested.","session":42}],"problems":["No network"]}"#,
+            r#"{"id":1,"type":"pull_requests","pulls":[{"url":"https://github.com/o/r/pull/7","title":"Fix it","author":"bob","account":"alice","group":"review","reason":"Review requested.","session":42}],"problems":["No network"]}"#,
         );
     }
 

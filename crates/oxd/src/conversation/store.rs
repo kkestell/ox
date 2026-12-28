@@ -78,14 +78,38 @@ CREATE INDEX untaken ON images(inbox);
 CREATE TABLE chosen_models (purpose TEXT PRIMARY KEY, models TEXT NOT NULL) STRICT, WITHOUT ROWID;
 -- Where the user starts sessions, with what they call each if not by its folder's name.
 CREATE TABLE workspaces (path TEXT PRIMARY KEY, name TEXT) STRICT, WITHOUT ROWID;
+INSERT INTO sqlite_sequence VALUES ('sessions', 0);";
+
+/// What changed the format of `SCHEMA` since, in order, each with the `user_version` of a database
+/// that has it. Add to the end, and change none that was installed: each runs once in every
+/// database, new ones too. A database from before the first has a lower version or none.
+const MIGRATIONS: [(i64, &str); 1] = [(
+    25,
+    "
 -- The pull requests that agents opened, until they are merged or closed, by address, with what
 -- each agent was told of its own.
 CREATE TABLE pull_requests (
     url TEXT PRIMARY KEY,
     session INTEGER NOT NULL REFERENCES sessions(id),
     told TEXT NOT NULL
-) STRICT, WITHOUT ROWID;
-INSERT INTO sqlite_sequence VALUES ('sessions', 0);";
+) STRICT, WITHOUT ROWID;",
+)];
+
+/// Bring the format of the database up to date.
+fn migrate(db: &Connection) -> Result<()> {
+    if !db.prepare("SELECT 1 FROM sqlite_schema")?.exists([])? {
+        db.execute_batch(SCHEMA)?;
+    }
+    let current: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    for (version, change) in MIGRATIONS {
+        if version > current {
+            db.execute_batch(change)
+                .with_context(|| format!("updating ox.db to version {version}"))?;
+            db.pragma_update(None, "user_version", version)?;
+        }
+    }
+    Ok(())
+}
 
 pub(super) struct Store {
     path: PathBuf,
@@ -277,6 +301,11 @@ fn add(db: &Connection, id: i64, message: &Message<ImageData>, queued: bool) -> 
     })
 }
 
+fn drop_pull(db: &Connection, url: &str) -> Result<()> {
+    db.execute("DELETE FROM pull_requests WHERE url=?", [url])?;
+    Ok(())
+}
+
 /// Whether session `id` is paused, unless it is archived.
 fn paused(db: &Connection, id: i64) -> Result<bool> {
     let sql = "SELECT archived, paused FROM sessions WHERE id=?";
@@ -312,7 +341,7 @@ fn add_workspace(db: &Connection, path: &str) -> Result<()> {
 }
 
 impl Store {
-    /// Open the database and mark the sessions the previous `oxd` left running interrupted.
+    /// Open the database, bring its format up to date and mark the sessions the previous `oxd` left running interrupted.
     /// Returns those with messages to take, which include one to continue any work it stopped,
     /// except where the agent last failed: only a child's report or a new message tries that
     /// one again.
@@ -320,9 +349,7 @@ impl Store {
         let mut db = Connection::open(path)?;
         db.pragma_update(None, "foreign_keys", true)?;
         let tx = db.transaction()?;
-        if !tx.prepare("SELECT 1 FROM sqlite_schema")?.exists([])? {
-            tx.execute_batch(SCHEMA)?;
-        }
+        migrate(&tx)?;
         {
             let mut query = tx.prepare(
                 "SELECT id, state FROM sessions WHERE json_type(state, '$.Stopped') IS NULL",
@@ -695,7 +722,7 @@ impl Store {
         Ok(())
     }
 
-    /// The pull requests that sessions opened, until their end was told: the address of each, the
+    /// The pull requests that sessions opened, until they ended: the address of each, the
     /// session and what it was told.
     pub fn pulls(&self) -> Result<Vec<(String, i64, Told)>> {
         let db = self.db.lock().unwrap();
@@ -709,15 +736,20 @@ impl Store {
         Ok(pulls)
     }
 
+    /// Forget the pull request at `url`, which has ended.
+    pub fn drop_pull(&self, url: &str) -> Result<()> {
+        drop_pull(&self.db.lock().unwrap(), url)
+    }
+
     /// Save `message`, the news of the pull request at `url`, for session `id` to take, and that
-    /// it was `told` this. Returns whether it was: not while the session is paused or archived,
-    /// so that it hears it all at once after.
+    /// it was `told` this, or forget the pull request if there is no more to tell. Returns whether
+    /// it did: not while the session is paused or archived, so that it hears it all at once after.
     pub fn tell_pull(
         &self,
         id: i64,
         url: &str,
         message: &Message<ImageData>,
-        told: &Told,
+        told: Option<&Told>,
     ) -> Result<bool> {
         let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
@@ -726,13 +758,13 @@ impl Store {
             return Ok(false);
         }
         add(&tx, id, message, false)?;
-        if told.ended {
-            tx.execute("DELETE FROM pull_requests WHERE url=?", [url])?;
-        } else {
+        if let Some(told) = told {
             tx.execute(
                 "UPDATE pull_requests SET told=? WHERE url=?",
                 params![serde_json::to_string(told)?, url],
             )?;
+        } else {
+            drop_pull(&tx, url)?;
         }
         tx.commit()?;
         Ok(true)
@@ -940,4 +972,24 @@ fn a_session_saves_while_another_loads() {
     let loading = loading.transaction().unwrap();
     setup(&loading, id).unwrap();
     store.enqueue(id, &message, false).unwrap();
+}
+
+#[test]
+fn a_database_from_before_a_migration_keeps_its_data_and_is_updated_once() {
+    let dir = tempfile::tempdir().unwrap();
+    // One with a version from when Ox last numbered them, and one made since.
+    for version in [24, 0] {
+        let path = dir.path().join(format!("{version}.db"));
+        let old = Connection::open(&path).unwrap();
+        old.execute_batch(SCHEMA).unwrap();
+        old.pragma_update(None, "user_version", version).unwrap();
+        old.execute("INSERT INTO workspaces VALUES ('/project', NULL)", [])
+            .unwrap();
+        drop(old);
+        for _ in 0..2 {
+            let (store, _) = Store::open(&path).unwrap();
+            assert_eq!(store.workspaces().unwrap()[0].path, "/project");
+            assert_eq!(store.pulls().unwrap(), []);
+        }
+    }
 }

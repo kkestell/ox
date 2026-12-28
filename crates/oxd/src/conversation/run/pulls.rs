@@ -139,12 +139,18 @@ impl Sessions {
         for (url, session, told) in &opened {
             let views = views.lock().unwrap();
             // Only the account that opened it says what happened.
-            let news = views.iter().find_map(|(login, view)| {
+            let happened = views.iter().find_map(|(login, view)| {
                 let seen = view.seen.iter().find(|seen| seen.url == *url)?;
-                Some((login.clone(), seen.happened.as_ref()?.since(told)?))
+                Some((login.clone(), seen.happened.clone()?))
             });
             drop(views);
-            let Some((account, (text, told))) = news else {
+            let Some((account, happened)) = happened else {
+                continue;
+            };
+            let Some((text, told)) = happened.since(told) else {
+                if happened.ended {
+                    self.store.drop_pull(url)?;
+                }
                 continue;
             };
             let message = Message {
@@ -156,7 +162,8 @@ impl Sessions {
                 images: Vec::new(),
                 skill: None,
             };
-            if self.store.tell_pull(*session, url, &message, &told)? {
+            let told = (!happened.ended).then_some(&told);
+            if self.store.tell_pull(*session, url, &message, told)? {
                 self.wake(*session);
             }
         }
@@ -173,12 +180,9 @@ impl Sessions {
         for (account, view) in views {
             pulls.extend(view.seen.iter().filter_map(|seen| {
                 let turn = seen.turn.clone()?;
-                let mut opened = opened.iter().filter(|_| seen.happened.is_some());
-                let session = opened.find(|(url, ..)| *url == seen.url);
+                let session = opened.iter().find(|(url, ..)| *url == seen.url);
                 Some(PullRequest {
                     url: seen.url.clone(),
-                    repository: seen.repository.clone(),
-                    number: seen.number,
                     title: seen.title.clone(),
                     author: seen.author.clone(),
                     account: account.clone(),

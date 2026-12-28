@@ -70,7 +70,6 @@ async function installGitHub(root: string) {
   const pull = (number: number, title: string, rest: object = {}) => ({
     id: `PR_${number}`,
     url: `https://github.com/railway/stock/pull/${number}`,
-    number,
     title,
     state: "OPEN",
     updatedAt: "2026-01-01T11:00:00Z",
@@ -79,7 +78,6 @@ async function installGitHub(root: string) {
     mergeStateStatus: "CLEAN",
     reviewDecision: null,
     author: { login: "alice" },
-    repository: { nameWithOwner: "railway/stock" },
     reviewRequests: { totalCount: 0 },
     reviewThreads: list(),
     statusCheckRollup: null,
@@ -92,6 +90,7 @@ async function installGitHub(root: string) {
     comments: list(),
     reviewThreads: list(),
     commits: list(),
+    timelineItems: list(),
     statusCheckRollup: null,
   };
   const comment = {

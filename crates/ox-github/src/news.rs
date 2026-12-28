@@ -14,8 +14,10 @@ pub struct Happened {
     head: String,
     failing: bool,
     conflicting: bool,
-    /// Whether it was merged or else closed, once it was either.
-    merged: Option<bool>,
+    /// Whether it was merged or closed, after which there is no more news.
+    pub ended: bool,
+    /// How it ended, if another than the user's accounts ended it.
+    end: Option<&'static str>,
 }
 
 /// What an agent was told of its pull request. The default is nothing.
@@ -27,12 +29,10 @@ pub struct Told {
     failed: Option<String>,
     /// The commit it heard has conflicts.
     conflicted: Option<String>,
-    /// Whether it heard that the pull request was merged or closed, after which there is no news.
-    pub ended: bool,
 }
 
-/// Whether one with this association to the repository can write to it, so that an agent may act
-/// on what they say. On a public one, anybody can comment.
+/// Whether one with this association belongs to the repository or its organization, so that an
+/// agent may act on what they say. On a public one, anybody can comment.
 fn trusted(association: &str) -> bool {
     matches!(association, "OWNER" | "MEMBER" | "COLLABORATOR")
 }
@@ -68,13 +68,21 @@ impl Happened {
         });
         let mut events: Vec<_> = reviews.chain(comments).collect();
         events.sort();
+        let closed = details.timeline_items.nodes.last();
+        let closed = closed.and_then(|closed| closed.actor.as_ref());
+        let end = match &*pull.state {
+            "OPEN" => None,
+            "MERGED" => Some("It was merged."),
+            _ => Some("It was closed without being merged."),
+        };
         let rollup = pull.status_check_rollup.as_ref();
         Self {
             events,
             head: pull.head_ref_oid.clone(),
             failing: rollup.is_some_and(|rollup| matches!(&*rollup.state, "FAILURE" | "ERROR")),
             conflicting: pull.merge_state_status == "DIRTY",
-            merged: (pull.state != "OPEN").then(|| pull.state == "MERGED"),
+            ended: end.is_some(),
+            end: end.filter(|_| closed.is_none_or(other)),
         }
     }
 
@@ -93,14 +101,8 @@ impl Happened {
                 }
             }
         }
-        if let Some(merged) = self.merged {
-            now.ended = true;
-            news.push(if merged {
-                "It was merged."
-            } else {
-                "It was closed without being merged."
-            });
-        } else {
+        news.extend(self.end);
+        if !self.ended {
             if self.failing && now.failed.as_ref() != Some(&self.head) {
                 now.failed = Some(self.head.clone());
                 news.push("A check failed.");

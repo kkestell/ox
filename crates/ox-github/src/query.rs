@@ -11,8 +11,8 @@ use serde_json::{Map, Value, json};
 /// Whatever changes about a pull request shows in this.
 const OVERVIEW: &str = "
 fragment overview on PullRequest{
-  id url number title state updatedAt isDraft headRefOid mergeStateStatus reviewDecision
-  author{login} repository{nameWithOwner} reviewRequests{totalCount}
+  id url title state updatedAt isDraft headRefOid mergeStateStatus reviewDecision
+  author{login} reviewRequests{totalCount}
   reviewThreads(first:100){nodes{isResolved}}
   statusCheckRollup{state contexts(first:1){
     checkRunCountsByState{state count} statusContextCountsByState{state count}}}}";
@@ -27,7 +27,8 @@ fragment details on PullRequest{
   comments(last:30){nodes{...comment}}
   reviewThreads(first:100){nodes{isResolved
     first:comments(first:1){nodes{...comment}} last:comments(last:1){nodes{...comment}}}}
-  commits(last:1){nodes{commit{committedDate}}}}";
+  commits(last:1){nodes{commit{committedDate}}}
+  timelineItems(last:1,itemTypes:CLOSED_EVENT){nodes{...on ClosedEvent{actor{login}}}}}";
 
 /// A list as GitHub gives one.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -58,7 +59,6 @@ impl Actor {
 pub struct Overview {
     pub id: String,
     pub url: String,
-    pub number: u64,
     pub title: String,
     pub state: String,
     updated_at: String,
@@ -67,16 +67,9 @@ pub struct Overview {
     pub merge_state_status: String,
     pub review_decision: Option<String>,
     pub author: Option<Actor>,
-    pub repository: Repository,
     pub review_requests: Total,
     review_threads: Nodes<Value>,
     pub status_check_rollup: Option<Rollup>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Repository {
-    pub name_with_owner: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -100,6 +93,8 @@ pub struct Details {
     pub comments: Nodes<Comment>,
     pub review_threads: Nodes<Thread>,
     pub commits: Nodes<Committed>,
+    /// The last time it was closed, as merging it does too.
+    pub timeline_items: Nodes<Closed>,
     pub status_check_rollup: Option<Checks>,
 }
 
@@ -159,6 +154,11 @@ pub struct Committed {
 #[serde(rename_all = "camelCase")]
 pub struct Dated {
     pub committed_date: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Closed {
+    pub actor: Option<Actor>,
 }
 
 #[derive(Clone, Debug, Deserialize)]

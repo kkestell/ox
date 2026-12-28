@@ -309,6 +309,17 @@ test("leaving a session releases its watch, even for an address nothing is liste
   expect(page.commands().slice(4)).toEqual([watch("a")]);
 });
 
+test("the pull requests are looked for as they show, on a page that opens on them too", () => {
+  const refresh: Command = { type: "pullRequests.refresh" };
+  const page = new Page("/pulls");
+  expect(page.commands()).toEqual([]);
+  page.connect(snapshot());
+  expect(page.commands()).toEqual([refresh]);
+  page.model.navigate({ kind: "none" });
+  page.model.navigate({ kind: "pulls" });
+  expect(page.commands()).toEqual([refresh, refresh]);
+});
+
 test("a deleted session takes what was unsent to it, and the page leaves it", () => {
   const page = new Page("/session/a");
   const child = { ...summary("kid"), parent: "a", label: "Kid" };

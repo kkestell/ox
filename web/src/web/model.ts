@@ -312,6 +312,7 @@ export class Model {
     this.set({ server });
     if (message.type === "snapshot") {
       this.surveying = "";
+      if (this.state.route.kind === "pulls") void this.refreshPullRequests();
       // What the last connection left unanswered.
       if (this.state.drafts.size > 0) this.askModels();
       this.settleDrafts();

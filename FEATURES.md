@@ -358,11 +358,12 @@ cannot message each other.
 - A pull request belongs to the session whose agent opened it with `gh pr create`
   in a shell command. Its title opens that session, or GitHub if there is none.
 - The agent that opened a pull request hears what happens to it: a review, a
-  comment, a failed check, a conflict with its base branch, or that it was merged
-  or closed. An idle agent takes it up in a new turn, and one at work hears it
+  comment, a failed check, a conflict with its base branch, or that someone else
+  merged or closed it. An idle agent takes it up in a new turn, and one at work hears it
   during its turn.
-  - It hears only of people who can write to the repository, and of reviews by
-    bots, never of your own accounts.
+  - It hears only of the repository's collaborators and its organization's
+    members, and of reviews by bots. It never hears of what your own accounts do,
+    which your agents work as.
   - A session you stopped or archived hears it once you go on with it.
   - The turn counts as yours: the session is unread when it ends.
 
@@ -416,6 +417,7 @@ cannot message each other.
   - The iPhone app pairs by scanning the code.
 - Keep conversation history, session settings, and pending inputs in SQLite.
   Override the state and data directories with `OX_STATE_DIR` and `OX_DATA_DIR`.
+- After an update, oxd brings its database up to date by itself as it starts.
 - Park idle agents to release resources and restart them on the next input.
   The default timeout is ten minutes; `oxd --park-after` takes milliseconds.
 - Keep independent sessions usable when an agent fails or stalls.
