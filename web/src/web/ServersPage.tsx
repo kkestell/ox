@@ -163,7 +163,10 @@ function Editor({
             Remove…
           </Button>
         )}
-        <Button onClick={onDone}>Cancel</Button>
+        {/* Leaving wouldn't stop the check, which saves the server. */}
+        <Button disabled={checking} onClick={onDone}>
+          Cancel
+        </Button>
         <Button type="submit" variant="prominent" disabled={busy || blank}>
           {checking ? "Checking…" : "Save"}
         </Button>

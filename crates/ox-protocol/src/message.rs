@@ -1236,7 +1236,7 @@ mod tests {
             &RequestBody::McpServers(McpServersRequest::Save {
                 replaces: Some(name()),
                 server: McpServerDraft {
-                    name: name(),
+                    name: "github".into(),
                     command: "npx".into(),
                     args: vec!["-y".into()],
                     env: env

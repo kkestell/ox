@@ -36,8 +36,8 @@ pub struct McpServerInfo {
 /// An MCP server to save.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpServerDraft {
-    /// Its name.
-    pub name: ServerName,
+    /// Its name as the user typed it. Refused unless it is a [`ServerName`].
+    pub name: String,
     /// The program, by its path or its name on the search path.
     pub command: String,
     /// The program's arguments.

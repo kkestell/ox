@@ -131,7 +131,10 @@ private struct McpServerEditor: View {
                         }
                 }
             }
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            ToolbarItem(placement: .cancellationAction) {
+                // Leaving wouldn't stop the check, which saves the server.
+                Button("Cancel") { dismiss() }.disabled(submitted && state.changing)
+            }
             ToolbarItem(placement: .confirmationAction) {
                 Button(submitted && state.changing ? "Checking…" : "Save") {
                     submitted = true

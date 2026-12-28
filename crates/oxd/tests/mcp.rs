@@ -25,7 +25,7 @@ fn name(name: &str) -> ServerName {
 fn probe(called: &str, token: Option<&str>) -> McpServerDraft {
     let server = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mcp/server");
     McpServerDraft {
-        name: name(called),
+        name: called.into(),
         command: "sh".into(),
         args: vec![server.display().to_string()],
         env: BTreeMap::from([("TOKEN".into(), token.map(Into::into))]),
@@ -119,6 +119,8 @@ fn text(result: &Value) -> &str {
 fn a_server_is_saved_once_it_starts_and_keeps_the_values_no_one_sees() {
     let (_dir, paths) = roots();
     let _daemon = scripted(&paths, &[]);
+    let refused = save(&paths, None, probe("my_server", Some("red"))).unwrap_err();
+    assert!(refused.contains("hyphens"), "{refused}");
     let absent = McpServerDraft {
         command: "absent".into(),
         ..probe("probe", Some("red"))

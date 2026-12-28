@@ -720,6 +720,7 @@ impl Store {
         replaces: Option<&ServerName>,
         draft: McpServerDraft,
     ) -> Result<McpServer> {
+        let name = ServerName::try_from(draft.name).map_err(anyhow::Error::msg)?;
         let mut servers = mcp_servers(&self.db.lock().unwrap())?;
         let old = replaces.map(|name| {
             let old = servers.iter().position(|(server, _)| server.name == *name);
@@ -727,15 +728,15 @@ impl Store {
             anyhow::Ok(servers.remove(old).0)
         });
         let kept = old.transpose()?.map(|old| old.env).unwrap_or_default();
-        let taken = servers.iter().any(|(server, _)| server.name == draft.name);
-        ensure!(!taken, "there already is a server {}", draft.name.as_str());
+        let taken = servers.iter().any(|(server, _)| server.name == name);
+        ensure!(!taken, "there already is a server {}", name.as_str());
         let env = draft.env.into_iter().map(|(name, value)| {
             let value = value.or_else(|| kept.get(&name).cloned());
             let value = value.with_context(|| format!("{name} has no value"))?;
             Ok((name, value))
         });
         Ok(McpServer {
-            name: draft.name,
+            name,
             command: draft.command,
             args: draft.args,
             env: env.collect::<Result<_>>()?,
