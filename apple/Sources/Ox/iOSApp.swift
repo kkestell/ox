@@ -10,159 +10,235 @@ private let logger = Logger(subsystem: "com.kkestell.ox", category: "pairing")
 
 @main
 struct OxPhoneApp: App {
-    @State private var pairing = SavedPairing.load()
+    // The folder has a Mac's name in it from when only those ran oxd, and
+    // holds saved drafts.
+    @State private var computers = Computers(
+        keeper: Self.keeper, folder: .applicationSupportDirectory.appending(path: "macs"), defaults: .standard)
 
     var body: some Scene {
-        WindowGroup {
-            Group {
-                if let pairing {
-                    ConnectedView(pairing: pairing, save: save)
-                        .id(pairing)
-                } else {
-                    ContentUnavailableView {
-                        Label("Connect to Mac", systemImage: "desktopcomputer")
-                    } description: {
-                        Text("Scan the code in Ox Settings on your Mac.")
-                    } actions: {
-                        if DataScannerViewController.isSupported {
-                            ScanButton(found: save).buttonStyle(.borderedProminent)
-                        }
-                    }
-                }
-            }
-        }
+        WindowGroup { RootView(computers: computers) }
     }
 
-    private func save(_ new: Pairing) {
-        SavedPairing.save(new)
-        pairing = new
+    // A simulator has no camera to scan with, so there the pairings can come
+    // from the codes the -pairing launch argument gives, one or more with
+    // spaces between.
+    private static var keeper: any PairingKeeper {
+        #if targetEnvironment(simulator)
+        if let codes = UserDefaults.standard.string(forKey: "pairing") { return LaunchPairings(codes: codes) }
+        #endif
+        return Keychain()
     }
 }
 
-// SavedPairing is the pairing the iPhone keeps, in a Keychain item that stays
-// on this device.
-private enum SavedPairing {
-    private static var item: [CFString: Any] {
-        [kSecClass: kSecClassGenericPassword, kSecAttrService: "com.kkestell.ox", kSecAttrAccount: "pairing"]
-    }
+// Keychain keeps each pairing in an item that stays on this device. Items are
+// told apart by the pairing they hold: the account of one is only a unique
+// string, and in the oldest it is not the pairing's ID.
+private struct Keychain: PairingKeeper {
+    private let service: [CFString: Any] = [
+        kSecClass: kSecClassGenericPassword, kSecAttrService: "com.kkestell.ox",
+    ]
 
-    // load returns the saved pairing. In a simulator, which has no camera to
-    // scan with, it is the pairing in the code the -pairing launch argument
-    // gives.
-    static func load() -> Pairing? {
-        #if targetEnvironment(simulator)
-        if let code = UserDefaults.standard.string(forKey: "pairing") { return Pairing(code: code) }
-        #endif
-        var found: CFTypeRef?
-        let query = item.merging([kSecReturnData: true]) { $1 }
-        guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess, let data = found as? Data else {
-            return nil
-        }
-        return try? JSONDecoder().decode(Pairing.self, from: data)
-    }
+    func load() -> [Pairing] { items().map(\.pairing) }
 
-    static func save(_ pairing: Pairing) {
+    func save(_ pairing: Pairing) {
         guard let data = try? JSONEncoder().encode(pairing) else { return }
-        var status = SecItemUpdate(item as CFDictionary, [kSecValueData: data] as CFDictionary)
-        if status == errSecItemNotFound {
-            let added = item.merging([
+        let status: OSStatus
+        if let account = account(of: pairing.id) {
+            status = SecItemUpdate(item(account) as CFDictionary, [kSecValueData: data] as CFDictionary)
+        } else {
+            let added = item(pairing.id).merging([
                 kSecValueData: data, kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
             ]) { $1 }
             status = SecItemAdd(added as CFDictionary, nil)
         }
         if status != errSecSuccess { logger.error("the pairing was not saved: Keychain error \(status)") }
     }
+
+    func remove(_ id: String) {
+        guard let account = account(of: id) else { return }
+        let status = SecItemDelete(item(account) as CFDictionary)
+        if status != errSecSuccess { logger.error("the pairing was not removed: Keychain error \(status)") }
+    }
+
+    private func item(_ account: String) -> [CFString: Any] { service.merging([kSecAttrAccount: account]) { $1 } }
+
+    private func account(of id: String) -> String? { items().first { $0.pairing.id == id }?.account }
+
+    private func items() -> [(account: String, pairing: Pairing)] {
+        var found: CFTypeRef?
+        let query = service.merging([
+            kSecMatchLimit: kSecMatchLimitAll, kSecReturnAttributes: true, kSecReturnData: true,
+        ]) { $1 }
+        let status = SecItemCopyMatching(query as CFDictionary, &found)
+        guard status == errSecSuccess, let items = found as? [[CFString: Any]] else {
+            if status != errSecItemNotFound { logger.error("the pairings were not read: Keychain error \(status)") }
+            return []
+        }
+        return items.compactMap { item in
+            guard let account = item[kSecAttrAccount] as? String, let data = item[kSecValueData] as? Data,
+                  let pairing = try? JSONDecoder().decode(Pairing.self, from: data)
+            else { return nil }
+            return (account, pairing)
+        }
+    }
 }
 
-private struct ConnectedView: View {
+#if targetEnvironment(simulator)
+// LaunchPairings are the pairings a launch argument gives, for that launch.
+private struct LaunchPairings: PairingKeeper {
+    let codes: String
+
+    func load() -> [Pairing] { codes.split(separator: " ").compactMap { Pairing(code: String($0)) } }
+    func save(_: Pairing) {}
+    func remove(_: String) {}
+}
+#endif
+
+// RootView is the shown computer's sessions, or the way to pair with a first
+// computer. It reports to computers how much of the app the user sees.
+private struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
-    @State private var store: Store
     @State private var addition = WorkspaceAddition()
     @State private var showingSettings = false
-    let pairing: Pairing
-    let save: (Pairing) -> Void
-
-    init(pairing: Pairing, save: @escaping (Pairing) -> Void) {
-        // Each paired Mac has its own drafts, wherever the iPhone reaches it.
-        let folder = URL.applicationSupportDirectory.appending(path: "macs/\(pairing.id)")
-        _store = State(initialValue: Store(pairing: pairing, retryDelay: .seconds(1), folder: folder))
-        self.pairing = pairing
-        self.save = save
-    }
+    @State private var addingComputer = false
+    let computers: Computers
 
     var body: some View {
-        ContentView(store: store, addition: $addition, openSettings: { showingSettings = true })
-            .sheet(isPresented: $showingSettings) {
-                PhoneSettings(store: store, pairing: pairing) { new in
-                    showingSettings = false
-                    save(new)
+        Group {
+            if let computer = computers.shown {
+                ContentView(
+                    store: computer.store, addition: $addition, computers: computers,
+                    openSettings: { showingSettings = true }, addComputer: { addingComputer = true }
+                )
+                // Another store is another window's worth of state.
+                .id(ObjectIdentifier(computer.store))
+                .sheet(isPresented: $showingSettings) {
+                    PhoneSettings(computers: computers, computer: computer) { showingSettings = false }
+                }
+                .scansCode(when: $addingComputer) { computers.pair($0) }
+            } else {
+                ContentUnavailableView {
+                    Label("Connect to a Computer", systemImage: "desktopcomputer")
+                } description: {
+                    Text("Scan the code in Ox Settings on your computer.")
+                } actions: {
+                    if DataScannerViewController.isSupported {
+                        ScanButton { computers.pair($0) }.buttonStyle(.borderedProminent)
+                    }
                 }
             }
-            .onChange(of: scenePhase, initial: true) {
-                store.frontmost = scenePhase == .active
-                switch scenePhase {
-                case .active: store.start()
-                case .background: store.suspend()
-                case .inactive: break
-                @unknown default: break
-                }
+        }
+        .onChange(of: scenePhase, initial: true) {
+            switch scenePhase {
+            case .active: computers.presence = .active
+            case .inactive: computers.presence = .inactive
+            case .background: computers.presence = .background
+            @unknown default: break
             }
-            .onDisappear { store.suspend() }
+        }
     }
 }
 
-// PhoneSettings are the models to choose, and the connection to the Mac.
+// ComputerMenu names the shown computer and says while it reconnects, switches
+// to another, and adds one.
+struct ComputerMenu: View {
+    let computers: Computers
+    let add: () -> Void
+
+    var body: some View {
+        Menu {
+            Picker("Computer", selection: Binding(get: { computers.shown?.id ?? "" }, set: { computers.show($0) })) {
+                ForEach(computers.all) { Text($0.pairing.label).tag($0.id) }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+            if DataScannerViewController.isSupported {
+                Button("Add Computer…", systemImage: "plus", action: add)
+            }
+        } label: {
+            HStack(spacing: 6) {
+                if let shown = computers.shown {
+                    Image(systemName: "desktopcomputer")
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(shown.pairing.label).lineLimit(1)
+                        if shown.store.reconnecting {
+                            Text("Connecting…").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                Image(systemName: "chevron.up.chevron.down").imageScale(.small)
+            }
+        }
+        .accessibilityIdentifier("computer")
+    }
+}
+
+// PhoneSettings are the shown computer's: the models to choose, and the
+// connection to it.
 private struct PhoneSettings: View {
-    @Environment(\.dismiss) private var dismiss
-    let store: Store
-    let pairing: Pairing
-    // save keeps a changed pairing and closes the settings.
-    let save: (Pairing) -> Void
+    let computers: Computers
+    let computer: Computer
+    let close: () -> Void
 
     var body: some View {
         NavigationStack {
             Form {
-                ForEach(Purpose.allCases, id: \.self) { purpose in
-                    NavigationLink(purpose.title) {
-                        ModelSettings(store: store, purpose: purpose)
-                            .navigationTitle(purpose.title)
-                            .navigationBarTitleDisplayMode(.inline)
+                Section(computer.pairing.label) {
+                    ForEach(Purpose.allCases, id: \.self) { purpose in
+                        NavigationLink(purpose.title) {
+                            ModelSettings(store: computer.store, purpose: purpose)
+                                .navigationTitle(purpose.title)
+                                .navigationBarTitleDisplayMode(.inline)
+                        }
+                    }
+                    NavigationLink("Connection") {
+                        ConnectionEditor(computers: computers, pairing: computer.pairing, close: close)
                     }
                 }
-                NavigationLink("Connection") { ConnectionEditor(pairing: pairing, save: save) }
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(role: .close) { dismiss() }
+                    Button(role: .close, action: close)
                 }
             }
         }
-        .loadsModelSettings(of: store)
+        .loadsModelSettings(of: computer.store)
     }
 }
 
-// ConnectionEditor changes where the iPhone reaches the Mac it is paired
-// with, or pairs it again from a scanned code.
+// ConnectionEditor changes a computer's name and where the device reaches it,
+// pairs with it again from a scanned code, or removes it. Each closes the
+// settings.
 private struct ConnectionEditor: View {
+    @State private var name: String
     @State private var host: String
     @State private var port: String
+    @State private var removing = false
+    let computers: Computers
     let pairing: Pairing
-    let save: (Pairing) -> Void
+    let close: () -> Void
 
-    init(pairing: Pairing, save: @escaping (Pairing) -> Void) {
+    init(computers: Computers, pairing: Pairing, close: @escaping () -> Void) {
+        _name = State(initialValue: pairing.name ?? "")
         _host = State(initialValue: pairing.host)
         _port = State(initialValue: String(pairing.port))
+        self.computers = computers
         self.pairing = pairing
-        self.save = save
+        self.close = close
     }
 
     var body: some View {
         Form {
             Section {
-                LabeledContent("Mac") {
-                    TextField("Name or IP", text: $host)
+                LabeledContent("Name") {
+                    TextField(pairing.named("").label, text: $name)
+                        .autocorrectionDisabled()
+                        .multilineTextAlignment(.trailing)
+                }
+                LabeledContent("Address") {
+                    TextField("Host name or IP", text: $host)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
@@ -174,39 +250,85 @@ private struct ConnectionEditor: View {
                         .multilineTextAlignment(.trailing)
                 }
             } footer: {
-                Text("The code gives the Mac's name on your local network. To connect over Tailscale, enter the Mac's Tailscale name or IP.")
+                Text("The code gives the computer’s name on your local network. To connect over Tailscale, enter its Tailscale name or IP.")
             }
             if DataScannerViewController.isSupported {
                 Section {
-                    ScanButton(found: save)
+                    ScanButton { scanned in
+                        close()
+                        computers.pair(scanned, replacing: pairing.id)
+                    }
+                } footer: {
+                    Text("Scan the new code if this computer unpaired its devices. To add another computer, tap this one’s name under the session list.")
                 }
+            }
+            Section {
+                Button("Remove Computer…", role: .destructive) { removing = true }
+                    .confirmationDialog(
+                        "Remove “\(pairing.label)”?", isPresented: $removing, titleVisibility: .visible
+                    ) {
+                        Button("Remove", role: .destructive) {
+                            close()
+                            computers.remove(pairing.id)
+                        }
+                    } message: {
+                        Text("This deletes its unsent drafts from this device. Its sessions stay on the computer.")
+                    }
             }
         }
         .navigationTitle("Connection")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Connect") { save(moved!) }
-                    .disabled(moved == nil)
+                Button("Save") {
+                    close()
+                    computers.change(edited!)
+                }
+                .disabled(edited == nil)
             }
         }
     }
 
-    // moved is the pairing at the entered host and port.
-    private var moved: Pairing? { pairing.moved(host: host, port: port) }
+    // edited is the pairing with the entered name, host and port.
+    private var edited: Pairing? { pairing.named(name).moved(host: host, port: port) }
 }
 
-// ScanButton scans the code in Ox.app's Settings and reports the pairing it
-// holds. It asks for camera access when that is undecided, and says where to
-// allow it when it is off.
+// ScanButton scans the code in a computer's Ox Settings and reports the
+// pairing it holds.
 private struct ScanButton: View {
-    @Environment(\.openURL) private var openURL
-    @State private var scanning = false
-    @State private var cameraDenied = false
+    @State private var asked = false
     let found: (Pairing) -> Void
 
     var body: some View {
-        Button("Scan Code", systemImage: "qrcode.viewfinder") { Task { await scan() } }
+        Button("Scan Code", systemImage: "qrcode.viewfinder") { asked = true }
+            .scansCode(when: $asked, found: found)
+    }
+}
+
+extension View {
+    // scansCode scans a pairing code each time asked turns true, and turns it
+    // back.
+    fileprivate func scansCode(when asked: Binding<Bool>, found: @escaping (Pairing) -> Void) -> some View {
+        modifier(CodeScanning(asked: asked, found: found))
+    }
+}
+
+// CodeScanning asks for camera access when that is undecided, and says where
+// to allow it when it is off.
+private struct CodeScanning: ViewModifier {
+    @Environment(\.openURL) private var openURL
+    @State private var scanning = false
+    @State private var cameraDenied = false
+    @Binding var asked: Bool
+    let found: (Pairing) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: asked) {
+                guard asked else { return }
+                asked = false
+                Task { await scan() }
+            }
             .fullScreenCover(isPresented: $scanning) {
                 CodeScanner { scanned in
                     scanning = false

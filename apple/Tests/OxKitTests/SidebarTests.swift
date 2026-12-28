@@ -141,35 +141,4 @@ private func draft(_ id: String, in workspace: String) -> NewSession {
         listing.workspaces = workspaces
         #expect(sessionGroups(listing).workspaces.map(\.label) == ["/a/app", "/b/app", "web"])
     }
-
-    @Test func aCheckoutWithUnfinishedWorkAndNoSessionListsUnderItsWorkspace() {
-        func checkout(_ path: String, changed: Bool = false, unmerged: Int = 0) -> Checkout {
-            Checkout(path: path, head: "main", changed: changed, unmerged: unmerged)
-        }
-        var repositories = Repositories()
-        repositories.put(
-            Repository(id: "w", base: "main", checkouts: [
-                checkout("/w", changed: true), checkout("/w-done"), checkout("/w-used", changed: true),
-                checkout("/w-child", changed: true), checkout("/w-archived", changed: true),
-                checkout("/w-left", unmerged: 2),
-            ]), scan: 1)
-        // No workspace is at its main checkout.
-        repositories.put(
-            Repository(id: "v", base: "main", checkouts: [checkout("/main"), checkout("/v"), checkout("/v-b", changed: true)]),
-            scan: 1)
-        var listing = listing([])
-        for (id, directory, parent, archived) in [
-            (1, "/w-used/src", nil, false), (2, "/w-child", 1, false), (3, "/w-archived", 1, true),
-        ] as [(Int, String, Int?, Bool)] {
-            var fields = sessionFields(id, "Ready", parent: parent, in: "/w", archived: archived)
-            fields["directory"] = directory
-            listing.put(decoded(fields))
-        }
-        let groups = sessionGroups(listing)
-        let strays = repositories.strays(groups.workspaces)
-        #expect(strays.mapValues { $0.map(\.checkout.path) } == ["/w": ["/w", "/w-archived", "/w-left"], "/v": ["/v-b"]])
-        let shown = shownGroups(groups, in: .workspaces, strays: strays)
-        #expect(sidebarOrder(shown, collapsed: []).first?.item == .checkout("/v-b"))
-        #expect(repositories.place(of: "/w-used/src")?.checkout.path == "/w-used")
-    }
 }

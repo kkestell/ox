@@ -18,10 +18,10 @@ fn an_image_reaches_the_agent_and_whoever_opens_the_conversation() {
     let _daemon = scripted(&paths, &[]);
     for (harness, folder, file) in [("ox", "one", "images"), ("claude", "two", "received")] {
         let mut start = starting(&paths, folder, harness, &[], ApprovalMode::Yolo, "look");
-        let RequestBody::StartSession { images, .. } = &mut start else {
+        let RequestBody::StartSession(new) = &mut start else {
             unreachable!()
         };
-        *images = Attachments::try_from(vec![PNG.to_owned()]).unwrap();
+        new.images = Attachments::try_from(vec![PNG.to_owned()]).unwrap();
         let session = started(request(&paths, start));
         received(&paths, folder, 1);
         let agent = fs::read_to_string(paths.state().join(folder).join(file)).unwrap();

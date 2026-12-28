@@ -132,6 +132,9 @@ function messageOf(id: number, message: Message, prompt?: number): Entry {
   if ("Session" in from) {
     return { ...identity, kind: "message", from: from.Session, text };
   }
+  if ("PullRequest" in from) {
+    return { ...identity, kind: "news", url: from.PullRequest.url, text };
+  }
   const { description, exit, stopped } = from.Command;
   return { ...identity, kind: "ended", description, exit, stopped, text };
 }

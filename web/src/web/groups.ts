@@ -25,6 +25,8 @@ export type Draft = {
   images: readonly File[];
   /** The approval mode the session will start in. */
   mode: ApprovalMode;
+  /** The address of the pull request it is for, if any. */
+  pull?: string;
   /**
    * Set while a command for it is in flight: adding the workspace it chose,
    * or starting its session. It cannot change or be sent meanwhile, so what

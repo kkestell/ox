@@ -101,6 +101,7 @@
   display: block;
   color: var(--color-label);
   font-weight: var(--weight-semibold);
+  text-decoration: none;
 }
 
 .quiet {

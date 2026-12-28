@@ -1,4 +1,11 @@
-import { copyFile, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { type Browser, chromium, type Locator, type Page } from "playwright";
 import { startServer } from "../src/server";
@@ -52,6 +59,93 @@ async function prepareTranscript(directory: string) {
       "[Ox's project rules](https://example.com/project-rules) call for both checks.",
     ),
   ]);
+}
+
+/**
+ * Puts a scripted `gh` on oxd's path in `root`, signed in as alice, who has a
+ * pull request in every group. The one it opens has a comment from `minute`.
+ */
+async function installGitHub(root: string, minute: number) {
+  const now = `2026-01-01T11:0${minute}:00Z`;
+  const list = (...nodes: object[]) => ({ nodes });
+  const pull = (number: number, title: string, rest: object = {}) => ({
+    id: `PR_${number}`,
+    url: `https://github.com/railway/stock/pull/${number}`,
+    title,
+    state: "OPEN",
+    updatedAt: now,
+    isDraft: false,
+    headRefOid: "head",
+    mergeStateStatus: "CLEAN",
+    reviewDecision: null,
+    author: { login: "alice" },
+    reviewRequests: { totalCount: 0 },
+    reviewThreads: list(),
+    statusCheckRollup: null,
+    ...rest,
+  });
+  const details = {
+    reviews: list(),
+    mine: list(),
+    latestOpinionatedReviews: list(),
+    comments: list(),
+    reviewThreads: list(),
+    commits: list(),
+    timelineItems: list(),
+    requests: list(),
+    statusCheckRollup: null,
+  };
+  const comment = {
+    author: { __typename: "User", login: "bob" },
+    authorAssociation: "MEMBER",
+    createdAt: now,
+  };
+  const old = { oid: "old" };
+  const asked = pull(40, "Record every brake test", {
+    author: { login: "bob" },
+  });
+  const overviews = {
+    involved: list(
+      pull(41, "Stop couplings working loose"),
+      pull(38, "Log the wheel temperatures"),
+      pull(36, "Paint the buffers", { isDraft: true }),
+      pull(33, "Move the timetable to the new clock", {
+        author: { login: "carol" },
+      }),
+    ),
+    asked: list(asked),
+    itself: list(asked),
+  };
+  const read = {
+    p0: { ...details, comments: list(comment) },
+    p1: details,
+    p2: details,
+    p3: {
+      ...details,
+      mine: list({ submittedAt: "2026-01-01T10:00:00Z", commit: old }),
+      latestOpinionatedReviews: list({
+        author: { login: "alice" },
+        state: "CHANGES_REQUESTED",
+        commit: old,
+      }),
+    },
+    p4: details,
+  };
+  const json = (data: object) => JSON.stringify({ data });
+  await Bun.write(join(root, "overviews.json"), json(overviews));
+  await Bun.write(join(root, "details.json"), json(read));
+  const gh = `#!/bin/sh
+case "$*" in
+"auth status"*) echo '{"hosts":{"github.com":[{"login":"alice"}]}}' ;;
+"auth token"*) echo token ;;
+"pr create"*) echo https://github.com/railway/stock/pull/41 ;;
+*) case $(cat) in
+   *"fragment overview"*) cat '${root}/overviews.json' ;;
+   *) cat '${root}/details.json' ;;
+   esac ;;
+esac
+`;
+  await writeFile(join(root, "gh"), gh, { mode: 0o755 });
 }
 
 /** How an agent runs the tool server that oxd gave it. */
@@ -397,6 +491,35 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await Bun.write(join(root, "points-detector/docs/blade.png"), chart);
   await showFiles(capture, tab);
 
+  await installGitHub(root, 0);
+  const coupler = await draft("couplings", "Fix the coupling and open a PR");
+  const remote = "git@github.com:railway/stock.git";
+  await Bun.$`git init --quiet && git remote add origin ${remote}`.cwd(coupler);
+  await button("Send").click();
+  await echoed("Fix the coupling and open a PR");
+  await ready.waitFor();
+  await send("wait");
+  await tab.getByPlaceholder("Steer this turn").waitFor();
+  await callTool(await toolServer(coupler), "shell", {
+    command: "gh pr create --fill",
+    description: "Open the pull request",
+  });
+  await capture(
+    "47-pull-request-news",
+    transcript.getByRole("link", { name: "railway/stock#41" }),
+  );
+  // Its agent hears of the next while another session shows.
+  await ready.waitFor();
+  await installGitHub(root, 1);
+  await button("Check startup").click();
+  await button("Pull Requests").click();
+  const page = tab.getByRole("main");
+  await page.getByRole("img", { name: "Unread" }).waitFor();
+  await capture("48-pull-requests", button("Record every brake test"));
+  await button("Record every brake test").click();
+  const review = "Review https://github.com/railway/stock/pull/40 as alice";
+  await capture("49-review-draft", tab.getByText(review).last());
+
   const limited = await draft("timetable", "Check the timetable");
   await button("Send").click();
   await echoed("Check the timetable");
@@ -536,10 +659,7 @@ async function showTools(directory: string, wait: () => Promise<void>) {
     await callTool(server, name, input, id(index));
 }
 
-/**
- * A project with work in three checkouts: its own, one a session works in, and
- * one left behind.
- */
+/** Uncommitted and branch changes in a session's linked checkout. */
 async function showChanges(
   draft: (folder: string, text: string) => Promise<string>,
   capture: Capture,
@@ -585,10 +705,7 @@ async function showChanges(
   await git(main, "init", "--quiet", "--initial-branch=main");
   await commit(main, "Start");
   await git(main, "worktree", "add", "--quiet", "../points-detector");
-  await git(main, "worktree", "add", "--quiet", "../points-heater");
-  const [detector, heater] = [`${main}-detector`, `${main}-heater`];
-  await Bun.write(join(heater, "src/heater.ts"), "export const on = false;\n");
-  await commit(heater, "Add the heater");
+  const detector = `${main}-detector`;
   await button("Send").click();
   const transcript = tab.getByRole("region", { name: "Transcript" });
   await transcript
@@ -644,9 +761,6 @@ async function showChanges(
   await button("Branch").click();
   await tab.getByRole("button", { name: /detector\.ts/ }).click();
   await capture("38-branch-changes", tab.getByText("contacts = 2"));
-  await button("points-heater").click();
-  await capture("39-checkout", button(/heater\.ts/));
-  await button("Fix the points").click();
   await button("Changes").click();
   await button("Stop").click();
   await tab.getByPlaceholder("Ask anything", { exact: true }).waitFor();

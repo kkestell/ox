@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use ox_protocol::{
     Approval, ApprovalMode, Attachments, Choice, Connection, Decision, HarnessModel, Model, Output,
     Paths, Purpose, Request, RequestBody, Response, ResponseBody, SessionInfo, SessionState, Span,
-    Stop, read_message, write_message,
+    StartRequest, Stop, read_message, write_message,
 };
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
@@ -166,19 +166,29 @@ impl Client {
         write_message(self.reader.get_ref(), &Request { id, body }).unwrap();
     }
 
+    /// The next response, which is to request `id`. Those to a request to watch the sessions have
+    /// the pull requests among them once oxd has looked at GitHub, whatever else it does.
     pub fn reply(&mut self, id: u64) -> ResponseBody {
-        let response: Response = read_message(&mut self.reader)
-            .expect("test hung or failed reading response")
-            .expect("oxd closed connection");
-        assert_eq!(response.id, id);
-        response.body
+        loop {
+            let response: Response = read_message(&mut self.reader)
+                .expect("test hung or failed reading response")
+                .expect("oxd closed connection");
+            if response.id == id {
+                return response.body;
+            }
+            assert!(matches!(response.body, ResponseBody::PullRequests { .. }));
+        }
     }
 
-    /// The next response to `id`, a request to watch the sessions, but for the workspaces.
+    /// The next response to `id`, a request to watch the sessions, but for the workspaces and the
+    /// pull requests.
     pub fn listed(&mut self, id: u64) -> ResponseBody {
         loop {
             let body = self.reply(id);
-            if !matches!(body, ResponseBody::Workspaces { .. }) {
+            if !matches!(
+                body,
+                ResponseBody::Workspaces { .. } | ResponseBody::PullRequests { .. }
+            ) {
                 return body;
             }
         }
@@ -225,14 +235,15 @@ pub fn starting(
 ) -> RequestBody {
     let directory = paths.state().join(folder);
     fs::create_dir_all(&directory).unwrap();
-    RequestBody::StartSession {
+    RequestBody::StartSession(StartRequest {
         directory: directory.display().to_string(),
         harness: harness.into(),
         settings: chosen(settings),
         mode,
         text: text.into(),
         images: Attachments::default(),
-    }
+        pull: None,
+    })
 }
 
 /// A request to send `text` to `session`.

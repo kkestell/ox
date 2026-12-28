@@ -4,20 +4,28 @@ import SwiftUI
 // SidebarView lists top-level sessions in one of three sections, which a
 // segmented control in the toolbar switches between: only the active ones,
 // every workspace's by name, and the archived ones by workspace.
-// Active and Workspaces list each workspace's drafts above its sessions, and
-// Workspaces lists beneath them its checkouts with unfinished work that no
-// session works in. Each workspace, draft, and session has a menu of actions.
+// Active and Workspaces list each workspace's drafts above its sessions.
+// Each workspace, draft, and session has a menu of actions.
 struct SidebarView: View {
     let store: Store
     let addWorkspace: () -> Void
     let openNewSession: (String) -> Void
+    // barHeight is how much of the screen's top is over the iPhone's list.
+    @State private var barHeight: CGFloat = 0
 
     var body: some View {
         let groups = store.shownGroups
         let selected = store.selectedRow
         List(selection: Binding(get: { store.selectedRow }, set: { store.select(row: $0) })) {
+            if store.listing != nil {
+                PullRequestsRow(count: store.pullRequests?.needing ?? 0, selected: selected == .pullRequests)
+                    .reportsTop(SidebarRow.pullRequests, to: store, under: barHeight)
+            }
             ForEach(groups, id: \.id) { group in
                 groupHeading(group)
+                    // The pull requests stand apart from the workspaces.
+                    .padding(.top, group.id == groups.first?.id ? 8 : 0)
+                    .reportsTop(group.id, to: store, under: barHeight)
                 groupRows(group, selected: selected)
             }
         }
@@ -48,6 +56,8 @@ struct SidebarView: View {
         .contentMargins(.top, 8, for: .scrollContent)
         // The rows bring their own insets.
         .contentMargins(.horizontal, 0, for: .scrollContent)
+        .onScrollGeometryChange(for: CGFloat.self, of: \.contentInsets.top) { barHeight = $1 }
+        .modifier(StartsAtTop(store: store))
 #endif
         .environment(\.defaultMinListRowHeight, rowHeight)
         // The sidebar is one color from the window's top edge down, under the
@@ -62,19 +72,13 @@ struct SidebarView: View {
                     if store.listing?.sessions[id] != nil { SessionActions(store: store, session: id) }
                 case .newSession(let id):
                     DraftActions(store: store, draft: id)
-                case .checkout:
-                    EmptyView()
+                case .pullRequests: EmptyView()
                 }
             }
         }
 #else
         .overlay {
-            if store.listing == nil { NoListing(store: store, title: "Can’t Connect to Mac") }
-        }
-        .toolbar {
-            ToolbarItem(placement: .status) {
-                if store.reconnecting { ConnectingLabel() }
-            }
+            if store.listing == nil { NoListing(store: store, title: "Can’t Connect to Computer") }
         }
 #endif
     }
@@ -118,13 +122,10 @@ struct SidebarView: View {
                 if let label = store.draftLabels[draft] {
                     let row = SidebarRow(group: group.group, item: .newSession(draft))
                     SidebarDraftRow(store: store, draft: draft, row: row, label: label, selected: row == selected)
+                        .reportsTop(draft, to: store, under: barHeight)
                 }
             }
             sessionRows(group, selected: selected)
-            ForEach(group.checkouts, id: \.checkout.path) { place in
-                let row = SidebarRow(group: group.group, item: .checkout(place.checkout.path))
-                SidebarCheckoutRow(row: row, place: place, selected: row == selected)
-            }
         }
     }
 
@@ -161,6 +162,7 @@ struct SidebarView: View {
                 store: store, row: entry.row, session: entry.session,
                 place: place?.checkout.path == home ? nil : place, depth: entry.depth, family: family,
                 selected: entry.row == selected, toggle: { toggleFamily(entry.row) })
+                .reportsTop(entry.id, to: store, under: barHeight)
         }
     }
 
@@ -170,6 +172,48 @@ struct SidebarView: View {
         }
     }
 }
+
+extension View {
+    // reportsTop tells store when the row, whose ID in the list is id, comes to
+    // the top of the iPhone's sidebar, half a row under the bar.
+    fileprivate func reportsTop(_ id: some Hashable, to store: Store, under barHeight: CGFloat) -> some View {
+#if os(macOS)
+        self
+#else
+        // On the row itself, onGeometryChange would undo its list styling.
+        background {
+            Color.clear.onGeometryChange(for: Bool.self) { row in
+                let (frame, top) = (row.frame(in: .global), barHeight + rowHeight / 2)
+                return frame.minY <= top && top < frame.maxY
+            } action: { isTop in
+                if isTop { store.sidebarTop = id }
+            }
+        }
+#endif
+    }
+}
+
+#if os(iOS)
+// StartsAtTop starts a list at the store's top row, unless that is the first,
+// that of the pull requests, which has a margin over it. A List ignores a
+// ScrollPosition.
+private struct StartsAtTop: ViewModifier {
+    let store: Store
+    // The list appears again each time a session over it closes.
+    @State private var started = false
+
+    func body(content: Content) -> some View {
+        ScrollViewReader { list in
+            content.onAppear {
+                if !started, let top = store.sidebarTop, AnyHashable(top) != AnyHashable(SidebarRow.pullRequests) {
+                    list.scrollTo(top, anchor: .top)
+                }
+                started = true
+            }
+        }
+    }
+}
+#endif
 
 extension Store {
     // reconnecting is whether what shows is from before the link went down.
@@ -426,21 +470,53 @@ struct SidebarSessionRow: View {
 private let rowHeight: CGFloat = 32
 // A Mac list insets its rows 16 points itself.
 private let rowInset: CGFloat = 0
-private let leadWidth: CGFloat = 18
-private let rowFont = Font.body
+let leadWidth: CGFloat = 18
+let rowFont = Font.body
 private let headingFont = Font.callout
-private let iconFont = Font.body
+let iconFont = Font.body
 #else
 private let rowHeight: CGFloat = 44
 private let rowInset: CGFloat = 16
-private let leadWidth: CGFloat = 22
-private let rowFont = Font.callout
+let leadWidth: CGFloat = 22
+let rowFont = Font.callout
 private let headingFont = Font.subheadline
-private let iconFont = Font.subheadline
+let iconFont = Font.subheadline
 #endif
 
 // childIndent steps each child session in from its parent.
 private let childIndent: CGFloat = 16
+
+// PullRequestsRow shows the pull requests, with how many need the user.
+private struct PullRequestsRow: View {
+    let count: Int
+    let selected: Bool
+
+    var body: some View {
+#if os(macOS)
+        content
+            .tag(SidebarRow.pullRequests)
+            .sidebarRow(selected: selected)
+#else
+        NavigationLink(value: SidebarRow.pullRequests) { content }
+            .navigationLinkIndicatorVisibility(.hidden)
+            .tag(SidebarRow.pullRequests)
+            .sidebarRow(selected: selected)
+#endif
+    }
+
+    private var content: some View {
+        HStack(spacing: 6) {
+            LeadIcon(symbol: "arrow.triangle.pull")
+                .frame(width: leadWidth)
+                .accessibilityHidden(true)
+            Text("Pull Requests").lineLimit(1)
+        }
+        .font(rowFont)
+        .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
+        .badge(count)
+        .accessibilityIdentifier("pull-requests")
+    }
+}
 
 // Drafts share the session rows' lead and title columns.
 private struct SidebarDraftRow: View {
@@ -466,10 +542,7 @@ private struct SidebarDraftRow: View {
 
     private var content: some View {
         HStack(spacing: 6) {
-            Image(systemName: "doc")
-                .font(iconFont)
-                .foregroundStyle(AdaptiveColor.secondary)
-                .frame(width: leadWidth)
+            LeadIcon(symbol: "doc").frame(width: leadWidth)
             FadingText(text: label)
         }
         .font(rowFont)
@@ -478,45 +551,6 @@ private struct SidebarDraftRow: View {
         .accessibilityLabel(label)
         .accessibilityValue("Draft")
         .accessibilityIdentifier("draft")
-    }
-}
-
-// SidebarCheckoutRow is the row of a checkout that has unfinished work but no
-// session.
-private struct SidebarCheckoutRow: View {
-    let row: SidebarRow
-    let place: Place
-    let selected: Bool
-
-    var body: some View {
-#if os(macOS)
-        content
-            .tag(row)
-            .sidebarRow(selected: selected)
-#else
-        NavigationLink(value: row) { content }
-            .navigationLinkIndicatorVisibility(.hidden)
-            .tag(row)
-            .sidebarRow(selected: selected)
-#endif
-    }
-
-    private var content: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "arrow.triangle.branch")
-                .font(iconFont)
-                .foregroundStyle(AdaptiveColor.secondary)
-                .frame(width: leadWidth)
-            FadingText(text: place.checkout.name)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            CheckoutMarks(place: place)
-        }
-        .font(rowFont)
-        .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(place.checkout.name)
-        .accessibilityValue((["Checkout"] + place.marks).joined(separator: ", "))
-        .accessibilityIdentifier("checkout-\(place.checkout.name)")
     }
 }
 
@@ -549,15 +583,10 @@ extension Place {
     }
 }
 
-extension Checkout {
-    // name is its folder's.
-    var name: String { URL(filePath: path).lastPathComponent }
-}
-
 // StatusDot is a session row's lead: a dot colored for what its agent does,
 // hollow while no agent holds the session open, or an alert for a call that
 // waits for approval.
-private struct StatusDot: View {
+struct StatusDot: View {
     let session: Session
 
     var body: some View {
@@ -577,6 +606,23 @@ private struct StatusDot: View {
     private var hollow: some View { Circle().strokeBorder(lineWidth: 1.5).frame(width: size, height: size) }
 
     private let size: CGFloat = 9
+}
+
+// LeadIcon is the lead of a row that stands for no session yet.
+struct LeadIcon: View {
+    let symbol: String
+
+    var body: some View {
+        Image(systemName: symbol).font(iconFont).foregroundStyle(AdaptiveColor.secondary)
+    }
+}
+
+// UnreadMark marks a session whose last turn the user has yet to see the end
+// of.
+struct UnreadMark: View {
+    var body: some View {
+        Circle().fill(AdaptiveColor.accent).frame(width: 8, height: 8)
+    }
 }
 
 // SessionRow is a session's row, with the chevron that shows or hides its
@@ -626,9 +672,7 @@ struct SessionRow: View, Equatable {
                 if processes > 0 {
                     Image(systemName: "apple.terminal").font(iconFont).foregroundStyle(AdaptiveColor.success)
                 }
-                if unread {
-                    Circle().fill(AdaptiveColor.accent).frame(width: 8, height: 8)
-                }
+                if unread { UnreadMark() }
             }
             .accessibilityHidden(true)
         }

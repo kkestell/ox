@@ -14,6 +14,7 @@ serde_json = { workspace = true, features = ["std"] }
 signal-hook = { workspace = true, features = ["iterator"] }
 ox-agents.workspace = true
 ox-git.workspace = true
+ox-github.workspace = true
 ox-harness.workspace = true
 ox-pairing.workspace = true
 ox-protocol.workspace = true

@@ -357,6 +357,7 @@ fn carry_out(
             return subscribe(client, streams, id, Subject::Conversation(session, span));
         }
         RequestBody::Workspace(request) => workspace(sessions, request),
+        RequestBody::RefreshPullRequests => accepted(sessions.refresh_pulls()),
         RequestBody::Git(request) => return git(client, streams, id, request),
         RequestBody::Files(request) => return files(client, open, id, request),
         RequestBody::ListHarnesses => Ok(harnesses()),
@@ -374,16 +375,9 @@ fn carry_out(
             setting,
             value,
         } => act(session, Action::Configure(setting, value)),
-        RequestBody::StartSession {
-            directory,
-            harness,
-            settings,
-            mode,
-            text,
-            images,
-        } => {
+        RequestBody::StartSession(request) => {
             return later(client, open, id, move |sessions| {
-                started(sessions.start(&directory, &harness, settings, mode, text, images))
+                started(sessions.start(request))
             });
         }
         RequestBody::Send {

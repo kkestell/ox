@@ -223,6 +223,7 @@ fn create(store: &store::Store, parent: Option<i64>, message: &Message<ImageData
         settings: &[],
         conversation: None,
         message,
+        pull: None,
     };
     store.create(&new).unwrap();
     id

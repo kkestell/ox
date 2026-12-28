@@ -56,7 +56,7 @@ export function ChangesPanel({ id }: { id: SessionId }) {
 }
 
 /** What changed in the checkout that `path` is in. */
-export function Changes({ path }: { path: string }) {
+function Changes({ path }: { path: string }) {
   const place = usePlace(path);
   const surveyed = useStore((state) => state.server?.surveyed);
   if (place) return <CheckoutChanges key={place.checkout.path} place={place} />;

@@ -30,6 +30,7 @@ import {
   picksFrom,
   picksOf,
 } from "./offer";
+import { pullPrompt } from "./pulls";
 import { type Panel, pathOf, type Route, routeOf } from "./route";
 import {
   type Chosen,
@@ -61,6 +62,7 @@ import type {
   FolderEntry,
   HarnessModel,
   Prompt,
+  PullRequest,
   Purpose,
 } from "../shared/oxd";
 
@@ -312,6 +314,7 @@ export class Model {
     this.set({ server });
     if (message.type === "snapshot") {
       this.surveying = "";
+      if (this.state.route.kind === "pulls") void this.refreshPullRequests();
       // What the last connection left unanswered.
       if (this.state.drafts.size > 0) this.askModels();
       this.settleDrafts();
@@ -358,8 +361,18 @@ export class Model {
       this.set({ route });
       const draft = left.kind === "draft" && this.state.drafts.get(left.id);
       if (draft && blank(draft)) this.discardDraft(draft.id);
+      if (route.kind === "pulls") void this.refreshPullRequests();
     }
     this.reconcile();
+  }
+
+  /** Has oxd look for the pull requests now, so the ones shown are the latest. */
+  private async refreshPullRequests() {
+    try {
+      await this.request({ type: "pullRequests.refresh" });
+    } catch {
+      // The link is down. oxd looks now and then without being asked.
+    }
   }
 
   /**
@@ -750,11 +763,20 @@ export class Model {
   newDraft(cwd: string) {
     const { route, drafts } = this.state;
     const shown = route.kind === "draft" ? drafts.get(route.id) : undefined;
-    if (shown && blank(shown)) this.editDraft(shown.id, { cwd });
+    if (shown && blank(shown) && !shown.pull) this.editDraft(shown.id, { cwd });
     else this.navigate({ kind: "draft", id: this.addDraft(cwd).id });
   }
 
-  private addDraft(cwd: string) {
+  /** Shows a new draft in the workspace at `cwd` of a session for `pull`. */
+  newPullDraft(pull: PullRequest, cwd: string) {
+    const start = { text: pullPrompt(pull), pull: pull.url };
+    this.navigate({ kind: "draft", id: this.addDraft(cwd, start).id });
+  }
+
+  private addDraft(
+    cwd: string,
+    start: Pick<Draft, "pull"> & { text?: string } = {},
+  ) {
     const agent = this.state.server?.agents[0];
     if (agent === undefined) throw new Error("oxd runs no agents");
     const draft: Draft = {
@@ -767,6 +789,7 @@ export class Model {
       images: [],
       mode: "yolo",
       pending: false,
+      ...start,
     };
     this.putDraft(this.settle(draft));
     this.askModels(true);
@@ -903,7 +926,7 @@ export class Model {
     if (!draft || !sendable(draft, this.state)) return;
     this.host.askToNotify();
     this.hold(id, "starting");
-    const { agent, cwd, picks, text, images, mode } = draft;
+    const { agent, cwd, picks, text, images, mode, pull } = draft;
     const started = await this.attemptIn(id, async () =>
       this.request({
         type: "session.create",
@@ -913,6 +936,7 @@ export class Model {
         mode,
         text,
         images: await this.host.encode(images),
+        ...(pull && { pull }),
       }),
     );
     if (started === undefined) {

@@ -26,40 +26,13 @@ struct Repositories {
                 if checkout.path.utf8.count > found?.checkout.path.utf8.count ?? 0 { found = (seen, checkout) }
             }
         }
-        return found.map { place($0.checkout, in: $0.seen) }
-    }
-
-    private func place(_ checkout: Checkout, in seen: Seen) -> Place {
-        Place(checkout: checkout, repository: seen.repository.id, base: seen.repository.base, scan: seen.scan)
-    }
-
-    /// The checkouts with unfinished work that no session works in but archived ones, by the
-    /// workspace to list each in: the one of its repository's main checkout, or else the
-    /// repository's first.
-    func strays(_ workspaces: [WorkspaceSessions]) -> [String: [Place]] {
-        let working = workspaces.flatMap(\.sessions).flatMap { $0.flattened() }.map(\.session)
-        let shown = Set(working.filter { !$0.archived }.compactMap { place(of: $0.directory)?.checkout.path })
-        var homes: [String: String] = [:]
-        for workspace in workspaces {
-            guard let place = place(of: workspace.id) else { continue }
-            let main = seen[place.repository]?.repository.checkouts.first
-            if place.checkout == main || homes[place.repository] == nil { homes[place.repository] = workspace.id }
-        }
-        var strays: [String: [Place]] = [:]
-        for (repository, workspace) in homes.sorted(by: { $0.key < $1.key }) {
-            let seen = seen[repository]!
-            strays[workspace, default: []] += seen.repository.checkouts.map { place($0, in: seen) }
-                .filter { $0.unfinished && !shown.contains($0.checkout.path) }
-        }
-        return strays
+        return found.map { Place(checkout: $0.checkout, base: $0.seen.repository.base, scan: $0.seen.scan) }
     }
 }
 
 /// A checkout, as `oxd` last saw its repository.
 public struct Place: Sendable, Equatable {
     public let checkout: Checkout
-    /// Its repository's ID.
-    let repository: String
     /// The repository's default branch, if it has one.
     public let base: String?
     let scan: Int
@@ -69,9 +42,6 @@ public struct Place: Sendable, Equatable {
         guard checkout.unmerged > 0, let base else { return nil }
         return "\(checkout.unmerged) \(checkout.unmerged == 1 ? "commit" : "commits") not in \(base)"
     }
-
-    /// Whether it has work that is not in the default branch.
-    public var unfinished: Bool { checkout.changed || checkout.unmerged > 0 }
 
     /// The comparison to open its changes with, one that has some.
     public var firstComparison: Comparison {

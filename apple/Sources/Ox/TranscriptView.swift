@@ -5,11 +5,10 @@ import SwiftUI
 // DetailView shows the selected session's transcript, titled with its label,
 // with the composer beneath it. Images dropped on it attach to the composer's
 // prompt, and a stored image the user opens shows in Quick Look. With a
-// new-session draft selected, it shows the draft, and with a checkout, what
-// changed there. On the Mac, toolbar buttons show the session's panels one at
-// a time in the inspector. On iPhone, the session menu pushes a panel over the
-// session. Files open in tabs beside the chat on the Mac and over the Files
-// panel on iPhone.
+// new-session draft selected, it shows the draft. On the Mac, toolbar buttons
+// show the session's panels one at a time in the inspector. On iPhone, the
+// session menu pushes a panel over the session. Files open in tabs beside the
+// chat on the Mac and over the Files panel on iPhone.
 struct DetailView: View {
     let store: Store
 #if os(macOS)
@@ -26,30 +25,33 @@ struct DetailView: View {
             .sessionTitle(title)
             .navigationSubtitle(subtitle)
             .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Toggle(isOn: shows(.files)) { filesLabel }
-                        .help("Files")
-                        .accessibilityIdentifier("files")
-                        .disabled(session == nil)
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Toggle(isOn: shows(.changes)) { changesLabel }
-                        .help("Changes")
-                        .accessibilityIdentifier("changes")
-                        .disabled(session == nil)
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    ProcessCount(starts: session?.processStarts ?? []) { count in
-                        Toggle(isOn: shows(.processes)) {
-                            ProcessesButtonLabel(count: count)
-                        }
+                // These are a session's.
+                if store.selection != .pullRequests {
+                    ToolbarItem(placement: .primaryAction) {
+                        Toggle(isOn: shows(.files)) { filesLabel }
+                            .help("Files")
+                            .accessibilityIdentifier("files")
+                            .disabled(session == nil)
                     }
-                    .help("Processes")
-                    .accessibilityIdentifier("processes")
-                    .disabled(session == nil)
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    sessionMenu().disabled(session == nil)
+                    ToolbarItem(placement: .primaryAction) {
+                        Toggle(isOn: shows(.changes)) { changesLabel }
+                            .help("Changes")
+                            .accessibilityIdentifier("changes")
+                            .disabled(session == nil)
+                    }
+                    ToolbarItem(placement: .primaryAction) {
+                        ProcessCount(starts: session?.processStarts ?? []) { count in
+                            Toggle(isOn: shows(.processes)) {
+                                ProcessesButtonLabel(count: count)
+                            }
+                        }
+                        .help("Processes")
+                        .accessibilityIdentifier("processes")
+                        .disabled(session == nil)
+                    }
+                    ToolbarItem(placement: .primaryAction) {
+                        sessionMenu().disabled(session == nil)
+                    }
                 }
             }
             // The inspector is an inner split beside the transcript, and the
@@ -112,21 +114,22 @@ struct DetailView: View {
     }
 
     @ViewBuilder private var content: some View {
-        if let draft = store.shownNewSession, store.canNewSession {
-            DraftView(store: store, draft: draft)
-        } else if case .checkout(let path) = store.selection {
-            DirectoryChanges(store: store, directory: path, subtitle: path)
-                .sessionTitle(folderName(path))
-                .id(path)
-        } else {
 #if os(macOS)
-            PanesView(store: store)
+        // One view for sessions and drafts alike. Swapping it as an inspector
+        // closes sends the window's layout around until AppKit ends the app.
+        PanesView(store: store)
 #else
+        if store.selection == .pullRequests {
+            PullRequestsView(store: store)
+                .sessionTitle("Pull Requests")
+        } else if let draft = store.shownNewSession, store.canNewSession {
+            DraftView(store: store, draft: draft)
+        } else {
             SessionContent(store: store)
                 .sessionTitle(session?.label ?? "Ox")
                 .navigationSubtitle(subtitle)
-#endif
         }
+#endif
     }
 
     private func sessionMenu(processCount count: Int = 0) -> some View {
@@ -177,7 +180,7 @@ struct DetailView: View {
 
 #if os(macOS)
     private var title: String {
-        if case .checkout(let path) = store.selection { return folderName(path) }
+        if store.selection == .pullRequests { return "Pull Requests" }
         return store.shownNewSession != nil ? "New Session" : session?.label ?? "Ox"
     }
 #endif
@@ -195,9 +198,8 @@ struct DetailView: View {
 #endif
 
     // subtitle is where the session works: its workspace, and its folder if
-    // that is another. For a checkout it is its path.
+    // that is another.
     private var subtitle: String {
-        if case .checkout(let path) = store.selection { return path }
         guard let session, let listing = store.listing,
             let workspace = listing.workspace(listing.workspace(of: session))
         else { return "" }
@@ -209,16 +211,36 @@ struct DetailView: View {
 #if os(macOS)
 // The split view assigns the detail its size. Keep the transcript's
 // content-driven layout and transactions out of the window's view graph.
-struct SessionHostingView: NSViewRepresentable {
+struct ChatHostingView: NSViewRepresentable {
     let store: Store
+    let addWorkspace: AddWorkspaceAction
 
-    func makeNSView(context: Context) -> NSHostingView<SessionContent> {
-        let view = NSHostingView(rootView: SessionContent(store: store))
+    func makeNSView(context: Context) -> NSHostingView<ChatContent> {
+        let view = NSHostingView(rootView: ChatContent(store: store, addWorkspace: addWorkspace))
         view.sizingOptions = []
         return view
     }
 
-    func updateNSView(_ view: NSHostingView<SessionContent>, context: Context) {}
+    func updateNSView(_ view: NSHostingView<ChatContent>, context: Context) {}
+}
+
+// ChatContent is the selected draft or session, or the pull requests. It takes what a draft reads of
+// the window's environment, which does not reach into a hosting view.
+struct ChatContent: View {
+    let store: Store
+    let addWorkspace: AddWorkspaceAction
+
+    var body: some View {
+        if store.selection == .pullRequests {
+            PullRequestsView(store: store)
+        } else if let draft = store.shownNewSession, store.canNewSession {
+            DraftView(store: store, draft: draft)
+                .environment(store)
+                .environment(\.addWorkspace, addWorkspace)
+        } else {
+            SessionContent(store: store)
+        }
+    }
 }
 #else
 // Page is what the iPhone pushes over the session.
@@ -307,7 +329,7 @@ struct SessionContent: View {
 
 // DetailStatus is what is wrong with all that shows below it: that the link is
 // down, or else what is wrong with the session's agent.
-private struct DetailStatus: View {
+struct DetailStatus: View {
     let store: Store
 
     var body: some View {
@@ -661,6 +683,7 @@ private extension Row.Kind {
         case .tool: "row-tool"
         case .ended: "row-ended"
         case .notice: "row-notice"
+        case .news: "row-news"
         case .error: "row-error"
         }
     }
@@ -797,6 +820,21 @@ private struct RowContent: View {
                 Text(text)
             }
             .foregroundStyle(.secondary)
+        case .news(let url, let text):
+            // As a message from another session, whose sender opens on GitHub.
+            DisclosureRow(opens: false, expanded: false, setExpanded: { _ in }) {
+                RowIcon(symbol: "arrow.triangle.pull").foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    if let page = URL(string: url) {
+                        Link(pullName(url), destination: page)
+                            .fontWeight(.medium)
+                            .foregroundStyle(.primary)
+                            .help("Open on GitHub")
+                    }
+                    Text(text).foregroundStyle(.secondary)
+                }
+            } content: {
+            }
         case .error(let text):
             Label(text, systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.red)

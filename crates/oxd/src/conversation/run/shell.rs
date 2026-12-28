@@ -213,9 +213,16 @@ impl Sessions {
             stopped,
         };
         self.repositories.changed(&process.directory);
+        let printed = process.shell.output();
+        if exit == ChildExit::Code(0) {
+            self.opened_pulls(id, &process.info.command, &printed);
+        }
         let mut wake = false;
         if let Some(caller) = process.caller.take() {
-            let _ = caller.send(process.ran());
+            let _ = caller.send(Output::Ran {
+                process: process.info.clone(),
+                printed,
+            });
         } else if !process.abandoned {
             let message = Message {
                 from: Author::Command {
@@ -225,7 +232,7 @@ impl Sessions {
                     exit,
                     stopped,
                 },
-                text: process.shell.output(),
+                text: printed,
                 images: Vec::new(),
                 skill: None,
             };

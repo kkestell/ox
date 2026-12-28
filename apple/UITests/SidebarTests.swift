@@ -47,16 +47,4 @@ final class SidebarTests: OxUITestCase {
         expectGone(session)
         expectExists(app.session(fixture.sessions[0].id))
     }
-
-    // Changes no session is at list under their workspace, and open.
-    func testACheckoutWithUnfinishedWorkShowsItsChanges() throws {
-        try launch(Spec(workspaces: [
-            WorkspaceSpec(name: "alpha", files: ["notes.md": "Two\n"], committed: ["notes.md": "One\n"])
-        ]))
-        let checkout = app.element("checkout-alpha")
-        expectExists(checkout, "the checkout lists")
-        activate(checkout)
-        let file = NSPredicate(format: "label CONTAINS 'notes.md'")
-        expectExists(app.buttons.matching(file).firstMatch, "the changed file shows")
-    }
 }

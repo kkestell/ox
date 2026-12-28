@@ -2,20 +2,21 @@
 import OxKit
 import SwiftUI
 
-// PanesView shows the selected session's chat in a column of its own, and right
-// of it the files opened, as the store's panes arrange them. Each pane has a bar
-// of tabs over what the one it shows holds. With no file open, the chat has all
-// the room.
+// PanesView shows the selected draft, or the selected session's chat in a column
+// of its own, and right of it the files opened, as the store's panes arrange
+// them. Each pane has a bar of tabs over what the one it shows holds. With no
+// file open, the chat has all the room.
 //
 // Every file's contents stay in place in one flat stack, sized as the layout says
 // and hidden while another tab covers them. So the files keep their scroll
 // positions and selections as tabs move.
 struct PanesView: View {
     let store: Store
+    @Environment(\.addWorkspace) private var addWorkspace
 
     var body: some View {
         GeometryReader { proxy in
-            PanesHostingView(store: store, toolbar: proxy.safeAreaInsets.top)
+            PanesHostingView(store: store, addWorkspace: addWorkspace, toolbar: proxy.safeAreaInsets.top)
                 .ignoresSafeArea(.container, edges: .top)
         }
     }
@@ -25,22 +26,24 @@ struct PanesView: View {
 // would stretch a bar's scroll view that touches it.
 private struct PanesHostingView: NSViewRepresentable {
     let store: Store
+    let addWorkspace: AddWorkspaceAction
     let toolbar: CGFloat
 
     func makeNSView(context: Context) -> NSHostingView<PaneStack> {
-        let view = NSHostingView(rootView: PaneStack(store: store, toolbar: toolbar))
+        let view = NSHostingView(rootView: PaneStack(store: store, addWorkspace: addWorkspace, toolbar: toolbar))
         view.sizingOptions = []
         view.safeAreaRegions = []
         return view
     }
 
     func updateNSView(_ view: NSHostingView<PaneStack>, context: Context) {
-        view.rootView = PaneStack(store: store, toolbar: toolbar)
+        view.rootView = PaneStack(store: store, addWorkspace: addWorkspace, toolbar: toolbar)
     }
 }
 
 private struct PaneStack: View {
     let store: Store
+    let addWorkspace: AddWorkspaceAction
     // toolbar is the height of the window's toolbar. The chat scrolls under it,
     // and panes begin below it.
     let toolbar: CGFloat
@@ -54,7 +57,7 @@ private struct PaneStack: View {
             let whole = CGRect(origin: .zero, size: proxy.size)
             let layout = panes.layout(in: whole.divided(atDistance: toolbar, from: .minYEdge).remainder, bar: barHeight)
             ZStack(alignment: .topLeading) {
-                SessionHostingView(store: store)
+                ChatHostingView(store: store, addWorkspace: addWorkspace)
                     .placed(in: whole.divided(atDistance: layout.chatWidth, from: .minXEdge).slice)
                 ForEach(panes.files.sorted(), id: \.self) { path in
                     let shown = panes.shows(path)

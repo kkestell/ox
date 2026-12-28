@@ -17,8 +17,8 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use ox_protocol::{
     ApprovalMode, Attachments, Author, Decision, Item, Message, Model, Outcome, Output, Paths,
-    Prompt, RequestBody, ResponseBody, SessionInfo, SessionState, Setting, Span, Stop, Usage,
-    UsageLimit,
+    Prompt, RequestBody, ResponseBody, SessionInfo, SessionState, Setting, Span, StartRequest,
+    Stop, Usage, UsageLimit,
 };
 use rusqlite::Connection;
 use rustix::process::{Signal, kill_process, test_kill_process};
@@ -1064,14 +1064,15 @@ impl<'a> Agent<'a> {
         root: &Path,
         settings: &[(&str, &str)],
     ) -> (Self, Value) {
-        let start = RequestBody::StartSession {
+        let start = RequestBody::StartSession(StartRequest {
             directory: root.join("project").display().to_string(),
             harness: "claude".into(),
             settings: common::chosen(settings),
             mode: ApprovalMode::Yolo,
             text: "Say hello.".into(),
             images: Attachments::default(),
-        };
+            pull: None,
+        });
         let agent = Self {
             paths,
             listener,

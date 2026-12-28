@@ -131,7 +131,8 @@ fn parts(turns: &[&[Item]]) -> Vec<Part> {
                 continue;
             };
             let joined = match message.from {
-                Author::User => Part {
+                // The user hears what comes of a pull request, whoever had it opened.
+                Author::User | Author::PullRequest { .. } => Part {
                     user: true,
                     parent: false,
                 },
@@ -225,18 +226,19 @@ pub(super) fn report(items: &[Item], awaited: &[usize]) -> Option<String> {
 
 /// Who hears that `failure` kept the agent of a session with `parent` from the messages in
 /// `waiting`: whether the user, who also hears for a session without a parent, and what to tell
-/// the parent, whom any message but the user's concerns.
+/// the parent, whom any message but the user's and news of a pull request concerns.
 pub(super) fn undelivered(
     parent: Option<i64>,
     waiting: &[Prompt],
     failure: &str,
 ) -> (bool, Option<String>) {
     let mut authors = waiting.iter().map(|prompt| &prompt.message.from);
+    let users = |from: &Author| matches!(from, Author::User | Author::PullRequest { .. });
     let user = match parent {
-        Some(_) => authors.clone().any(|from| *from == Author::User),
+        Some(_) => authors.clone().any(users),
         None => !waiting.is_empty(),
     };
-    let tells = parent.is_some() && authors.any(|from| *from != Author::User);
+    let tells = parent.is_some() && authors.any(|from| !users(from));
     (
         user,
         tells.then(|| format!("Stopped before its next turn: {failure}")),

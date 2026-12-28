@@ -96,9 +96,12 @@ private struct ModelPicker: View {
             if let note = group.note { Text(note).foregroundStyle(.secondary) }
             ForEach(group.models, id: \.id, content: row)
         } header: {
-            Label { Text(group.harness.name) } icon: {
+            // Not a Label, which would center the icon in a column of its own,
+            // out of line with the models beneath.
+            HStack(spacing: 6) {
                 // The sidebar style would tint it.
                 HarnessIcon(harness: group.id).foregroundStyle(Color.primary)
+                Text(group.harness.name)
             }
         }
     }

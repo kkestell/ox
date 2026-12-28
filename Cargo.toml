@@ -33,6 +33,7 @@ tempfile = { version = "3", default-features = false }
 ox-agents = { path = "crates/ox-agents", version = "0.1.0", default-features = false }
 ox-claude = { path = "crates/ox-claude", version = "0.1.0", default-features = false }
 ox-git = { path = "crates/ox-git", version = "0.1.0", default-features = false }
+ox-github = { path = "crates/ox-github", version = "0.1.0", default-features = false }
 ox-harness = { path = "crates/ox-harness", version = "0.1.0", default-features = false }
 ox-native = { path = "crates/ox-native", version = "0.1.0", default-features = false }
 ox-pairing = { path = "crates/ox-pairing", version = "0.1.0", default-features = false }

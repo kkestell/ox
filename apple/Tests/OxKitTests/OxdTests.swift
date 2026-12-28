@@ -139,10 +139,11 @@ private final class App {
         }
         app.store.configure(id, SettingChange(.mode, "manual"))
         try await waitUntil { app.shown?.mode == .manual && app.store.canArchive(id) }
+        // oxd tells of each change before it confirms it, and the next waits until it has.
         app.store.archive(id)
-        try await waitUntil { app.shown?.archived == true }
+        try await waitUntil { app.store.canUnarchive(id) }
         app.store.unarchive(id)
-        try await waitUntil { app.shown?.archived == false }
+        try await waitUntil { app.store.canArchive(id) }
         app.store.askToDelete(id)
         app.store.delete()
         try await waitUntil { app.store.listing?.sessions[id] == nil && app.store.selection == nil }
@@ -358,6 +359,7 @@ private final class App {
         try await waitUntil { phone.listing != nil }
         app.store.unpairDevices()
         try await waitUntil { if case .down(let error?) = phone.link { error.contains("not paired") } else { false } }
+        #expect(phone.listing == nil, "the error shows in place of the sessions")
         phone.suspend()
     }
 }

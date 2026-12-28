@@ -18,7 +18,7 @@ Use the `ox-feature` skill, in `.ox/skills/ox-feature/SKILL.md`, to build a new 
 
 Use Git for version control. The main checkout, `ox`, stays on `main`.
 
-1. From the main checkout, create one sibling worktree per task, on its own branch: `git worktree add -b <task> ../ox-<task> main`. Independent tasks get separate worktrees.
+1. From the main checkout, create one sibling worktree per task, on its own branch: `git worktree add -b <task> ../ox-<task> main`. Move into it with `set_directory` before you change anything, so that the user can see the diff. Independent tasks get separate worktrees.
 2. In the worktree, run `git add --all`, check `git status` and read the full `git diff --cached`. Delete every line the task does not need, verify the result and run `git commit -m "<imperative summary>"`.
 3. If `main` has moved, run `git merge main` in the worktree, resolve conflicts in the files and run the required checks on the combined result. Then, from a clean main checkout, run `git merge --ff-only <task>`.
 4. Once the result is integrated, run `git worktree remove ../ox-<task>` and `git branch -d <task>` from the main checkout.
@@ -47,12 +47,12 @@ Enforce these, and every rule in this file, statically wherever possible: types,
 
 Validate input only at these boundaries. Everything past them is valid.
 
-- Untrusted: lines read from the `oxd` socket, which any process of the user's can send; all that arrives on the port for devices, up to a device's proof that it is paired; harness process output; web pages and the answers of Exa, which searches the web; `SKILL.md` files; `OX_STATE_DIR` and `OX_DATA_DIR`.
+- Untrusted: lines read from the `oxd` socket, which any process of the user's can send; all that arrives on the port for devices, up to a device's proof that it is paired; harness process output; web pages and the answers of Exa, which searches the web; the answers of GitHub; `SKILL.md` files; `OX_STATE_DIR` and `OX_DATA_DIR`.
 - Trusted: a `Request` returned by `read_message`; rows of `ox.db`; `Paths`; arguments passed between functions in the workspace; files the running process wrote itself.
 
 ## Saved data
 
-Saved data has value: sessions, sign-ins and settings survive every update. The code reads only the current format. A change to the `ox.db` schema, or to anything else Ox saves, comes with a one-time script that converts what is there, tried on a copy first. The script is not part of the app.
+Saved data has value: sessions, sign-ins and settings survive every update. The user runs Ox on several computers, and each updates its own data after a pull and `make install`, so no change may need a step by hand. A change to the `ox.db` schema is a new entry at the end of `MIGRATIONS` in `crates/oxd/src/conversation/store.rs`, which `oxd` applies once as it starts, tried on a copy of a real database first. Past that, the code reads only the current format.
 
 ## Checks
 

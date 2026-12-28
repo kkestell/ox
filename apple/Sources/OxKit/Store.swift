@@ -96,7 +96,7 @@ private enum Outcome {
 // ended, arriving holds what came of it.
 private struct Watch {
     let id: RequestID
-    var arriving: (listing: Listing, usage: [Usage])? = (Listing(), [])
+    var arriving: (listing: Listing, usage: [Usage], pulls: PullRequests?)? = (Listing(), [], nil)
 }
 
 // Opening is the read of a part of the selected session's conversation:
@@ -215,6 +215,9 @@ public final class Store {
     // ticked are the models the user chose to pick from, none for all.
     private var ticked: [HarnessModel] = []
     private var usage: [Usage] = []
+    // pullRequests are those that concern the user, nil until oxd has looked at
+    // GitHub.
+    public private(set) var pullRequests: PullRequests?
     // repositories stay as last told while the link is down.
     private var repositories = Repositories()
     // chosenModels are the models chosen for each purpose, as of when the
@@ -227,6 +230,9 @@ public final class Store {
     public private(set) var pairing: Loaded<DevicePairing>?
     // section is the part of the session list the sidebar shows.
     public var section: SidebarSection = .workspaces
+    // sidebarTop is the ID of the row at the top of the iPhone's sidebar, where
+    // it starts when it shows again after another computer's.
+    @ObservationIgnored public var sidebarTop: (any Hashable)?
     // collapsed are the workspaces the user closed in the sidebar, which
     // collapsedFile keeps across launches.
     public private(set) var collapsed: Set<SidebarGroup> = []
@@ -388,7 +394,8 @@ public final class Store {
     }
 
     // failedToConnect shows why a dial failed and schedules the next, unless
-    // the Mac does not pair with the iPhone, which no later dial changes.
+    // the computer does not pair with the device, which no later dial changes.
+    // Then the listing goes too, so the error shows in its place.
     private func failedToConnect(_ error: any Error) {
         reader = nil
         #if os(macOS)
@@ -403,7 +410,10 @@ public final class Store {
         #else
         link = .down(error: "\(error)")
         #endif
-        if error is Unpaired { return }
+        if error is Unpaired {
+            listing = nil
+            return
+        }
         scheduleRetry()
     }
 
@@ -512,7 +522,7 @@ public final class Store {
         select(item: id.map(Selection.session))
     }
 
-    // select(item:) selects a session, draft or checkout, or none. The previous
+    // select(item:) selects a session, a draft or the pull requests, or none. The previous
     // session's transcript and images are dropped, with their requests. A
     // draft left with nothing in it ends, with any image it is loading.
     private func select(item: Selection?) {
@@ -535,6 +545,8 @@ public final class Store {
         }
         askOffers()
         if let id = item?.chat { askSkills(id) }
+        // Its answer says only that oxd will look.
+        if item == .pullRequests { _ = connection?.send(.refreshPullRequests) }
         withdrawNotices()
     }
 
@@ -604,8 +616,7 @@ public final class Store {
         reconcileFollowUpWork(id)
     }
 
-    // select(row) selects the session or draft of a sidebar row, and that
-    // row.
+    // select(row) selects what a sidebar row stands for, and that row.
     public func select(row: SidebarRow?) {
         select(item: row?.item)
         selectionGroup = row?.group
@@ -616,11 +627,12 @@ public final class Store {
     // section stops showing stays selected, so on iPhone the session stays
     // open.
     public var selectedRow: SidebarRow? {
-        guard selection != nil else { return nil }
-        return selectedRow(in: shownOrder)
+        guard let selection else { return nil }
+        return selection == .pullRequests ? .pullRequests : selectedRow(in: shownOrder)
     }
 
-    // selectedRow(in) is the selected row, given the rows the sidebar shows.
+    // selectedRow(in) is the selected row, given the rows of sessions and drafts
+    // the sidebar shows.
     private func selectedRow(in rows: [SidebarRow]) -> SidebarRow? {
         guard let selection else { return nil }
         let chosen = selectionGroup.map { SidebarRow(group: $0, item: selection) }
@@ -646,9 +658,7 @@ public final class Store {
 
     // shownGroups is what the sidebar shows of them.
     public var shownGroups: [ShownGroup] {
-        let groups = sessionGroups
-        let strays = section == .workspaces ? repositories.strays(groups.workspaces) : [:]
-        return OxKit.shownGroups(groups, in: section, strays: strays)
+        OxKit.shownGroups(sessionGroups, in: section)
     }
 
     // shownOrder is the rows the sidebar shows, from top to bottom.
@@ -712,7 +722,7 @@ public final class Store {
     }
 
     // unpairDevices has oxd replace its pairing, which disconnects every
-    // iPhone until it scans the new code, when the link is up and no request
+    // device until it scans the new code, when the link is up and no request
     // is pending.
     public func unpairDevices() {
         if !asking(.pairing) { ask(.unpairDevices, for: .pairing) }
@@ -1394,7 +1404,7 @@ public final class Store {
     // first.
     public func openNewSession(workspace: String? = nil) {
         guard !harnesses.isEmpty, let listing else { return }
-        if let draft = shownNewSession, draftLabels[draft.id] == nil {
+        if let draft = shownNewSession, draftLabels[draft.id] == nil, draft.form.pull == nil {
             if let workspace {
                 var form = draft.form
                 form.workspaceID = workspace
@@ -1405,10 +1415,37 @@ public final class Store {
         let selected = shownNewSession?.form.workspaceID
             ?? selectedSession.flatMap(session).map(listing.workspace(of:))
         guard let id = workspace ?? selected ?? byName(listing.workspaces).first?.id else { return }
-        let draft = NewSession(form: settled(NewSessionForm(workspaceID: id, harness: harnesses[0].id)))
+        openDraft(NewSessionForm(workspaceID: id, harness: harnesses[0].id))
+    }
+
+    // openDraft shows a new draft that holds text.
+    private func openDraft(_ form: NewSessionForm, text: String = "") {
+        let draft = NewSession(form: settled(form))
         newSessions.append(draft)
+        setDraft(draft.id, text)
         select(item: .newSession(draft.id))
         askOffers(again: true)
+    }
+
+    // target is what a pull request opens: its session, or else the draft of
+    // one, or else a new one where its repository is, or else GitHub.
+    public func target(of pull: PullRequest) -> PullTarget {
+        if let session = pull.session.flatMap(session) { return .session(session) }
+        if let draft = newSessions.first(where: { $0.form.pull == pull.url }) { return .draft(draft.id) }
+        guard canNewSession, let workspace = pull.workspace.flatMap({ listing?.workspace($0) }) else { return .gitHub }
+        return .new(workspace: workspace.id)
+    }
+
+    // open shows what the pull request opens, unless that is GitHub.
+    public func open(_ pull: PullRequest) {
+        switch target(of: pull) {
+        case .session(let session): select(session.id)
+        case .draft(let id): select(item: .newSession(id))
+        case .new(let workspace):
+            let form = NewSessionForm(workspaceID: workspace, harness: harnesses[0].id, pull: pull.url)
+            openDraft(form, text: pull.prompt)
+        case .gitHub: break
+        }
     }
 
     // retryModels asks each harness that couldn't say what it offers again.
@@ -1623,7 +1660,7 @@ public final class Store {
         let prompt = chats[id, default: Chat()].take(&texts[id, default: ""])
         let start = SessionStart(
             directory: form.workspaceID, harness: form.harness, settings: form.picks.settings, mode: form.mode,
-            text: prompt.text, images: prompt.images.map(\.data))
+            text: prompt.text, images: prompt.images.map(\.data), pull: form.pull)
         ask(.startSession(start), for: .creation(id))
         chats[id]!.request = .create(prompt)
         chats[id]!.error = nil
@@ -2078,6 +2115,8 @@ public final class Store {
             dropHomelessDrafts()
         case .usage(let new):
             if watch!.arriving == nil { replace(new, in: &usage) } else { replace(new, in: &watch!.arriving!.usage) }
+        case .pullRequests(let new):
+            if watch!.arriving == nil { pullRequests = new } else { watch!.arriving!.pulls = new }
         case .snapshotEnd: settleListing()
         case .failure(let message): logger.error("watch the sessions: \(message, privacy: .public)")
         default: break
@@ -2096,6 +2135,7 @@ public final class Store {
         watch!.arriving = nil
         listing = arrived.listing
         usage = arrived.usage
+        pullRequests = arrived.pulls
         dropHomelessDrafts()
         dropUnlisted()
         settleDrafts()

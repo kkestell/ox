@@ -381,3 +381,21 @@ fn reading_leaves_the_repository_as_it_was() {
     }
     assert_eq!(before, files());
 }
+
+#[test]
+fn a_directory_has_the_remotes_of_its_repository() {
+    let fixture = Fixture::empty();
+    let remotes = |path: &Path| fixture.git.remotes(path).unwrap();
+    let main = fixture.path("main");
+    assert_eq!(remotes(&main), Vec::<String>::new());
+    for (name, url) in [("origin", "git@github.com:o/r.git"), ("mine", "/tmp/r")] {
+        fixture.run("main", &["remote", "add", name, url]);
+    }
+    fs::create_dir(main.join("sub")).unwrap();
+    assert_eq!(
+        remotes(&main.join("sub")),
+        ["git@github.com:o/r.git", "/tmp/r"]
+    );
+    assert_eq!(remotes(&fixture.path(".")), Vec::<String>::new());
+    assert_eq!(remotes(&main.join("gone")), Vec::<String>::new());
+}

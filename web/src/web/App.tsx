@@ -18,7 +18,7 @@ import { type ReactNode, useEffect, useId, useState } from "react";
 import type { SessionId } from "./session";
 import styles from "./App.module.css";
 import { Button, HeaderButtons, IconButton } from "./Button";
-import { Changes, ChangesPanel } from "./Changes";
+import { ChangesPanel } from "./Changes";
 import { DraftDetail, SessionDetail } from "./Detail";
 import { AppDialog } from "./Dialog";
 import { EmptyState } from "./EmptyState";
@@ -29,6 +29,7 @@ import { folderName, placeName, type Section, sessionTitle } from "./groups";
 import { panelWidths } from "./layout";
 import { Menu } from "./Menu";
 import { ProcessesPanel, useSessionProcessCount } from "./Processes";
+import { PullRequests } from "./PullRequests";
 import { unmergedText } from "./repositories";
 import { ResizeHandle } from "./ResizeHandle";
 import { type Panel, panels as panelOrder } from "./route";
@@ -47,8 +48,7 @@ function titleOf({ route, server, drafts }: State) {
   }
   if (route.kind === "draft")
     return drafts.has(route.id) ? "New Session" : "Ox";
-  if (route.kind === "checkout") return folderName(route.id);
-  return "Ox";
+  return route.kind === "pulls" ? "Pull Requests" : "Ox";
 }
 
 /** The detail's content for the current route. */
@@ -73,13 +73,6 @@ function Main() {
       </TabArea>
     );
   }
-  if (route.kind === "checkout") {
-    return (
-      <div className={styles.checkout}>
-        <Changes path={route.id} />
-      </div>
-    );
-  }
   if (route.kind === "session") {
     return (
       <EmptyState
@@ -89,6 +82,7 @@ function Main() {
       />
     );
   }
+  if (route.kind === "pulls") return <PullRequests />;
   if (workspaces.length === 0) {
     return (
       <EmptyState
@@ -371,9 +365,6 @@ export function App() {
   const file = useStore(({ route, onePane }) =>
     onePane && "file" in route ? route.file : null,
   );
-  const checkout = useStore(({ route }) =>
-    route.kind === "checkout" ? route.id : null,
-  );
   const panel = page ?? beside;
   const [section, setSection] = useState<Section>("workspaces");
   const sidebarId = useId();
@@ -449,14 +440,6 @@ export function App() {
           <div className={styles.heading}>
             <h1 className={styles.title}>{title}</h1>
             {sessionId !== null && <SessionLocation id={sessionId} />}
-            {checkout !== null && (
-              <>
-                <p className={styles.path} title={checkout}>
-                  <bdi>{checkout}</bdi>
-                </p>
-                <Branch cwd={checkout} />
-              </>
-            )}
           </div>
           {sessionId !== null && (
             <SessionButtons key={sessionId} id={sessionId} />

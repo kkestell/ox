@@ -8,7 +8,9 @@ struct ContentView: View {
     let store: Store
     @Binding var addition: WorkspaceAddition
 #if !os(macOS)
+    let computers: Computers
     let openSettings: () -> Void
+    let addComputer: () -> Void
     @State private var preferredColumn = NavigationSplitViewColumn.sidebar
     @State private var workspacePath = ""
 #endif
@@ -33,7 +35,7 @@ struct ContentView: View {
                     .disabled(!workspacePath.hasPrefix("/"))
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Enter the folder’s path on the Mac running Ox.")
+                Text("Enter the folder’s path on the computer running Ox.")
             }
             // A workspace added from the sidebar opens a draft in it.
             .onChange(of: store.shownNewSession?.id) { _, shown in
@@ -93,6 +95,9 @@ struct ContentView: View {
                             Label("Add Workspace", systemImage: "folder.badge.plus")
                         }
                         .disabled(!store.canAddWorkspace)
+                    }
+                    ToolbarItem(placement: .bottomBar) {
+                        ComputerMenu(computers: computers, add: addComputer)
                     }
                 }
         } detail: {

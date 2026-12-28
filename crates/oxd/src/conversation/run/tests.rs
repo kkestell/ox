@@ -53,14 +53,15 @@ impl Oxd {
         let directory = self.root.join(directory);
         fs::create_dir(&directory).unwrap();
         let directory = directory.to_str().unwrap();
-        let started = (self.sessions).start(
-            directory,
-            "ox",
-            BTreeMap::new(),
-            ApprovalMode::Yolo,
-            "begin".into(),
-            Attachments::default(),
-        );
+        let started = self.sessions.start(StartRequest {
+            directory: directory.into(),
+            harness: "ox".into(),
+            settings: BTreeMap::new(),
+            mode: ApprovalMode::Yolo,
+            text: "begin".into(),
+            images: Attachments::default(),
+            pull: None,
+        });
         let id = started.unwrap();
         until("the agent answering", || {
             let items = self.sessions.store.load(id).unwrap().items;

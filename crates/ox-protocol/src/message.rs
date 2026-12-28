@@ -4,7 +4,10 @@ use ox_harness::{ChildExit, Image, Item, Message, Model, Setting, Usage};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{Attachments, ChangedFile, ChildName, Diff, GitRequest, Repository, SessionTitle};
+use crate::{
+    Attachments, ChangedFile, ChildName, Diff, GitRequest, PullRequest, PullRequestUrl, Repository,
+    SessionTitle,
+};
 
 /// A folder that the user starts sessions in.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -558,6 +561,27 @@ pub enum FilesRequest {
     },
 }
 
+/// A session to start.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StartRequest {
+    /// Working directory for the agent.
+    pub directory: String,
+    /// ID of an agent program from `Harnesses`.
+    pub harness: String,
+    /// Values by setting ID, over the agent program's own.
+    pub settings: BTreeMap<String, String>,
+    /// When its agent's tool calls need approval.
+    pub mode: ApprovalMode,
+    /// The user's first prompt.
+    pub text: String,
+    /// The images attached to it.
+    pub images: Attachments,
+    /// The pull request that the user starts it for, if any, which becomes the session's unless
+    /// another has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull: Option<PullRequestUrl>,
+}
+
 /// A file or folder in a folder.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FolderEntry {
@@ -623,8 +647,8 @@ pub enum RequestBody {
     ReadPairing,
     /// Disconnect every device and replace the code, so that none can return without the new one.
     UnpairDevices,
-    /// List the sessions, the workspaces and the usage of subscriptions, then report new and
-    /// changed ones.
+    /// List the sessions, the workspaces, the usage of subscriptions and the pull requests, then
+    /// report new and changed ones.
     WatchSessions,
     /// Change the workspaces.
     Workspace(WorkspaceRequest),
@@ -640,20 +664,7 @@ pub enum RequestBody {
     /// Create a session in a trusted directory once its agent runs on `settings`, and give the
     /// agent its first prompt. If the agent doesn't start or apply them all, there is no session.
     /// Other requests don't wait for the answer, and the session doesn't need the connection.
-    StartSession {
-        /// Working directory for the agent.
-        directory: String,
-        /// ID of an agent program from `Harnesses`.
-        harness: String,
-        /// Values by setting ID, over the agent program's own.
-        settings: BTreeMap<String, String>,
-        /// When its agent's tool calls need approval.
-        mode: ApprovalMode,
-        /// The user's first prompt.
-        text: String,
-        /// The images attached to it.
-        images: Attachments,
-    },
+    StartSession(StartRequest),
     /// Save a prompt for a session's agent, starting one if none runs. A ready agent begins
     /// work on it, a working one is steered unless the prompt is queued, and any other takes it
     /// once it can.
@@ -862,6 +873,8 @@ pub enum RequestBody {
         /// Session ID.
         session: i64,
     },
+    /// Look at GitHub for the pull requests now, rather than at the next of `oxd`'s regular looks.
+    RefreshPullRequests,
     /// Ask about Git repositories.
     Git(GitRequest),
     /// Browse folders and files.
@@ -932,6 +945,14 @@ pub enum ResponseBody {
     Usage {
         /// The latest reading.
         usage: Usage,
+    },
+    /// The pull requests that concern the user, in place of those told before. Nothing is told
+    /// until `oxd` has looked at GitHub.
+    PullRequests {
+        /// Each, by group and then the most pressing first.
+        pulls: Vec<PullRequest>,
+        /// Why some may be missing or out of date, one for each account that can't be read.
+        problems: Vec<String>,
     },
     /// End of the initial list or conversation; updates follow under the same ID.
     SnapshotEnd,
@@ -1025,7 +1046,7 @@ pub enum ResponseBody {
     /// `InterruptChild`, `ArchiveSession`, `ArchiveChild`, `DeleteSession`, `AnswerApproval`,
     /// `SetApprovalMode`, `StopProcess`, `NotifyUser`, `RenameSession`, `MarkRead` or Configure, or
     /// `oxd` saved `ChooseModels`, `WorkspaceRequest::Rename` or `WorkspaceRequest::Remove`, or
-    /// carried out `GitRequest::Refresh`.
+    /// carried out `GitRequest::Refresh`, or will look for `RefreshPullRequests`.
     Accepted,
     /// Request failed, connection remains open.
     Error {
@@ -1042,7 +1063,7 @@ mod tests {
     use serde::de::DeserializeOwned;
 
     use super::*;
-    use crate::{Change, Checkout, Comparison, Hunk, LineCounts};
+    use crate::{Change, Checkout, Comparison, Hunk, LineCounts, PullRequestGroup};
 
     fn wire<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: &T, json: &str) {
         assert_eq!(serde_json::to_string(value).unwrap(), json);
@@ -1149,14 +1170,15 @@ mod tests {
         wire(
             &Request {
                 id: 1,
-                body: RequestBody::StartSession {
+                body: RequestBody::StartSession(StartRequest {
                     directory: "/tmp/my project".into(),
                     harness: "claude".into(),
                     settings: [("effort".into(), "high".into())].into(),
                     mode: ApprovalMode::Manual,
                     text: "Read README.md".into(),
                     images: Attachments::default(),
-                },
+                    pull: None,
+                }),
             },
             r#"{"id":1,"type":"start_session","directory":"/tmp/my project","harness":"claude","settings":{"effort":"high"},"mode":"manual","text":"Read README.md","images":[]}"#,
         );
@@ -1663,6 +1685,13 @@ mod tests {
             },
             r#"{"Command":{"work":3,"description":"Build","process":"<id>","exit":{"code":0},"stopped":false}}"#,
         );
+        wire(
+            &Author::PullRequest {
+                url: "https://github.com/o/r/pull/7".into(),
+                account: "alice".into(),
+            },
+            r#"{"PullRequest":{"url":"https://github.com/o/r/pull/7","account":"alice"}}"#,
+        );
     }
 
     #[test]
@@ -1846,6 +1875,48 @@ mod tests {
             count: 32,
         };
         open(earlier, r#"{"earlier":{"before":64,"count":32}}"#);
+    }
+
+    #[test]
+    fn pull_requests_have_their_wire_form() {
+        let request = |body, json: &str| wire(&Request { id: 1, body }, json);
+        let response = |body, json: &str| wire(&Response { id: 1, body }, json);
+        request(
+            RequestBody::RefreshPullRequests,
+            r#"{"id":1,"type":"refresh_pull_requests"}"#,
+        );
+        let url = "https://github.com/o/r/pull/7".to_owned();
+        request(
+            RequestBody::StartSession(StartRequest {
+                directory: "/r".into(),
+                harness: "ox".into(),
+                settings: BTreeMap::new(),
+                mode: ApprovalMode::Yolo,
+                text: "Review it".into(),
+                images: Attachments::default(),
+                pull: Some(url.try_into().unwrap()),
+            }),
+            r#"{"id":1,"type":"start_session","directory":"/r","harness":"ox","settings":{},"mode":"yolo","text":"Review it","images":[],"pull":"https://github.com/o/r/pull/7"}"#,
+        );
+        response(
+            ResponseBody::PullRequests {
+                pulls: vec![PullRequest {
+                    url: "https://github.com/o/r/pull/7"
+                        .to_owned()
+                        .try_into()
+                        .unwrap(),
+                    title: "Fix it".into(),
+                    author: "bob".into(),
+                    account: "alice".into(),
+                    group: PullRequestGroup::Review,
+                    reason: Some("Your team was asked".into()),
+                    session: Some(42),
+                    workspace: None,
+                }],
+                problems: vec!["No network".into()],
+            },
+            r#"{"id":1,"type":"pull_requests","pulls":[{"url":"https://github.com/o/r/pull/7","title":"Fix it","author":"bob","account":"alice","group":"review","reason":"Your team was asked","session":42,"workspace":null}],"problems":["No network"]}"#,
+        );
     }
 
     #[test]

@@ -8,6 +8,7 @@ import {
   CircleStop,
   FileText,
   Folder,
+  GitPullRequest,
   Globe,
   Image,
   Info,
@@ -46,6 +47,7 @@ import { classNames } from "./classNames";
 import { Previews, SentImages, ShownImage } from "./Images";
 import { Markdown } from "./Markdown";
 import { excerptOf } from "./markdownPreview";
+import { pullName } from "./pulls";
 import { store, useStore, useWaiting } from "./store";
 import { waitingRows } from "./translate";
 import type { Composed } from "./unsent";
@@ -351,6 +353,25 @@ const Row = memo(function Row({
         </div>
       );
     }
+    case "news":
+      return (
+        <div className={styles.plain}>
+          <span className={styles.slot} />
+          <GitPullRequest aria-hidden />
+          <div className={styles.line}>
+            <a
+              href={entry.url}
+              target="_blank"
+              rel="noreferrer"
+              title="Open on GitHub"
+              className={styles.from}
+            >
+              {pullName(entry.url)}
+            </a>
+            {entry.text}
+          </div>
+        </div>
+      );
     case "end":
       return null;
     case "tool":

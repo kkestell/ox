@@ -64,11 +64,26 @@ export type EndedEntry = {
   text: string;
 };
 
+/** News of a pull request that the agent opened. */
+export type NewsEntry = {
+  id: EntryId;
+  kind: "news";
+  /** The pull request's address. */
+  url: string;
+  text: string;
+};
+
 /** The end of a turn that completed, which shows nothing. */
 export type EndEntry = { id: EntryId; kind: "end" };
 
 export type Entry = (
-  UserEntry | TextEntry | MessageEntry | ToolEntry | EndedEntry | EndEntry
+  | UserEntry
+  | TextEntry
+  | MessageEntry
+  | ToolEntry
+  | EndedEntry
+  | NewsEntry
+  | EndEntry
 ) & {
   /** A live message keeps its waiting prompt's identity when the agent takes it. */
   prompt?: number;
