@@ -162,6 +162,40 @@ export type Usage = {
   limits: readonly UsageLimit[];
 };
 
+/**
+ * What a pull request waits on: the first groups are the most pressing, and
+ * only `waiting` needs nothing of the user.
+ */
+export type PullRequestGroup =
+  "fix" | "replies" | "merge" | "review" | "waiting";
+
+/** An open pull request that concerns one of the user's GitHub accounts. */
+export type PullRequest = {
+  /** Its address, which with the account names it. */
+  url: string;
+  /** Its repository, as `owner/name`. */
+  repository: string;
+  number: number;
+  title: string;
+  /** The login of the account that opened it. */
+  author: string;
+  /** The login of the user's account that it concerns. */
+  account: string;
+  group: PullRequestGroup;
+  /** Why it is in the group, in a sentence. */
+  reason: string;
+  /** The session whose agent opened it, if one did, which can be archived. */
+  session: number | null;
+};
+
+/** The pull requests that concern the user. */
+export type PullRequests = {
+  /** By group, and then the most pressing first. */
+  pulls: readonly PullRequest[];
+  /** Why some may be missing or out of date. */
+  problems: readonly string[];
+};
+
 /** A directory that a repository's files are checked out in. */
 export type Checkout = {
   /** The directory, with symlinks resolved. */
@@ -232,7 +266,7 @@ export type Image = { id: string };
 export type Message = {
   /**
    * The user, Ox itself, a parent or child by its name, or Ox telling of the
-   * end of a shell command.
+   * end of a shell command or of news of a pull request.
    */
   from:
     | "User"
@@ -246,7 +280,8 @@ export type Message = {
           /** Whether it was asked to stop. */
           stopped: boolean;
         };
-      };
+      }
+    | { PullRequest: { url: string; account: string } };
   text: string;
   images: readonly Image[];
 };
@@ -416,6 +451,8 @@ export type RequestBody =
   | { type: "archive_session"; session: number; archived: boolean }
   /** Its children go too. Refused when archiving is. */
   | { type: "delete_session"; session: number }
+  /** Has oxd look at GitHub now. */
+  | { type: "refresh_pull_requests" }
   /** Sends what is known of repositories, and then every change. */
   | { type: "git"; request: "watch" }
   /** Has oxd look again at the repositories that directories are in. */
@@ -455,6 +492,8 @@ export type Response = { id: number } & (
   | { type: "workspace"; path: string }
   /** Replaces what was said of the same `harness` and `models`. */
   | { type: "usage"; usage: Usage }
+  /** Replaces those told before. Told once oxd has looked at GitHub. */
+  | ({ type: "pull_requests" } & PullRequests)
   | { type: "snapshot_end" }
   /** `work` is the turn it belongs to, the session's first being 1. */
   | {

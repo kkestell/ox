@@ -17,8 +17,8 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use ox_harness::{Launch, ToolServer, Usage};
 use ox_protocol::{
     Approval, ApprovalMode, Attachments, Caller, ChildName, Decision, HarnessModel, Output, Paths,
-    Purpose, ResponseBody, SessionInfo, SessionTitle, SkillInfo, Span, ToolCall, WebCall,
-    Workspace,
+    PullRequest, Purpose, ResponseBody, SessionInfo, SessionTitle, SkillInfo, Span, ToolCall,
+    WebCall, Workspace,
 };
 use ox_skills::Skills;
 use ox_tools::{Plan, Tools};
@@ -41,10 +41,12 @@ use crate::repositories::Repositories;
 use crate::server::Watch;
 
 mod models;
+mod pulls;
 mod shell;
 #[cfg(test)]
 mod tests;
 
+use pulls::Pulls;
 use shell::{ENDED, Processes};
 
 const NOT_RUNNING: &str = "session is not running";
@@ -74,6 +76,7 @@ pub(crate) struct Sessions {
     tools: Tools,
     web: Web,
     repositories: Arc<Repositories>,
+    pulls: Pulls,
     /// Each session's shell commands. Locked after `spawning` and before `summaries`.
     processes: Mutex<HashMap<i64, Arc<Processes>>>,
     /// Where the commands' output goes, with symlinks resolved.
@@ -105,6 +108,8 @@ struct Summaries {
     rows: BTreeMap<i64, SessionInfo>,
     /// The latest usage of each subscription, by its agent program and models. Sessions share it.
     usage: BTreeMap<(String, String), Usage>,
+    /// The row of the pull requests, once oxd has looked for them.
+    pulls: Option<ResponseBody>,
     watchers: Vec<Weak<Watch>>,
 }
 
@@ -149,6 +154,15 @@ impl Summaries {
         self.usage.insert(subscription, usage.clone());
         let row = ResponseBody::Usage { usage };
         Watch::publish(&mut self.watchers, &Arc::from([row]));
+    }
+
+    /// Replace the pull requests, and tell the watchers if that changes them.
+    fn set_pulls(&mut self, pulls: Vec<PullRequest>, problems: Vec<String>) {
+        let row = ResponseBody::PullRequests { pulls, problems };
+        if self.pulls.as_ref() != Some(&row) {
+            self.pulls = Some(row.clone());
+            Watch::publish(&mut self.watchers, &Arc::from([row]));
+        }
     }
 }
 
@@ -291,11 +305,13 @@ impl Sessions {
                 workspaces: store.workspaces()?,
                 rows,
                 usage: BTreeMap::new(),
+                pulls: None,
                 watchers: Vec::new(),
             }),
             store,
             oxd,
             repositories: Repositories::new(path.clone(), log.clone()),
+            pulls: Pulls::new(path.clone()),
             path,
             data: paths.data().into(),
             skills: paths.skills(),
@@ -412,7 +428,8 @@ impl Sessions {
         let usage = (list.usage.values()).map(|usage| ResponseBody::Usage {
             usage: usage.clone(),
         });
-        watch.snapshot(sessions.chain([workspaces]).chain(usage).collect());
+        let rows = sessions.chain([workspaces]).chain(usage);
+        watch.snapshot(rows.chain(list.pulls.clone()).collect());
         list.watchers.retain(|w| w.strong_count() > 0);
         list.watchers.push(Arc::downgrade(watch));
     }
@@ -798,7 +815,7 @@ impl Sessions {
     }
 
     /// Send `text` from the session whose agent holds `token` to its parent or child `to`.
-    pub fn send_from(self: &Arc<Self>, token: &str, to: &str, text: String) -> Result<()> {
+    pub fn tell(self: &Arc<Self>, token: &str, to: &str, text: String) -> Result<()> {
         let (id, _) = self.holder(token)?;
         let (to, from) = {
             let list = self.summaries.lock().unwrap();

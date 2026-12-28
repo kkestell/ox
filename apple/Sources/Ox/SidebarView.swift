@@ -17,6 +17,10 @@ struct SidebarView: View {
         let groups = store.shownGroups
         let selected = store.selectedRow
         List(selection: Binding(get: { store.selectedRow }, set: { store.select(row: $0) })) {
+            if store.listing != nil {
+                PullRequestsRow(count: store.pullRequests?.needing ?? 0, selected: selected == .pullRequests)
+                    .reportsTop(SidebarRow.pullRequests, to: store, under: barHeight)
+            }
             ForEach(groups, id: \.id) { group in
                 groupHeading(group).reportsTop(group.id, to: store, under: barHeight)
                 groupRows(group, selected: selected)
@@ -50,7 +54,7 @@ struct SidebarView: View {
         // The rows bring their own insets.
         .contentMargins(.horizontal, 0, for: .scrollContent)
         .onScrollGeometryChange(for: CGFloat.self, of: \.contentInsets.top) { barHeight = $1 }
-        .modifier(StartsAtTop(store: store, first: groups.first?.id))
+        .modifier(StartsAtTop(store: store))
 #endif
         .environment(\.defaultMinListRowHeight, rowHeight)
         // The sidebar is one color from the window's top edge down, under the
@@ -65,6 +69,7 @@ struct SidebarView: View {
                     if store.listing?.sessions[id] != nil { SessionActions(store: store, session: id) }
                 case .newSession(let id):
                     DraftActions(store: store, draft: id)
+                case .pullRequests: EmptyView()
                 }
             }
         }
@@ -187,17 +192,17 @@ extension View {
 
 #if os(iOS)
 // StartsAtTop starts a list at the store's top row, unless that is the first,
-// which has a margin over it. A List ignores a ScrollPosition.
+// that of the pull requests, which has a margin over it. A List ignores a
+// ScrollPosition.
 private struct StartsAtTop: ViewModifier {
     let store: Store
-    let first: SidebarGroup?
     // The list appears again each time a session over it closes.
     @State private var started = false
 
     func body(content: Content) -> some View {
         ScrollViewReader { list in
             content.onAppear {
-                if !started, let top = store.sidebarTop, AnyHashable(top) != first.map(AnyHashable.init) {
+                if !started, let top = store.sidebarTop, AnyHashable(top) != AnyHashable(SidebarRow.pullRequests) {
                     list.scrollTo(top, anchor: .top)
                 }
                 started = true
@@ -477,6 +482,40 @@ private let iconFont = Font.subheadline
 
 // childIndent steps each child session in from its parent.
 private let childIndent: CGFloat = 16
+
+// PullRequestsRow shows the pull requests, with how many need the user.
+private struct PullRequestsRow: View {
+    let count: Int
+    let selected: Bool
+
+    var body: some View {
+#if os(macOS)
+        content
+            .tag(SidebarRow.pullRequests)
+            .sidebarRow(selected: selected)
+#else
+        NavigationLink(value: SidebarRow.pullRequests) { content }
+            .navigationLinkIndicatorVisibility(.hidden)
+            .tag(SidebarRow.pullRequests)
+            .sidebarRow(selected: selected)
+#endif
+    }
+
+    private var content: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "arrow.triangle.pull")
+                .font(iconFont)
+                .foregroundStyle(AdaptiveColor.secondary)
+                .frame(width: leadWidth)
+                .accessibilityHidden(true)
+            Text("Pull Requests").lineLimit(1)
+        }
+        .font(rowFont)
+        .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
+        .badge(count)
+        .accessibilityIdentifier("pull-requests")
+    }
+}
 
 // Drafts share the session rows' lead and title columns.
 private struct SidebarDraftRow: View {

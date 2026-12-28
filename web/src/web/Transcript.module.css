@@ -126,6 +126,10 @@
   height: var(--icon-slot);
 }
 
+.notice a {
+  color: inherit;
+}
+
 /* Holds a chevron's place, so a plain tool row lines up with a disclosure. */
 .slot {
   flex: none;

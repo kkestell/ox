@@ -44,11 +44,13 @@ private func printed(_ call: ToolCall?) -> String? {
 @MainActor
 @Suite struct TranscriptTests {
     @Test func messagesShowByWhoSentThem() {
+        let pull = "https://github.com/o/r/pull/7"
         let ended: [String: Any] = ["Command": ["description": "Build", "exit": ["code": 2], "stopped": false]]
         let transcript = live([
             ["Message": message("Go.")], ["Message": message("Done.", from: ["Session": "review"])],
             ["Message": message("Restarted.", from: "Ox")], ["Message": message("make: error", from: ended)],
             ["Message": message("See.", images: ["i1", "i2"])], ["Message": message(" \n", images: ["i3"])],
+            ["Message": message("It was merged.", from: ["PullRequest": ["url": pull, "account": "me"]])],
         ])
         #expect(transcript.rows.map(\.kind) == [
             .input("Go."),
@@ -58,6 +60,7 @@ private func printed(_ call: ToolCall?) -> String? {
             .input("See."),
             .inputImages(["i1", "i2"], first: false),
             .inputImages(["i3"], first: true),
+            .news(url: pull, "It was merged."),
         ])
         #expect(Set(transcript.rows.map(\.id)).count == transcript.rows.count)
     }

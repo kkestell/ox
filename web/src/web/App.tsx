@@ -29,6 +29,7 @@ import { folderName, placeName, type Section, sessionTitle } from "./groups";
 import { panelWidths } from "./layout";
 import { Menu } from "./Menu";
 import { ProcessesPanel, useSessionProcessCount } from "./Processes";
+import { PullRequests } from "./PullRequests";
 import { unmergedText } from "./repositories";
 import { ResizeHandle } from "./ResizeHandle";
 import { type Panel, panels as panelOrder } from "./route";
@@ -47,7 +48,7 @@ function titleOf({ route, server, drafts }: State) {
   }
   if (route.kind === "draft")
     return drafts.has(route.id) ? "New Session" : "Ox";
-  return "Ox";
+  return route.kind === "pulls" ? "Pull Requests" : "Ox";
 }
 
 /** The detail's content for the current route. */
@@ -81,6 +82,7 @@ function Main() {
       />
     );
   }
+  if (route.kind === "pulls") return <PullRequests />;
   if (workspaces.length === 0) {
     return (
       <EmptyState

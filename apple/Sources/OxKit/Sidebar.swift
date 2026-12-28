@@ -107,26 +107,31 @@ public func sessionGroups(_ listing: Listing, drafts: [NewSession] = []) -> Sess
         }.filter { !$0.sessions.isEmpty })
 }
 
-// Selection is the session or new-session draft the detail shows.
+// Selection is what the detail shows: a session, a new-session draft or the
+// pull requests that concern the user.
 public enum Selection: Hashable, Sendable {
     case session(String)
     case newSession(String)
+    case pullRequests
 
     // chat is the session's or draft's ID, which keys its chat.
-    public var chat: String {
+    public var chat: String? {
         switch self {
         case .session(let id), .newSession(let id): id
+        case .pullRequests: nil
         }
     }
 }
 
-// SidebarRow is a row in the sidebar: the group it shows in, and what it
-// selects.
+// SidebarRow is a row in the sidebar: the group it shows in, which the row of
+// the pull requests has none of, and what it selects.
 public struct SidebarRow: Hashable, Sendable {
-    public let group: SidebarGroup
+    public let group: SidebarGroup?
     public let item: Selection
 
-    public init(group: SidebarGroup, item: Selection) {
+    public static let pullRequests = SidebarRow(group: nil, item: .pullRequests)
+
+    public init(group: SidebarGroup?, item: Selection) {
         self.group = group
         self.item = item
     }

@@ -96,7 +96,7 @@ private enum Outcome {
 // ended, arriving holds what came of it.
 private struct Watch {
     let id: RequestID
-    var arriving: (listing: Listing, usage: [Usage])? = (Listing(), [])
+    var arriving: (listing: Listing, usage: [Usage], pulls: PullRequests?)? = (Listing(), [], nil)
 }
 
 // Opening is the read of a part of the selected session's conversation:
@@ -215,6 +215,9 @@ public final class Store {
     // ticked are the models the user chose to pick from, none for all.
     private var ticked: [HarnessModel] = []
     private var usage: [Usage] = []
+    // pullRequests are those that concern the user, nil until oxd has looked at
+    // GitHub.
+    public private(set) var pullRequests: PullRequests?
     // repositories stay as last told while the link is down.
     private var repositories = Repositories()
     // chosenModels are the models chosen for each purpose, as of when the
@@ -519,7 +522,7 @@ public final class Store {
         select(item: id.map(Selection.session))
     }
 
-    // select(item:) selects a session, draft or checkout, or none. The previous
+    // select(item:) selects a session, a draft or the pull requests, or none. The previous
     // session's transcript and images are dropped, with their requests. A
     // draft left with nothing in it ends, with any image it is loading.
     private func select(item: Selection?) {
@@ -542,6 +545,8 @@ public final class Store {
         }
         askOffers()
         if let id = item?.chat { askSkills(id) }
+        // Its answer says only that oxd will look.
+        if item == .pullRequests { _ = connection?.send(.refreshPullRequests) }
         withdrawNotices()
     }
 
@@ -611,8 +616,7 @@ public final class Store {
         reconcileFollowUpWork(id)
     }
 
-    // select(row) selects the session or draft of a sidebar row, and that
-    // row.
+    // select(row) selects what a sidebar row stands for, and that row.
     public func select(row: SidebarRow?) {
         select(item: row?.item)
         selectionGroup = row?.group
@@ -623,11 +627,12 @@ public final class Store {
     // section stops showing stays selected, so on iPhone the session stays
     // open.
     public var selectedRow: SidebarRow? {
-        guard selection != nil else { return nil }
-        return selectedRow(in: shownOrder)
+        guard let selection else { return nil }
+        return selection == .pullRequests ? .pullRequests : selectedRow(in: shownOrder)
     }
 
-    // selectedRow(in) is the selected row, given the rows the sidebar shows.
+    // selectedRow(in) is the selected row, given the rows of sessions and drafts
+    // the sidebar shows.
     private func selectedRow(in rows: [SidebarRow]) -> SidebarRow? {
         guard let selection else { return nil }
         let chosen = selectionGroup.map { SidebarRow(group: $0, item: selection) }
@@ -2083,6 +2088,8 @@ public final class Store {
             dropHomelessDrafts()
         case .usage(let new):
             if watch!.arriving == nil { replace(new, in: &usage) } else { replace(new, in: &watch!.arriving!.usage) }
+        case .pullRequests(let new):
+            if watch!.arriving == nil { pullRequests = new } else { watch!.arriving!.pulls = new }
         case .snapshotEnd: settleListing()
         case .failure(let message): logger.error("watch the sessions: \(message, privacy: .public)")
         default: break
@@ -2101,6 +2108,7 @@ public final class Store {
         watch!.arriving = nil
         listing = arrived.listing
         usage = arrived.usage
+        pullRequests = arrived.pulls
         dropHomelessDrafts()
         dropUnlisted()
         settleDrafts()

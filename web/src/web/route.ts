@@ -14,9 +14,12 @@ export type Route =
   | { kind: "session"; id: SessionId; panel?: Panel }
   /** On a phone, the page of a file opened from the files, by absolute path. */
   | { kind: "session"; id: SessionId; panel: "files"; file: string }
-  | { kind: "draft"; id: string };
+  | { kind: "draft"; id: string }
+  /** The pull requests that concern the user. */
+  | { kind: "pulls" };
 
 export function routeOf(pathname: string): Route {
+  if (pathname === "/pulls") return { kind: "pulls" };
   const [, kind, name, page, file] =
     /^\/(session|draft)\/([^/]+)(?:\/([^/]+)(?:\/([^/]+))?)?$/.exec(pathname) ??
     [];
@@ -35,6 +38,7 @@ export function routeOf(pathname: string): Route {
 /** The address of `route`, equal only for equal routes. */
 export function pathOf(route: Route): string {
   if (route.kind === "none") return "/";
+  if (route.kind === "pulls") return "/pulls";
   const path = `/${route.kind}/${encodeURIComponent(route.id)}`;
   if (route.kind !== "session" || !route.panel) return path;
   const page = `${path}/${route.panel}`;

@@ -357,6 +357,7 @@ fn carry_out(
             return subscribe(client, streams, id, Subject::Conversation(session, span));
         }
         RequestBody::Workspace(request) => workspace(sessions, request),
+        RequestBody::RefreshPullRequests => accepted(sessions.refresh_pulls()),
         RequestBody::Git(request) => return git(client, streams, id, request),
         RequestBody::Files(request) => return files(client, open, id, request),
         RequestBody::ListHarnesses => Ok(harnesses()),
@@ -408,9 +409,7 @@ fn carry_out(
             harness,
             settings,
         } => did(sessions.start_child(&caller, &name, message, directory, harness, settings)),
-        RequestBody::SendMessage { token, to, text } => {
-            accepted(sessions.send_from(&token, &to, text))
-        }
+        RequestBody::SendMessage { token, to, text } => accepted(sessions.tell(&token, &to, text)),
         RequestBody::InterruptChild {
             token,
             name,

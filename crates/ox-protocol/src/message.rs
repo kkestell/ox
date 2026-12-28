@@ -4,7 +4,9 @@ use ox_harness::{ChildExit, Image, Item, Message, Model, Setting, Usage};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{Attachments, ChangedFile, ChildName, Diff, GitRequest, Repository, SessionTitle};
+use crate::{
+    Attachments, ChangedFile, ChildName, Diff, GitRequest, PullRequest, Repository, SessionTitle,
+};
 
 /// A folder that the user starts sessions in.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -623,8 +625,8 @@ pub enum RequestBody {
     ReadPairing,
     /// Disconnect every device and replace the code, so that none can return without the new one.
     UnpairDevices,
-    /// List the sessions, the workspaces and the usage of subscriptions, then report new and
-    /// changed ones.
+    /// List the sessions, the workspaces, the usage of subscriptions and the pull requests, then
+    /// report new and changed ones.
     WatchSessions,
     /// Change the workspaces.
     Workspace(WorkspaceRequest),
@@ -862,6 +864,8 @@ pub enum RequestBody {
         /// Session ID.
         session: i64,
     },
+    /// Look at GitHub for the pull requests now, rather than at the next of `oxd`'s regular looks.
+    RefreshPullRequests,
     /// Ask about Git repositories.
     Git(GitRequest),
     /// Browse folders and files.
@@ -932,6 +936,14 @@ pub enum ResponseBody {
     Usage {
         /// The latest reading.
         usage: Usage,
+    },
+    /// The pull requests that concern the user, in place of those told before. Nothing is told
+    /// until `oxd` has looked at GitHub.
+    PullRequests {
+        /// Each, by group and then the most pressing first.
+        pulls: Vec<PullRequest>,
+        /// Why some may be missing or out of date, one for each account that can't be read.
+        problems: Vec<String>,
     },
     /// End of the initial list or conversation; updates follow under the same ID.
     SnapshotEnd,
@@ -1025,7 +1037,7 @@ pub enum ResponseBody {
     /// `InterruptChild`, `ArchiveSession`, `ArchiveChild`, `DeleteSession`, `AnswerApproval`,
     /// `SetApprovalMode`, `StopProcess`, `NotifyUser`, `RenameSession`, `MarkRead` or Configure, or
     /// `oxd` saved `ChooseModels`, `WorkspaceRequest::Rename` or `WorkspaceRequest::Remove`, or
-    /// carried out `GitRequest::Refresh`.
+    /// carried out `GitRequest::Refresh`, or will look for `RefreshPullRequests`.
     Accepted,
     /// Request failed, connection remains open.
     Error {
@@ -1042,7 +1054,7 @@ mod tests {
     use serde::de::DeserializeOwned;
 
     use super::*;
-    use crate::{Change, Checkout, Comparison, Hunk, LineCounts};
+    use crate::{Change, Checkout, Comparison, Hunk, LineCounts, PullRequestGroup};
 
     fn wire<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: &T, json: &str) {
         assert_eq!(serde_json::to_string(value).unwrap(), json);
@@ -1663,6 +1675,13 @@ mod tests {
             },
             r#"{"Command":{"work":3,"description":"Build","process":"<id>","exit":{"code":0},"stopped":false}}"#,
         );
+        wire(
+            &Author::PullRequest {
+                url: "https://github.com/o/r/pull/7".into(),
+                account: "alice".into(),
+            },
+            r#"{"PullRequest":{"url":"https://github.com/o/r/pull/7","account":"alice"}}"#,
+        );
     }
 
     #[test]
@@ -1846,6 +1865,33 @@ mod tests {
             count: 32,
         };
         open(earlier, r#"{"earlier":{"before":64,"count":32}}"#);
+    }
+
+    #[test]
+    fn pull_requests_have_their_wire_form() {
+        let request = |body, json: &str| wire(&Request { id: 1, body }, json);
+        let response = |body, json: &str| wire(&Response { id: 1, body }, json);
+        request(
+            RequestBody::RefreshPullRequests,
+            r#"{"id":1,"type":"refresh_pull_requests"}"#,
+        );
+        response(
+            ResponseBody::PullRequests {
+                pulls: vec![PullRequest {
+                    url: "https://github.com/o/r/pull/7".into(),
+                    repository: "o/r".into(),
+                    number: 7,
+                    title: "Fix it".into(),
+                    author: "bob".into(),
+                    account: "alice".into(),
+                    group: PullRequestGroup::Review,
+                    reason: "Review requested.".into(),
+                    session: Some(42),
+                }],
+                problems: vec!["No network".into()],
+            },
+            r#"{"id":1,"type":"pull_requests","pulls":[{"url":"https://github.com/o/r/pull/7","repository":"o/r","number":7,"title":"Fix it","author":"bob","account":"alice","group":"review","reason":"Review requested.","session":42}],"problems":["No network"]}"#,
+        );
     }
 
     #[test]

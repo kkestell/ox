@@ -116,7 +116,10 @@ struct DetailView: View {
         // closes sends the window's layout around until AppKit ends the app.
         PanesView(store: store)
 #else
-        if let draft = store.shownNewSession, store.canNewSession {
+        if store.selection == .pullRequests {
+            PullRequestsView(store: store)
+                .sessionTitle("Pull Requests")
+        } else if let draft = store.shownNewSession, store.canNewSession {
             DraftView(store: store, draft: draft)
         } else {
             SessionContent(store: store)
@@ -174,7 +177,8 @@ struct DetailView: View {
 
 #if os(macOS)
     private var title: String {
-        store.shownNewSession != nil ? "New Session" : session?.label ?? "Ox"
+        if store.selection == .pullRequests { return "Pull Requests" }
+        return store.shownNewSession != nil ? "New Session" : session?.label ?? "Ox"
     }
 #endif
 
@@ -217,14 +221,16 @@ struct ChatHostingView: NSViewRepresentable {
     func updateNSView(_ view: NSHostingView<ChatContent>, context: Context) {}
 }
 
-// ChatContent is the selected draft or session. It takes what a draft reads of
+// ChatContent is the selected draft or session, or the pull requests. It takes what a draft reads of
 // the window's environment, which does not reach into a hosting view.
 struct ChatContent: View {
     let store: Store
     let addWorkspace: AddWorkspaceAction
 
     var body: some View {
-        if let draft = store.shownNewSession, store.canNewSession {
+        if store.selection == .pullRequests {
+            PullRequestsView(store: store)
+        } else if let draft = store.shownNewSession, store.canNewSession {
             DraftView(store: store, draft: draft)
                 .environment(store)
                 .environment(\.addWorkspace, addWorkspace)
@@ -320,7 +326,7 @@ struct SessionContent: View {
 
 // DetailStatus is what is wrong with all that shows below it: that the link is
 // down, or else what is wrong with the session's agent.
-private struct DetailStatus: View {
+struct DetailStatus: View {
     let store: Store
 
     var body: some View {
@@ -674,6 +680,7 @@ private extension Row.Kind {
         case .tool: "row-tool"
         case .ended: "row-ended"
         case .notice: "row-notice"
+        case .news: "row-news"
         case .error: "row-error"
         }
     }
@@ -808,6 +815,12 @@ private struct RowContent: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 RowIcon(symbol: "info.circle")
                 Text(text)
+            }
+            .foregroundStyle(.secondary)
+        case .news(let url, let text):
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                RowIcon(symbol: "arrow.triangle.pull")
+                Text(pullLink(url) + AttributedString(" \(text)"))
             }
             .foregroundStyle(.secondary)
         case .error(let text):

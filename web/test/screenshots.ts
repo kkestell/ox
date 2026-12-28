@@ -1,4 +1,11 @@
-import { copyFile, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { type Browser, chromium, type Locator, type Page } from "playwright";
 import { startServer } from "../src/server";
@@ -52,6 +59,79 @@ async function prepareTranscript(directory: string) {
       "[Ox's project rules](https://example.com/project-rules) call for both checks.",
     ),
   ]);
+}
+
+/**
+ * Puts a scripted `gh` on oxd's path in `root`, signed in as alice, who has a
+ * pull request in every group but one. The one it opens has a new comment.
+ */
+async function installGitHub(root: string) {
+  const list = (...nodes: object[]) => ({ nodes });
+  const pull = (number: number, title: string, rest: object = {}) => ({
+    id: `PR_${number}`,
+    url: `https://github.com/railway/stock/pull/${number}`,
+    number,
+    title,
+    state: "OPEN",
+    updatedAt: "2026-01-01T11:00:00Z",
+    isDraft: false,
+    headRefOid: "head",
+    mergeStateStatus: "CLEAN",
+    reviewDecision: null,
+    author: { login: "alice" },
+    repository: { nameWithOwner: "railway/stock" },
+    reviewRequests: { totalCount: 0 },
+    reviewThreads: list(),
+    statusCheckRollup: null,
+    ...rest,
+  });
+  const details = {
+    reviews: list(),
+    mine: list(),
+    latestOpinionatedReviews: list(),
+    comments: list(),
+    reviewThreads: list(),
+    commits: list(),
+    statusCheckRollup: null,
+  };
+  const comment = {
+    author: { __typename: "User", login: "bob" },
+    authorAssociation: "MEMBER",
+    createdAt: "2026-01-01T11:00:00Z",
+  };
+  const asked = pull(40, "Record every brake test", {
+    author: { login: "bob" },
+  });
+  const overviews = {
+    involved: list(
+      pull(41, "Stop couplings working loose"),
+      pull(38, "Log the wheel temperatures"),
+      pull(36, "Paint the buffers", { isDraft: true }),
+    ),
+    asked: list(asked),
+    itself: list(asked),
+  };
+  const read = {
+    p0: { ...details, comments: list(comment) },
+    p1: details,
+    p2: details,
+    p3: details,
+  };
+  const json = (data: object) => JSON.stringify({ data });
+  await Bun.write(join(root, "overviews.json"), json(overviews));
+  await Bun.write(join(root, "details.json"), json(read));
+  const gh = `#!/bin/sh
+case "$*" in
+"auth status"*) echo '{"hosts":{"github.com":[{"login":"alice"}]}}' ;;
+"auth token"*) echo token ;;
+"pr create"*) echo https://github.com/railway/stock/pull/41 ;;
+*) case $(cat) in
+   *"fragment overview"*) cat '${root}/overviews.json' ;;
+   *) cat '${root}/details.json' ;;
+   esac ;;
+esac
+`;
+  await writeFile(join(root, "gh"), gh, { mode: 0o755 });
 }
 
 /** How an agent runs the tool server that oxd gave it. */
@@ -396,6 +476,24 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await showChanges(draft, capture, tab);
   await Bun.write(join(root, "points-detector/docs/blade.png"), chart);
   await showFiles(capture, tab);
+
+  await installGitHub(root);
+  const coupler = await draft("couplings", "Fix the coupling and open a PR");
+  await button("Send").click();
+  await echoed("Fix the coupling and open a PR");
+  await ready.waitFor();
+  await send("wait");
+  await tab.getByPlaceholder("Steer this turn").waitFor();
+  await callTool(await toolServer(coupler), "shell", {
+    command: "gh pr create --fill",
+    description: "Open the pull request",
+  });
+  await capture(
+    "47-pull-request-news",
+    transcript.getByRole("link", { name: "railway/stock#41" }),
+  );
+  await button("Pull Requests").click();
+  await capture("48-pull-requests", button("Stop couplings working loose"));
 
   const limited = await draft("timetable", "Check the timetable");
   await button("Send").click();

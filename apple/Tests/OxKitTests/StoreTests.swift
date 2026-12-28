@@ -560,6 +560,37 @@ private final class ShownFiles {
         try await waitUntil { h.store.limits("1").map(\.seconds) == [7200] }
     }
 
+    // MARK: Pull requests
+
+    @Test func thePullRequestsShowByGroupAndAreLookedForWhenSelected() async throws {
+        let h = try Harness()
+        try await h.connect()
+        #expect(h.store.pullRequests == nil, "oxd has yet to look")
+        h.store.select(row: .pullRequests)
+        try await h.next("refresh_pull_requests")
+        #expect(h.store.selectedRow == .pullRequests)
+
+        func pull(_ number: Int, _ group: String, as account: String = "me", session: Int? = nil) -> [String: Any] {
+            [
+                "url": "https://github.com/o/r/pull/\(number)", "repository": "o/r", "number": number,
+                "title": "Change \(number)", "author": "me", "account": account, "group": group,
+                "reason": "A check failed.", "session": session as Any? ?? NSNull(),
+            ]
+        }
+        let pulls = [
+            pull(3, "fix", session: 1), pull(2, "review"), pull(2, "review", as: "work"), pull(1, "waiting"),
+        ]
+        try await h.peer.write(answer(h.watch, "pull_requests", ["pulls": pulls, "problems": ["work: offline"]]))
+        try await waitUntil { h.store.pullRequests != nil }
+        let known = try #require(h.store.pullRequests)
+        #expect(known.groups.map(\.group) == [.fix, .review, .waiting])
+        #expect(known.groups.map { $0.pulls.map(\.title) } == [["Change 3"], ["Change 2", "Change 2"], ["Change 1"]])
+        #expect(known.pulls.map(\.session) == ["1", nil, nil, nil])
+        #expect(known.problems == ["work: offline"])
+        #expect(known.needing == 2, "one of two accounts counts once, and one that waits not at all")
+        #expect(String(pullLink(known.pulls[0].url).characters) == "o/r#3")
+    }
+
     // MARK: Approvals
 
     @Test func anAnswerHidesItsApprovalUnlessOxdRefuses() async throws {

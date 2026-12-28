@@ -39,6 +39,7 @@ fn said(
             let how = told::ended(*exit, *stopped);
             format!("Shell command “{description}” ended: {how}")
         }
+        Author::PullRequest { url, .. } => format!("News of {url}: {text}"),
     }
 }
 

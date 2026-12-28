@@ -80,6 +80,7 @@ function snapshot(...sessions: SessionSummary[]): Snapshot {
     workspaces: [{ path: work, name: null }],
     sessions,
     usage: [],
+    pullRequests: null,
   };
 }
 

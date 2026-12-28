@@ -146,6 +146,12 @@
   background: var(--color-accent);
 }
 
+/* How many pull requests need the user. */
+.count {
+  color: var(--color-label-secondary);
+  font-size: var(--text-subheading);
+}
+
 /* Hollow while the agent does not hold it open. */
 .opening svg,
 .closing svg,

@@ -294,6 +294,46 @@ extension Session.State: Decodable {
     }
 }
 
+/// An open pull request that concerns one of the user's GitHub accounts.
+public struct PullRequest: Sendable, Equatable, Decodable {
+    /// What it waits on, the most pressing first. Only `waiting` needs nothing of the user.
+    public enum Group: String, Sendable, CaseIterable, Decodable {
+        case fix, replies, merge, review, waiting
+    }
+
+    /// Its address, which with the account names it.
+    public let url: String
+    public let title: String
+    /// The login of the account that opened it.
+    public let author: String
+    /// The login of the user's account that it concerns.
+    public let account: String
+    public let group: Group
+    /// Why it is in the group, in a sentence.
+    public let reason: String
+    /// The session whose agent opened it, if one did, which can be archived.
+    public let session: String?
+
+    public init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: Name.self)
+        url = try fields.get("url")
+        title = try fields.get("title")
+        author = try fields.get("author")
+        account = try fields.get("account")
+        group = try fields.get("group")
+        reason = try fields.get("reason")
+        session = try fields.find("session", as: Int.self).map(String.init)
+    }
+}
+
+/// The pull requests that concern the user.
+public struct PullRequests: Sendable, Equatable {
+    /// By group, and then the most pressing first.
+    public let pulls: [PullRequest]
+    /// Why some may be missing or out of date.
+    public let problems: [String]
+}
+
 /// How much of a subscription is used, as its provider last told an agent.
 public struct Usage: Sendable, Equatable, Decodable {
     /// The harness that runs on the subscription.
@@ -340,6 +380,8 @@ public struct Message: Sendable, Equatable, Decodable {
         case session(String)
         /// Ox, telling of the end of a shell command. `stopped` is whether it was asked to stop.
         case command(description: String, exit: Exit, stopped: Bool)
+        /// Ox, telling of news of the pull request at an address.
+        case pullRequest(url: String)
     }
 
     public let from: Author
@@ -372,6 +414,7 @@ extension Message.Author: Decodable {
             let end = try variant.nested()
             self = .command(
                 description: try end.get("description"), exit: try end.get("exit"), stopped: try end.get("stopped"))
+        case "PullRequest": self = .pullRequest(url: try variant.nested().get("url"))
         default: throw variant.unknown
         }
     }
@@ -650,6 +693,8 @@ public enum Request: Sendable, Equatable {
     case readPairing
     case unpairDevices
     case watchSessions
+    /// Has `oxd` look at GitHub now.
+    case refreshPullRequests
     /// Adds the directory at an absolute path, unless it is a workspace already.
     case addWorkspace(String)
     case renameWorkspace(String, name: String?)
@@ -730,6 +775,7 @@ private struct Line: Encodable {
         case .readPairing: try open("read_pairing")
         case .unpairDevices: try open("unpair_devices")
         case .watchSessions: try open("watch_sessions")
+        case .refreshPullRequests: try open("refresh_pull_requests")
         case .addWorkspace(let path):
             try workspace("add")
             try set("path", path)
@@ -840,6 +886,8 @@ public enum Response: Sendable, Equatable {
     case workspace(String)
     /// Replaces what was said of the same harness and models.
     case usage(Usage)
+    /// Replaces those told before. Told once `oxd` has looked at GitHub.
+    case pullRequests(PullRequests)
     /// The end of what a watch or a conversation begins with.
     case snapshotEnd
     /// A new or changed item, built here so that isn't left to the main actor.
@@ -887,6 +935,8 @@ struct ResponseLine: Decodable {
             case "workspaces": .workspaces(try fields.get("workspaces"))
             case "workspace": .workspace(try fields.get("path"))
             case "usage": .usage(try fields.get("usage"))
+            case "pull_requests":
+                .pullRequests(PullRequests(pulls: try fields.get("pulls"), problems: try fields.get("problems")))
             case "snapshot_end": .snapshotEnd
             case "item":
                 .entry(Entry(position: try fields.get("position"), work: try fields.get("work"), try fields.get("item")))

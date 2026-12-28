@@ -358,8 +358,18 @@ export class Model {
       this.set({ route });
       const draft = left.kind === "draft" && this.state.drafts.get(left.id);
       if (draft && blank(draft)) this.discardDraft(draft.id);
+      if (route.kind === "pulls") void this.refreshPullRequests();
     }
     this.reconcile();
+  }
+
+  /** Has oxd look for the pull requests now, so the ones shown are the latest. */
+  private async refreshPullRequests() {
+    try {
+      await this.request({ type: "pullRequests.refresh" });
+    } catch {
+      // The link is down. oxd looks now and then without being asked.
+    }
   }
 
   /**

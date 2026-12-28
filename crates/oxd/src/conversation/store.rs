@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use anyhow::{Context, Result, bail, ensure};
+use ox_github::Told;
 use ox_protocol::{
     ApprovalMode, ChildName, HarnessModel, Output, Purpose, ResponseBody, SessionInfo, Span,
     Workspace,
@@ -77,6 +78,13 @@ CREATE INDEX untaken ON images(inbox);
 CREATE TABLE chosen_models (purpose TEXT PRIMARY KEY, models TEXT NOT NULL) STRICT, WITHOUT ROWID;
 -- Where the user starts sessions, with what they call each if not by its folder's name.
 CREATE TABLE workspaces (path TEXT PRIMARY KEY, name TEXT) STRICT, WITHOUT ROWID;
+-- The pull requests that agents opened, until they are merged or closed, by address, with what
+-- each agent was told of its own.
+CREATE TABLE pull_requests (
+    url TEXT PRIMARY KEY,
+    session INTEGER NOT NULL REFERENCES sessions(id),
+    told TEXT NOT NULL
+) STRICT, WITHOUT ROWID;
 INSERT INTO sqlite_sequence VALUES ('sessions', 0);";
 
 pub(super) struct Store {
@@ -677,6 +685,59 @@ impl Store {
         add(&self.db.lock().unwrap(), id, message, false).map(|_| ())
     }
 
+    /// Save that session `id` opened the pull request at `url`, unless another did.
+    pub fn open_pull(&self, id: i64, url: &str) -> Result<()> {
+        let told = serde_json::to_string(&Told::default())?;
+        self.db.lock().unwrap().execute(
+            "INSERT OR IGNORE INTO pull_requests VALUES (?, ?, ?)",
+            params![url, id, told],
+        )?;
+        Ok(())
+    }
+
+    /// The pull requests that sessions opened, until their end was told: the address of each, the
+    /// session and what it was told.
+    pub fn pulls(&self) -> Result<Vec<(String, i64, Told)>> {
+        let db = self.db.lock().unwrap();
+        let mut query = db.prepare("SELECT url, session, told FROM pull_requests ORDER BY url")?;
+        let mut rows = query.query([])?;
+        let mut pulls = Vec::new();
+        while let Some(row) = rows.next()? {
+            let told = serde_json::from_str(&row.get::<_, String>(2)?)?;
+            pulls.push((row.get(0)?, row.get(1)?, told));
+        }
+        Ok(pulls)
+    }
+
+    /// Save `message`, the news of the pull request at `url`, for session `id` to take, and that
+    /// it was `told` this. Returns whether it was: not while the session is paused or archived,
+    /// so that it hears it all at once after.
+    pub fn tell_pull(
+        &self,
+        id: i64,
+        url: &str,
+        message: &Message<ImageData>,
+        told: &Told,
+    ) -> Result<bool> {
+        let mut db = self.db.lock().unwrap();
+        let tx = db.transaction()?;
+        let sql = "SELECT 1 FROM sessions WHERE id=? AND NOT paused AND NOT archived";
+        if !tx.prepare(sql)?.exists([id])? {
+            return Ok(false);
+        }
+        add(&tx, id, message, false)?;
+        if told.ended {
+            tx.execute("DELETE FROM pull_requests WHERE url=?", [url])?;
+        } else {
+            tx.execute(
+                "UPDATE pull_requests SET told=? WHERE url=?",
+                params![serde_json::to_string(told)?, url],
+            )?;
+        }
+        tx.commit()?;
+        Ok(true)
+    }
+
     /// Give the parent of session `id` a report no turn of the session made.
     pub fn report(&self, id: i64, text: &str) -> Result<()> {
         report(&self.db.lock().unwrap(), id, text)
@@ -777,6 +838,7 @@ impl Store {
                 "DELETE FROM inbox WHERE session=?1",
                 "DELETE FROM outputs WHERE session=?1",
                 "DELETE FROM items WHERE session=?1",
+                "DELETE FROM pull_requests WHERE session=?1",
                 "DELETE FROM sessions WHERE id=?1",
             ] {
                 tx.execute(sql, [id])?;

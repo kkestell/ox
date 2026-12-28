@@ -213,6 +213,9 @@ impl Sessions {
             stopped,
         };
         self.repositories.changed(&process.directory);
+        if exit == ChildExit::Code(0) {
+            self.opened_pulls(id, &process.info.command, &process.shell.output());
+        }
         let mut wake = false;
         if let Some(caller) = process.caller.take() {
             let _ = caller.send(process.ran());
