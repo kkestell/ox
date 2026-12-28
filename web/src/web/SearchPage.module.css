@@ -5,6 +5,10 @@
   color: var(--color-label-secondary);
 }
 
+.description a {
+  color: var(--color-accent);
+}
+
 .form {
   display: flex;
   gap: var(--space-4);
