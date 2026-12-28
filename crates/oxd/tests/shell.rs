@@ -230,7 +230,7 @@ fn a_command_ends_with_its_daemon_and_the_next_tells_the_agent() {
     let (_dir, paths) = roots();
     let daemon = scripted(&paths, &["--park-after", "1"]);
     let agent = Agent::working(&paths, ApprovalMode::Yolo);
-    let record = json!({"command":"echo $$ > pid; echo begun; sleep 1000; true",
+    let record = json!({"command":"echo $$ > pid; echo begun; exec sleep 1000",
         "description":"Sleep", "background":true});
     agent.call("shell", &record).unwrap();
     let file = project(&paths).join("pid");
@@ -255,7 +255,7 @@ fn a_daemon_that_stops_during_a_call_tells_the_agent_of_its_command() {
     let (_dir, paths) = roots();
     let daemon = scripted(&paths, &[]);
     let agent = Agent::working(&paths, ApprovalMode::Yolo);
-    let sleep = json!({"command":"echo begun; touch up; sleep 1000", "description":"Sleep"});
+    let sleep = json!({"command":"echo begun; touch up; exec sleep 1000", "description":"Sleep"});
     let calling = agent.calling("shell", &sleep);
     let up = project(&paths).join("up");
     until("the command starting", || up.exists().then_some(()));
