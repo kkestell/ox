@@ -85,6 +85,13 @@ extension ToolDisplay {
         detail = ended.exit.told(stopped: ended.stopped)
         bodies = plain(ended.printed)
     }
+
+    /// How to show what a scheduled job printed, or that Ox deleted it.
+    public init(_ job: JobMessage) {
+        self.init(symbol: "clock", verb: job.exit == nil ? "Deleted job:" : "Job printed:", subject: job.description)
+        detail = job.exit?.told(stopped: false) ?? ""
+        bodies = plain(job.text)
+    }
 }
 
 extension EndedCommand {
@@ -318,6 +325,25 @@ private let tools: [String: @Sendable (Call) -> ToolDisplay] = [
             return show
         }
     },
+    "cron": { call in
+        switch call.text("action") {
+        case "create":
+            return ToolDisplay(
+                symbol: "clock", verb: "Schedule", subject: call.text("description"),
+                note: "at \(call.text("schedule"))",
+                bodies: [.code(call.text("command"), language: "sh", first: nil)])
+        case "delete":
+            var show = ToolDisplay(symbol: "stop.circle", verb: "Delete job")
+            if case .unscheduled(let description)? = call.output { show.subject = description }
+            return show
+        default:
+            var show = ToolDisplay(symbol: "list.bullet", verb: "List jobs")
+            if case .jobs(let jobs)? = call.output {
+                show.bodies = plain(jobs.map { "\($0.description) (\($0.schedule))" }.joined(separator: "\n"))
+            }
+            return show
+        }
+    },
     "set_directory": { call in
         let directory = if case .moved(let directory)? = call.output { directory } else { call.text("directory") }
         return ToolDisplay(symbol: "folder", verb: "Move to", subject: directory, isCode: true)
@@ -376,6 +402,7 @@ private let shownArguments: [String: Set<String>] = [
     "web_fetch": ["url"],
     "shell": ["command", "description"],
     "shell_process": ["action", "description", "text", "close_stdin"],
+    "cron": ["action", "schedule", "command", "description"],
     "set_directory": ["directory"],
     "create_session": ["name", "message"],
 ]

@@ -648,6 +648,8 @@ struct SessionRow: View, Equatable {
         }
     }
 
+    private var scheduled: Bool { !session.jobs.isEmpty && !session.archived }
+
     private func row(processes: Int) -> some View {
         HStack(spacing: 6) {
             HStack(spacing: 6) {
@@ -672,6 +674,9 @@ struct SessionRow: View, Equatable {
                 if processes > 0 {
                     Image(systemName: "apple.terminal").font(iconFont).foregroundStyle(AdaptiveColor.success)
                 }
+                if scheduled {
+                    Image(systemName: "clock").font(iconFont).foregroundStyle(AdaptiveColor.secondary)
+                }
                 if unread { UnreadMark() }
             }
             .accessibilityHidden(true)
@@ -688,7 +693,8 @@ struct SessionRow: View, Equatable {
             .accessibilityLabel(session.label)
             .accessibilityValue(
                 ([status] + (place?.marks ?? [])
-                    + (processes > 0 ? ["Has active shell commands"] : []) + (unread ? ["Unread"] : []))
+                    + (processes > 0 ? ["Has active shell commands"] : [])
+                    + (scheduled ? ["Has scheduled jobs"] : []) + (unread ? ["Unread"] : []))
                     .joined(separator: ", "))
             .accessibilityIdentifier("session-\(session.id)")
     }

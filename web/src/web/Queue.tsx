@@ -2,6 +2,7 @@ import { ChevronDown, ChevronRight, Image, X } from "lucide-react";
 import { useState } from "react";
 import type { SessionId } from "./session";
 import { IconButton } from "./Button";
+import { lastTurnFailed } from "./entries";
 import styles from "./Queue.module.css";
 import { store, useStore, useWaiting } from "./store";
 
@@ -16,11 +17,10 @@ export function Queue({ session }: { session: SessionId }) {
   const queue = useWaiting(session).filter(({ queued }) => queued);
   const linked = useStore((state) => state.link === "open");
   const editing = useStore((state) => state.editing.get(session)?.prompt);
-  const held = useStore(({ server }) => {
-    const last =
-      server?.watched?.id === session ? server.watched.entries.at(-1) : null;
-    return last?.kind === "error" && last.ends === true;
-  });
+  const held = useStore(
+    ({ server }) =>
+      server?.watched?.id === session && lastTurnFailed(server.watched.entries),
+  );
   const [opened, setOpened] = useState(false);
   if (queue.every(({ id }) => id === editing)) return null;
   const collapses = queue.length > mostShown && editing === undefined;

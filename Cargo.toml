@@ -32,6 +32,7 @@ signal-hook = { version = "0.4.6", default-features = false }
 tempfile = { version = "3", default-features = false }
 ox-agents = { path = "crates/ox-agents", version = "0.1.0", default-features = false }
 ox-claude = { path = "crates/ox-claude", version = "0.1.0", default-features = false }
+ox-cron = { path = "crates/ox-cron", version = "0.1.0", default-features = false }
 ox-git = { path = "crates/ox-git", version = "0.1.0", default-features = false }
 ox-github = { path = "crates/ox-github", version = "0.1.0", default-features = false }
 ox-harness = { path = "crates/ox-harness", version = "0.1.0", default-features = false }

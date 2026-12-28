@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    Attachments, ChangedFile, ChildName, Diff, GitRequest, McpCall, McpServer, McpServerInfo,
-    McpServersRequest, PullRequest, PullRequestUrl, Repository, SessionTitle,
+    Attachments, ChangedFile, ChildName, CronCall, Diff, GitRequest, JobInfo, McpCall, McpServer,
+    McpServerInfo, McpServersRequest, PullRequest, PullRequestUrl, Repository, SessionTitle,
 };
 
 /// A folder that the user starts sessions in.
@@ -86,8 +86,8 @@ pub struct HarnessModel {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ApprovalMode {
-    /// To write or edit a file, to run, write to or stop a shell command, and to read, search,
-    /// move or start a child outside the session's current directory.
+    /// To write or edit a file, to run, write to or stop a shell command, to schedule a job, and
+    /// to read, search, move or start a child outside the session's current directory.
     Manual,
     /// Never.
     Yolo,
@@ -374,6 +374,21 @@ pub enum Output {
         /// The command's label.
         description: String,
     },
+    /// A job was scheduled.
+    Scheduled {
+        /// The job.
+        job: JobInfo,
+    },
+    /// The session's scheduled jobs.
+    Jobs {
+        /// Each as it was then.
+        jobs: Vec<JobInfo>,
+    },
+    /// A scheduled job was deleted.
+    Unscheduled {
+        /// The job's label.
+        description: String,
+    },
     /// The session works in another directory.
     Moved {
         /// The directory, with symlinks resolved.
@@ -498,6 +513,8 @@ pub struct SessionInfo {
     /// Its shell commands, in the order they started. They run on without an agent, and only
     /// the latest are kept.
     pub processes: Vec<ProcessInfo>,
+    /// Its scheduled jobs, in the order they were created. They stay until they are deleted.
+    pub jobs: Vec<JobInfo>,
     /// Current state and available actions.
     pub state: SessionState,
 }
@@ -805,6 +822,14 @@ pub enum RequestBody {
         /// What to do.
         call: ProcessCall,
     },
+    /// Manage the scheduled jobs of the session whose agent is `caller`, as `CallTool` does. In
+    /// `Manual` the user must first approve a new one, but none of its runs.
+    Cron {
+        /// The agent that asks, and its call.
+        caller: Caller,
+        /// What to do.
+        call: CronCall,
+    },
     /// Move the session whose agent is `caller` to another directory, as `CallTool` does. In
     /// `Manual` the user must first approve one outside its current directory. Calls already made
     /// keep the directory they were made in, and so do shell commands.
@@ -842,6 +867,13 @@ pub enum RequestBody {
         session: i64,
         /// The command's ID.
         process: String,
+    },
+    /// Delete a scheduled job for the user, and stop any run of it. The agent isn't told.
+    DeleteJob {
+        /// Session ID.
+        session: i64,
+        /// The job's ID.
+        job: i64,
     },
     /// Allow or deny a tool call waiting for approval.
     AnswerApproval {
@@ -1081,9 +1113,10 @@ pub enum ResponseBody {
     },
     /// A session accepted Send, `EditPrompt`, `RemovePrompt`, `SendMessage`, Interrupt,
     /// `InterruptChild`, `ArchiveSession`, `ArchiveChild`, `DeleteSession`, `AnswerApproval`,
-    /// `SetApprovalMode`, `StopProcess`, `NotifyUser`, `RenameSession`, `MarkRead` or Configure, or
-    /// `oxd` saved `ChooseModels`, `WorkspaceRequest::Rename` or `WorkspaceRequest::Remove`, or
-    /// carried out `GitRequest::Refresh`, or will look for `RefreshPullRequests`.
+    /// `SetApprovalMode`, `StopProcess`, `DeleteJob`, `NotifyUser`, `RenameSession`, `MarkRead` or
+    /// Configure, or `oxd` saved `ChooseModels`, `WorkspaceRequest::Rename` or
+    /// `WorkspaceRequest::Remove`, or carried out `GitRequest::Refresh`, or will look for
+    /// `RefreshPullRequests`.
     Accepted,
     /// Request failed, connection remains open.
     Error {
@@ -1104,6 +1137,7 @@ mod tests {
         Change, Checkout, Comparison, Hunk, LineCounts, McpServerDraft, PullRequestGroup,
         ServerName,
     };
+    use crate::{JobRun, Schedule};
 
     fn wire<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: &T, json: &str) {
         assert_eq!(serde_json::to_string(value).unwrap(), json);
@@ -1801,6 +1835,71 @@ mod tests {
     }
 
     #[test]
+    fn job_messages_have_their_wire_form() {
+        let request = |body, json: &str| wire(&Request { id: 3, body }, json);
+        let schedule = || Schedule::try_from("*/5 * * * *".to_owned()).unwrap();
+        request(
+            RequestBody::Cron {
+                caller: caller(),
+                call: CronCall::Create {
+                    schedule: schedule(),
+                    command: "check".into(),
+                    description: "Check".into(),
+                },
+            },
+            r#"{"id":3,"type":"cron","caller":{"token":"<token>","call":"<call>"},"call":{"action":"create","schedule":"*/5 * * * *","command":"check","description":"Check"}}"#,
+        );
+        wire(&CronCall::List, r#"{"action":"list"}"#);
+        wire(
+            &CronCall::Delete { job_id: 7 },
+            r#"{"action":"delete","job_id":7}"#,
+        );
+        request(
+            RequestBody::DeleteJob {
+                session: 42,
+                job: 7,
+            },
+            r#"{"id":3,"type":"delete_job","session":42,"job":7}"#,
+        );
+        let job = JobInfo {
+            id: 7,
+            description: "Check".into(),
+            command: "check".into(),
+            directory: "/a".into(),
+            schedule: schedule(),
+            next: 9,
+            running: Some(8),
+            last: Some(JobRun {
+                at: 5,
+                exit: ChildExit::Code(1),
+            }),
+        };
+        let shown = r#"{"id":7,"description":"Check","command":"check","directory":"/a","schedule":"*/5 * * * *","next":9,"running":8,"last":{"at":5,"exit":{"code":1}}}"#;
+        wire(
+            &Output::Scheduled { job: job.clone() },
+            &format!(r#"{{"type":"scheduled","job":{shown}}}"#),
+        );
+        wire(
+            &Output::Jobs { jobs: vec![job] },
+            &format!(r#"{{"type":"jobs","jobs":[{shown}]}}"#),
+        );
+        wire(
+            &Output::Unscheduled {
+                description: "Check".into(),
+            },
+            r#"{"type":"unscheduled","description":"Check"}"#,
+        );
+        wire(
+            &Author::Job {
+                job: 7,
+                description: "Check".into(),
+                exit: Some(ChildExit::Code(0)),
+            },
+            r#"{"Job":{"job":7,"description":"Check","exit":{"code":0}}}"#,
+        );
+    }
+
+    #[test]
     fn listing_messages_have_their_wire_form() {
         let request = |body, json: &str| wire(&Request { id: 1, body }, json);
         let response = |body, json: &str| wire(&Response { id: 1, body }, json);
@@ -2060,10 +2159,11 @@ mod tests {
                     asking: false,
                     unread: Some("<id>".into()),
                     processes: Vec::new(),
+                    jobs: Vec::new(),
                     state: SessionState::Working { work: 2 },
                 },
             },
-            r#"{"id":1,"type":"session","session":{"id":42,"parent":7,"name":"tests","origin":"/tmp","directory":"/tmp/checkout","harness":"ox","title":"Read","settings":[{"id":"model","name":"Model","value":"fixture","choices":[{"value":"fixture","name":"Fixture"}]}],"pending":{"model":"reflect"},"refused":"no","archived":false,"paused":false,"mode":"yolo","asking":false,"unread":"<id>","processes":[],"state":{"Working":{"work":2}}}}"#,
+            r#"{"id":1,"type":"session","session":{"id":42,"parent":7,"name":"tests","origin":"/tmp","directory":"/tmp/checkout","harness":"ox","title":"Read","settings":[{"id":"model","name":"Model","value":"fixture","choices":[{"value":"fixture","name":"Fixture"}]}],"pending":{"model":"reflect"},"refused":"no","archived":false,"paused":false,"mode":"yolo","asking":false,"unread":"<id>","processes":[],"jobs":[],"state":{"Working":{"work":2}}}}"#,
         );
         response(
             ResponseBody::SnapshotEnd,

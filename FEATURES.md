@@ -14,7 +14,7 @@ close the browser without stopping the work.
   - Those with the same name show their paths.
 - Switch the sidebar between Active, Workspaces and Archived. Active has the
   drafts and the sessions that aren't parked. A parked session also appears if
-  it has a running shell command or an active child.
+  it has a running shell command, a scheduled job or an active child.
   - Collapse workspace groups. Each device remembers which.
 - Run concurrent sessions and switch between them without interrupting work.
   - Identify sessions by their title and activity indicator. Until the agent
@@ -35,12 +35,13 @@ close the browser without stopping the work.
 - A session is unread once a turn of yours ends, until you see it in a focused
   window. Every page agrees, and oxd remembers across restarts.
   - A turn that follows up a shell command from yours counts as yours.
-  - A turn started by a child's report ends quietly, unless it fails or its
-    agent calls `notify_user`. A child's turns are its parent's unless you join.
+  - A turn started by a child's report or a scheduled job ends quietly, unless it
+    fails or its agent calls `notify_user`. A child's turns are its parent's
+    unless you join.
   - A turn you stopped leaves nothing unread. A failure that kept your prompt
     from the agent does.
 - The sidebar marks unread sessions, those waiting for approval, and those with
-  shell commands running, each with its own icon and label.
+  shell commands running or scheduled jobs, each with its own icon and label.
 - In a browser on the computer running Ox, get a notification when a call waits
   for approval in a session you aren't viewing, or a turn makes a session unread
   while the page is in the background. Click it to open the session. It goes away
@@ -222,6 +223,31 @@ close the browser without stopping the work.
   how they ended, and stop one there. On a phone it is a page over the
   transcript. Badges count those running over five seconds.
 
+## Scheduled jobs
+
+- `cron` creates, lists and deletes a session's jobs: Bash commands that run on a
+  schedule, even while the agent is parked. An agent can use one to watch a log
+  and wake only when there is something new.
+  - What a run prints becomes a message, which wakes an idle or parked agent or
+    reaches one at work during its turn. A run that prints nothing, or only blank
+    lines, tells the agent nothing, whatever its exit code.
+  - A schedule has the five fields of cron, in the computer's local time, so a job
+    runs once a minute at most. Fields take numbers, `*`, lists, ranges and steps,
+    but no names.
+  - A job runs in the directory the agent was in when it created it. If that is
+    gone when the job next comes, Ox deletes the job and tells the agent.
+- A job holds, without running its command, while you have its session stopped or
+  archived, after a turn that failed until one goes well, and while the last thing
+  it printed waits for the agent. It also skips a time that comes while it still
+  runs.
+- Jobs outlive restarts of oxd, which stop any run under way. Times that come
+  while oxd isn't running are skipped. If one comes while the computer sleeps, the
+  job runs once when it wakes.
+- See a session's jobs under Scheduled in the Processes panel, with when each runs
+  next and how its last run ended. Deleting one there stops any run under way, and
+  the agent isn't told.
+- A child's job wakes the child, which reports to its parent as after any turn.
+
 ## Working directory
 
 - `set_directory` moves a session to another existing directory, such as a
@@ -238,12 +264,14 @@ close the browser without stopping the work.
 - Run each session in Manual or YOLO, and switch at any time. YOLO, the
   default, never asks.
 - In Manual, Ox asks before its tools write or edit any file, before they run,
-  write to or stop a shell command, and before they read, show, search, move, or
-  start a child session outside the session's current directory. It asks before
-  every web search and fetch, which send data off the machine, and before every
-  call to an MCP server, whatever the server says the tool does. It resolves
-  symlinks to decide what is outside. Reading the full output of the session's
-  own commands, or the skills in `~/.config/ox/skills`, never asks.
+  write to or stop a shell command, before they schedule a job, and before they
+  read, show, search, move, or start a child session outside the session's current
+  directory. It asks before every web search and fetch, which send data off the
+  machine, and before every call to an MCP server, whatever the server says the
+  tool does. It resolves symlinks to decide what is outside. Reading the full
+  output of the session's own commands and jobs, or the skills in
+  `~/.config/ox/skills`, never asks.
+  - You approve a job once, as it is created. Its runs never ask.
 - An allowed call is refused if the turn ends before the call runs.
 - See what a call would do and to which file. Allow it, or deny it with a reason
   the agent reads. Any open page can answer, once.

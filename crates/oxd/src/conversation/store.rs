@@ -5,8 +5,9 @@ use std::sync::Mutex;
 use anyhow::{Context, Result, bail, ensure};
 use ox_github::Told;
 use ox_protocol::{
-    ApprovalMode, ChildName, HarnessModel, McpServer, McpServerDraft, McpServerInfo, Output,
-    PullRequestUrl, Purpose, ResponseBody, ServerName, SessionInfo, Span, Workspace,
+    ApprovalMode, ChildName, HarnessModel, JobInfo, JobRun, McpServer, McpServerDraft,
+    McpServerInfo, Output, PullRequestUrl, Purpose, ResponseBody, Schedule, ServerName,
+    SessionInfo, Span, Workspace,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -83,7 +84,7 @@ INSERT INTO sqlite_sequence VALUES ('sessions', 0);";
 /// What changed the format of `SCHEMA` since, in order, each with the `user_version` of a database
 /// that has it. Add to the end, and change none that was installed: each runs once in every
 /// database, new ones too. A database from before the first has a lower version or none.
-const MIGRATIONS: [(i64, &str); 3] = [
+const MIGRATIONS: [(i64, &str); 4] = [
     (
         25,
         "
@@ -114,6 +115,21 @@ CREATE TABLE mcp_servers (
     env TEXT NOT NULL,
     \"on\" INTEGER NOT NULL
 ) STRICT, WITHOUT ROWID;",
+    ),
+    (
+        28,
+        "
+-- The commands that agents scheduled, and in JSON, when and how the last run of each ended, or null
+-- before one has. AUTOINCREMENT, so none takes the ID of one an agent may still know.
+CREATE TABLE jobs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session INTEGER NOT NULL REFERENCES sessions(id),
+    directory TEXT NOT NULL,
+    schedule TEXT NOT NULL,
+    command TEXT NOT NULL,
+    description TEXT NOT NULL,
+    last TEXT NOT NULL
+) STRICT;",
     ),
 ];
 
@@ -368,6 +384,11 @@ fn drop_pull(db: &Connection, url: &str) -> Result<()> {
     Ok(())
 }
 
+fn delete_job(db: &Connection, job: i64) -> Result<()> {
+    db.execute("DELETE FROM jobs WHERE id=?", [job])?;
+    Ok(())
+}
+
 /// Whether session `id` is paused, unless it is archived.
 fn paused(db: &Connection, id: i64) -> Result<bool> {
     let sql = "SELECT archived, paused FROM sessions WHERE id=?";
@@ -536,6 +557,7 @@ impl Store {
                 asking: false,
                 unread: row.get(12)?,
                 processes: Vec::new(),
+                jobs: Vec::new(),
                 state: state.summary(),
             };
             result.insert(id, info);
@@ -941,6 +963,97 @@ impl Store {
         Ok(true)
     }
 
+    /// The jobs of every session, each with its session, in the order they were created. `next`
+    /// says when a schedule comes.
+    pub fn jobs(&self, next: impl Fn(&Schedule) -> u64) -> Result<Vec<(i64, JobInfo)>> {
+        let db = self.db.lock().unwrap();
+        let mut query = db.prepare(
+            "SELECT session, id, directory, schedule, command, description, last FROM jobs
+                ORDER BY id",
+        )?;
+        let mut rows = query.query([])?;
+        let mut jobs = Vec::new();
+        while let Some(row) = rows.next()? {
+            let schedule = Schedule::try_from(row.get::<_, String>(3)?);
+            let schedule = schedule.map_err(anyhow::Error::msg)?;
+            let job = JobInfo {
+                id: row.get(1)?,
+                description: row.get(5)?,
+                command: row.get(4)?,
+                directory: row.get(2)?,
+                next: next(&schedule),
+                schedule,
+                running: None,
+                last: serde_json::from_str(&row.get::<_, String>(6)?)?,
+            };
+            jobs.push((row.get(0)?, job));
+        }
+        Ok(jobs)
+    }
+
+    /// Save `job`, which session `id`'s agent scheduled and has yet to get an ID. Returns that.
+    pub fn add_job(&self, id: i64, job: &JobInfo) -> Result<i64> {
+        let db = self.db.lock().unwrap();
+        db.execute(
+            "INSERT INTO jobs(session, directory, schedule, command, description, last)
+                VALUES (?, ?, ?, ?, ?, 'null')",
+            params![
+                id,
+                job.directory,
+                job.schedule.as_str(),
+                job.command,
+                job.description
+            ],
+        )?;
+        Ok(db.last_insert_rowid())
+    }
+
+    /// Whether `job`, one of session `id`'s, is not to run for now: while the session is archived
+    /// or paused, after work that failed, which could fail again on every run, and while what the
+    /// job last printed waits for the agent.
+    pub fn job_holds(&self, id: i64, job: i64) -> Result<bool> {
+        let sql = "SELECT archived OR paused
+                OR EXISTS (SELECT 1 FROM inbox WHERE session=sessions.id
+                    AND json_extract(message, '$.from.Job.job')=?2)
+                OR (SELECT json_type(body, '$.Outcome.Failed') FROM items
+                    WHERE session=sessions.id ORDER BY position DESC LIMIT 1) IS NOT NULL
+            FROM sessions WHERE id=?1";
+        let db = self.db.lock().unwrap();
+        Ok(db.query_row(sql, [id, job], |row| row.get(0))?)
+    }
+
+    /// Save that the `last` run of `job` has ended, and any `message` of that for session `id`, its
+    /// own, to take.
+    pub fn job_ran(
+        &self,
+        id: i64,
+        job: i64,
+        last: &JobRun,
+        message: Option<&Message<ImageData>>,
+    ) -> Result<()> {
+        let mut db = self.db.lock().unwrap();
+        let tx = db.transaction()?;
+        let last = serde_json::to_string(last)?;
+        tx.execute("UPDATE jobs SET last=? WHERE id=?", params![last, job])?;
+        if let Some(message) = message {
+            add(&tx, id, message, false)?;
+        }
+        Ok(tx.commit()?)
+    }
+
+    /// Delete `job`, and save the `message` that tells session `id`, its own, why.
+    pub fn lose_job(&self, id: i64, job: i64, message: &Message<ImageData>) -> Result<()> {
+        let mut db = self.db.lock().unwrap();
+        let tx = db.transaction()?;
+        delete_job(&tx, job)?;
+        add(&tx, id, message, false)?;
+        Ok(tx.commit()?)
+    }
+
+    pub fn delete_job(&self, job: i64) -> Result<()> {
+        delete_job(&self.db.lock().unwrap(), job)
+    }
+
     /// Give the parent of session `id` a report no turn of the session made.
     pub fn report(&self, id: i64, text: &str) -> Result<()> {
         report(&self.db.lock().unwrap(), id, text)
@@ -1042,6 +1155,7 @@ impl Store {
                 "DELETE FROM outputs WHERE session=?1",
                 "DELETE FROM items WHERE session=?1",
                 "DELETE FROM pull_requests WHERE session=?1",
+                "DELETE FROM jobs WHERE session=?1",
                 "DELETE FROM sessions WHERE id=?1",
             ] {
                 tx.execute(sql, [id])?;
@@ -1164,6 +1278,7 @@ fn a_database_from_before_a_migration_keeps_its_data_and_is_updated_once() {
             assert_eq!(store.pulls().unwrap(), []);
             assert_eq!(store.search_key().unwrap(), None);
             assert_eq!(store.mcp_servers().unwrap(), []);
+            assert_eq!(store.jobs(|_| 0).unwrap(), []);
         }
     }
 }

@@ -71,6 +71,8 @@ function summary(id: string, phase: SessionPhase = "stored"): SessionSummary {
     asking: false,
     unread: null,
     processStarts: [],
+    jobs: [],
+    paused: false,
     settings: defaults,
     pending: {},
     refused: null,

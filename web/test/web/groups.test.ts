@@ -33,6 +33,8 @@ const session = (
   asking: false,
   unread: null,
   processStarts: [],
+  jobs: [],
+  paused: false,
   settings: [],
   pending: {},
   refused: null,
@@ -167,17 +169,29 @@ test("a closed family still shows the children that need attention, with those b
 });
 
 test("Active shows the sessions that are not parked, with those above them", () => {
+  const job = {
+    id: 1,
+    description: "Watch the log",
+    command: "check",
+    directory: "/work/app",
+    schedule: "* * * * *",
+    next: 0,
+    running: null,
+    last: null,
+  };
   const shown = family({
     parked: {},
     serving: { processStarts: [1] },
+    watching: { jobs: [job] },
     lead: {},
     open: { parent: "lead", phase: "ready" },
     done: { parent: "lead" },
-    archived: { archived: true },
+    archived: { archived: true, jobs: [job] },
   });
   expect(rows(shown, "active", ["lead"])).toEqual([
     "lead >",
     "  open",
+    "watching",
     "serving",
   ]);
   const parked = family({ parked: {} });

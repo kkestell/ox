@@ -7,7 +7,15 @@
   color: var(--color-success);
 }
 
-.mark svg {
+/* A session row's mark: it has scheduled jobs. */
+.scheduled {
+  display: flex;
+  flex: none;
+  color: var(--color-label-secondary);
+}
+
+.mark svg,
+.scheduled svg {
   width: var(--icon-sm);
   height: var(--icon-sm);
 }

@@ -6,6 +6,7 @@ import {
   ChevronRight,
   CircleAlert,
   CircleStop,
+  Clock,
   FileText,
   Folder,
   GitPullRequest,
@@ -52,7 +53,13 @@ import { store, useStore, useWaiting } from "./store";
 import { waitingRows } from "./translate";
 import type { Composed } from "./unsent";
 import { ToolBodies } from "./ToolBodies";
-import { callView, endedView, type ToolIcon, type ToolView } from "./toolView";
+import {
+  callView,
+  endedView,
+  jobView,
+  type ToolIcon,
+  type ToolView,
+} from "./toolView";
 import styles from "./Transcript.module.css";
 import { useTranscriptFollow } from "./useTranscriptFollow";
 
@@ -107,6 +114,7 @@ const toolIcons: Record<ToolIcon, LucideIcon> = {
   image: Image,
   web: Globe,
   shell: SquareTerminal,
+  schedule: Clock,
   directory: Folder,
   start: MessageSquarePlus,
   transcript: MessageSquareText,
@@ -376,6 +384,14 @@ const Row = memo(function Row({
       return null;
     case "tool":
       return <Call entry={entry} onToggle={onDisclosure} />;
+    case "job":
+      return (
+        <ToolRow
+          view={jobView(entry)}
+          status="completed"
+          onToggle={onDisclosure}
+        />
+      );
     case "ended": {
       const { exit, stopped } = entry;
       const good = stopped || ("code" in exit && exit.code === 0);
@@ -397,7 +413,7 @@ const readEarlier = () => void store.readEarlier();
 /** Whether an entry has anything to show: agents can leave a block empty. */
 function visible(entry: Entry) {
   if (entry.kind === "user" && entry.images.length > 0) return true;
-  if (entry.kind === "ended") return true;
+  if (entry.kind === "ended" || entry.kind === "job") return true;
   return "text" in entry ? entry.text.trim() !== "" : entry.kind !== "end";
 }
 

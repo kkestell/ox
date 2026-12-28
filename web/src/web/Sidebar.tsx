@@ -21,7 +21,7 @@ import {
   shownSessions,
 } from "./groups";
 import { Menu, type MenuHandle, menuTrigger } from "./Menu";
-import { ProcessesMark } from "./Processes";
+import { JobsMark, ProcessesMark } from "./Processes";
 import { needing } from "./pulls";
 import { unfinished } from "./repositories";
 import { Row } from "./Row";
@@ -186,9 +186,11 @@ function SessionItem({
     !session.archived && place?.checkout.path !== home?.checkout.path
       ? place
       : null;
-  const { id, processStarts, unread, archived } = session;
+  const { id, processStarts, jobs, unread, archived } = session;
+  const scheduled = jobs.length > 0 && !archived;
   const marked =
     processStarts.length > 0 ||
+    scheduled ||
     unread !== null ||
     (own && unfinished(own.checkout));
   const open = families.has(id);
@@ -223,6 +225,7 @@ function SessionItem({
               {processStarts.length > 0 && (
                 <ProcessesMark starts={processStarts} />
               )}
+              {scheduled && <JobsMark />}
               {unread !== null && <UnreadMark />}
             </>
           )

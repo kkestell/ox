@@ -246,6 +246,37 @@ fn shell_tools() -> Vec<Value> {
     ]
 }
 
+/// The tool for scheduled jobs.
+fn cron_tool() -> Value {
+    let text = |description: &str| json!({"type":"string", "description":description});
+    tool(
+        "cron",
+        "Run a command on a schedule, to watch for something after your turn ends. create adds a \
+            job, list shows yours, and delete ends one, which you do once it has served its \
+            purpose. Each run is a fresh bash -c in the directory you are in when you create the \
+            job. What a run prints reaches you as a message, which starts a turn if you are \
+            idle. A run that prints nothing, or only blank lines, tells you nothing, whatever its \
+            exit code. So print only what needs you: each such turn rereads this whole \
+            conversation. Runs share no variables: to print only what is new, have the command \
+            keep how far it got in a file. The user isn’t notified of a turn that a job starts \
+            unless it fails or you call notify_user. Jobs outlive restarts of Ox. They hold while \
+            the user has this session stopped or archived, after a turn that failed, and while \
+            what one last printed waits for you. For something that ends by itself, such as a \
+            build, use shell in the background instead.",
+        &json!({
+            "action":{"type":"string", "enum":["create", "list", "delete"]},
+            "schedule":text("For create: the five fields of cron in local time, such as \
+                */5 * * * * for every five minutes or 0 9 * * 1-5 for 9:00 on weekdays. Numbers \
+                only, no names."),
+            "command":text("For create: what bash runs."),
+            "description":text("For create: a short label the user sees, naming what it watches, \
+                such as “Watch the server log for errors”."),
+            "job_id":{"type":"integer", "description":"For delete: the job’s ID."},
+        }),
+        &["action"],
+    )
+}
+
 /// The tool that moves the agent.
 fn directory_tool() -> Value {
     tool(
@@ -416,9 +447,9 @@ fn user_tool() -> Value {
         "notify_user",
         "Have the user notified when your turn ends. They are anyway if they prompted it, if it \
             follows up a shell command you started in a turn they prompted, or if it fails. Any \
-            other, such as one that takes a child’s report, ends without their notice, so call \
-            this in one that finishes their work or needs their answer or decision. Refused if \
-            your turn answers the session that started you.",
+            other, such as one that a scheduled job or a child’s report starts, ends without \
+            their notice, so call this in one that finishes their work or needs their answer or \
+            decision. Refused if your turn answers the session that started you.",
         &json!({}),
         &[],
     )
@@ -652,18 +683,27 @@ fn call(socket: &Path, token: &str, mut params: Value) -> Result<Vec<Value>> {
             caller,
             call: serde_json::from_value(arguments)?,
         },
+        Some("cron") => RequestBody::Cron {
+            caller,
+            call: serde_json::from_value(arguments)?,
+        },
         _ => RequestBody::CallTool {
             caller,
             call: serde_json::from_value(json!({"name":params["name"], "arguments":arguments}))?,
         },
     };
+    result(&mut oxd, body)
+}
+
+/// Have `oxd` carry out `body`, a tool call, and describe the result.
+fn result(oxd: &mut Connection, body: RequestBody) -> Result<Vec<Value>> {
     oxd.send(&Request { id: 1, body })?;
     match oxd.receive()?.context("Ox stopped")?.body {
         ResponseBody::Error { message } => bail!(message),
         ResponseBody::ToolResult { output } => {
             let mut content = said(&told::output(&output)?);
             if let Output::Viewed { image, .. } = output {
-                content.push(view(&mut oxd, image)?);
+                content.push(view(oxd, image)?);
             }
             Ok(content)
         }
@@ -749,6 +789,7 @@ fn serve(
                             file_tools(),
                             web_tools(),
                             shell_tools(),
+                            vec![cron_tool()],
                             vec![directory_tool()],
                             family_tools(),
                             session_tools(),
@@ -827,6 +868,7 @@ fn requests_get_one_answer_each_and_notifications_none() {
         "web_fetch",
         "shell",
         "shell_process",
+        "cron",
         "set_directory",
         "create_session",
         "send_message",
@@ -874,6 +916,7 @@ fn a_transcript_comes_with_the_state_it_shows() {
             asking: false,
             unread: None,
             processes: Vec::new(),
+            jobs: Vec::new(),
             state,
         },
     };

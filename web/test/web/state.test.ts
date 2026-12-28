@@ -26,6 +26,8 @@ const summary = (id: string): SessionSummary => ({
   asking: false,
   unread: null,
   processStarts: [],
+  jobs: [],
+  paused: false,
   settings: [],
   pending: {},
   refused: null,

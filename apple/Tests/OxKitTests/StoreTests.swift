@@ -1343,6 +1343,33 @@ private final class ShownFiles {
         #expect(!h.store.canStopProcess("1", decoded(process("p", "stopping"))))
     }
 
+    @Test func aJobTellsItsTimesAndCanBeDeleted() async throws {
+        let h = try Harness()
+        let ran: [String: Any] = ["at": 0, "exit": ["code": 1]]
+        try await h.connect([
+            sessionFields(1, jobs: [job(7), job(8, last: ran), job(9, running: true, last: ran)]),
+            sessionFields(2, jobs: [job(10)], paused: true), sessionFields(3, archived: true, jobs: [job(11)]),
+        ])
+        func jobs(_ id: String) -> [Job] { h.store.listing?.sessions[id]?.jobs ?? [] }
+        func time(_ seconds: Double) -> String {
+            Date(timeIntervalSince1970: seconds).formatted(date: .abbreviated, time: .shortened)
+        }
+        let next = "Next run \(time(300))"
+        #expect(jobs("1").map { $0.details(h.store.jobHold("1")) } == [
+            ["*/5 * * * *", next, "No run yet"],
+            ["*/5 * * * *", next, "Last run \(time(0)) · Exit 1"],
+            ["*/5 * * * *", next, "Running now"],
+        ])
+        #expect(h.store.jobHold("2") == .stopped)
+        #expect(h.store.jobHold("3") == .archived)
+
+        h.store.deleteJob("1", try #require(jobs("1").first))
+        let request = try await h.next("delete_job")
+        #expect(request.fields["job"] as? Int == 7)
+        try await h.peer.write(refuse(request.id, "no job 7"))
+        try await waitUntil { h.store.failure == "Can’t Delete Job: no job 7" }
+    }
+
     // MARK: What redraws
 
     // A keystroke changes only what reads the draft.

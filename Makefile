@@ -66,7 +66,7 @@ lint: web-deps
 		test "$$users" = ox-agents || { echo "only ox-agents may depend on $$harness, not: $$users"; exit 1; }; \
 	done
 	cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-	cargo clippy -p ox-protocol -p ox-harness -p ox-claude -p ox-native -p ox-agents -p ox-git -p ox-github -p ox-pairing -p ox-shell -p ox-skills -p ox-tools -p ox-web -p oxd --all-targets --target x86_64-unknown-linux-gnu --locked -- -D warnings
+	cargo clippy -p ox-protocol -p ox-harness -p ox-claude -p ox-native -p ox-agents -p ox-cron -p ox-git -p ox-github -p ox-pairing -p ox-shell -p ox-skills -p ox-tools -p ox-web -p oxd --all-targets --target x86_64-unknown-linux-gnu --locked -- -D warnings
 	cd web && bun fmt --check
 	cd web && bun lint --type-aware --max-warnings=0
 	cd web && bun run biome lint src

@@ -1270,7 +1270,7 @@ fn configure_claude(root: &Path, paths: &Paths) -> TcpListener {
     listener
 }
 
-const TOOLS: [&str; 21] = [
+const TOOLS: [&str; 22] = [
     "read",
     "write",
     "edit",
@@ -1280,6 +1280,7 @@ const TOOLS: [&str; 21] = [
     "web_fetch",
     "shell",
     "shell_process",
+    "cron",
     "set_directory",
     "create_session",
     "send_message",

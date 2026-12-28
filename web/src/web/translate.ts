@@ -55,6 +55,8 @@ export function summaryOf(info: SessionInfo): SessionSummary {
     processStarts: info.processes
       .filter(({ state }) => typeof state === "string")
       .map(({ started }) => started),
+    jobs: info.jobs,
+    paused: info.paused,
     settings: info.settings,
     pending: info.pending,
     refused: info.refused,
@@ -134,6 +136,10 @@ function messageOf(id: number, message: Message, prompt?: number): Entry {
   }
   if ("PullRequest" in from) {
     return { ...identity, kind: "news", url: from.PullRequest.url, text };
+  }
+  if ("Job" in from) {
+    const { description, exit } = from.Job;
+    return { ...identity, kind: "job", description, exit, text };
   }
   const { description, exit, stopped } = from.Command;
   return { ...identity, kind: "ended", description, exit, stopped, text };

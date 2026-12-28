@@ -4,7 +4,9 @@ use std::fmt::Write;
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Result, bail};
-use ox_protocol::{ChildExit, HarnessModel, Output, Page, ProcessInfo, ProcessState};
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
+use ox_protocol::{ChildExit, HarnessModel, JobInfo, Output, Page, ProcessInfo, ProcessState};
 use serde_json::json;
 
 /// Milliseconds since the Unix epoch.
@@ -49,6 +51,27 @@ fn listed(process: &ProcessInfo) -> String {
     let ran = Duration::from_millis(end.saturating_sub(process.started));
     let line = json!({"process_id":process.id, "description":process.description,
         "command":process.command, "state":state(&process.state), "seconds":ran.as_secs()});
+    line.to_string()
+}
+
+/// The time `at`, in milliseconds since the Unix epoch, by the computer's clock.
+fn local(at: u64) -> String {
+    let at = i64::try_from(at).ok();
+    let at = at.and_then(|at| Timestamp::from_millisecond(at).ok());
+    let at = at.expect("the clock is before the year 9999");
+    let at = at.to_zoned_datetime(TimeZone::system());
+    at.strftime("%Y-%m-%d %H:%M").to_string()
+}
+
+/// `job` as a line of a list.
+fn scheduled(job: &JobInfo) -> String {
+    let last = job.last.map(|last| {
+        let how = ended(last.exit, false);
+        format!("{}, {how}", local(last.at))
+    });
+    let line = json!({"job_id":job.id, "description":job.description, "command":job.command,
+        "directory":job.directory, "schedule":job.schedule, "next_run":local(job.next),
+        "running":job.running.is_some(), "last_run":last});
     line.to_string()
 }
 
@@ -184,6 +207,14 @@ pub(crate) fn output(output: &Output) -> Result<String> {
         }
         Output::Sent { .. } => "Done.".into(),
         Output::Stopping { .. } => "Stopping it. A message tells you when it ends.".into(),
+        Output::Scheduled { job } => format!(
+            "Created job {}. It next runs at {}. What it prints will arrive as a message.",
+            job.id,
+            local(job.next)
+        ),
+        Output::Jobs { jobs } if jobs.is_empty() => "You have no jobs.".into(),
+        Output::Jobs { jobs } => jobs.iter().map(scheduled).collect::<Vec<_>>().join("\n"),
+        Output::Unscheduled { .. } => "Deleted it.".into(),
         Output::Moved { directory } => format!("Your working directory is now {directory}."),
         Output::Started { session } => {
             format!("Started session {session}. Its answers will arrive as a message.")

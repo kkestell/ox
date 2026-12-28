@@ -92,7 +92,8 @@ func response(_ type: String, _ fields: [String: Any] = [:]) -> Response {
 func sessionFields(
     _ id: Int, _ state: Any = "Ready", parent: Int? = nil, in workspace: String = "/w", title: String? = nil,
     model: String = "m1", effort: String = "low", pending: [String: String] = [:], refused: String? = nil,
-    archived: Bool = false, asking: Bool = false, unread: String? = nil, processes: [[String: Any]] = []
+    archived: Bool = false, asking: Bool = false, unread: String? = nil, processes: [[String: Any]] = [],
+    jobs: [[String: Any]] = [], paused: Bool = false
 ) -> [String: Any] {
     func choices(_ values: [String]) -> [[String: String]] { values.map { ["value": $0, "name": $0.uppercased()] } }
     return [
@@ -102,8 +103,9 @@ func sessionFields(
             ["id": "model", "value": model, "choices": choices(["m1", "m2"])],
             ["id": "effort", "value": effort, "choices": choices(["low", "high"])],
         ],
-        "pending": pending, "refused": refused as Any? ?? NSNull(), "archived": archived, "mode": "manual",
-        "asking": asking, "unread": unread as Any? ?? NSNull(), "processes": processes, "state": state,
+        "pending": pending, "refused": refused as Any? ?? NSNull(), "archived": archived, "paused": paused, "mode": "manual",
+        "asking": asking, "unread": unread as Any? ?? NSNull(), "processes": processes,
+        "jobs": jobs, "state": state,
     ]
 }
 
@@ -113,6 +115,14 @@ var parked: [String: Any] { ["Stopped": "Parked"] }
 // process is a shell command of a session's as oxd tells of it.
 func process(_ id: String, _ state: Any = "background") -> [String: Any] {
     ["id": id, "command": "make", "description": "Build", "started": 0, "state": state]
+}
+
+// job is a scheduled job of a session's as oxd tells of it.
+func job(_ id: Int, running: Bool = false, last: [String: Any]? = nil) -> [String: Any] {
+    [
+        "id": id, "description": "Watch the log", "command": "check", "directory": "/w", "schedule": "*/5 * * * *",
+        "next": 300_000, "running": running ? 300_000 : NSNull() as Any, "last": last as Any? ?? NSNull(),
+    ]
 }
 
 // item is an item of a conversation at position.

@@ -184,6 +184,46 @@ extension ShellProcess.State: Decodable {
     }
 }
 
+/// A command that a session's agent scheduled.
+public struct Job: Sendable, Equatable, Identifiable, Decodable {
+    /// A run that has ended.
+    public struct Run: Sendable, Equatable {
+        public let at: Date
+        public let exit: Exit
+    }
+
+    public let id: Int
+    public let description: String
+    public let command: String
+    /// The five fields of cron.
+    public let schedule: String
+    /// When that next comes. The job doesn't run then if it holds.
+    public let next: Date
+    /// Whether a run is under way.
+    public let running: Bool
+    /// Its last run, if one has ended.
+    public let last: Run?
+
+    public init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: Name.self)
+        id = try fields.get("id")
+        description = try fields.get("description")
+        command = try fields.get("command")
+        schedule = try fields.get("schedule")
+        next = try fields.date("next")
+        running = try fields.find("running", as: Double.self) != nil
+        last = try fields.find("last")
+    }
+}
+
+extension Job.Run: Decodable {
+    public init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: Name.self)
+        at = try fields.date("at")
+        exit = try fields.get("exit")
+    }
+}
+
 /// When a session's tool calls need the user's approval.
 public enum ApprovalMode: String, Sendable, Codable, CaseIterable {
     case manual, yolo
@@ -228,6 +268,8 @@ public struct Session: Sendable, Equatable, Identifiable {
     /// Why its agent didn't apply a choice, until the next one.
     public let refused: String?
     public let archived: Bool
+    /// Whether the user stopped it and has not prompted it since, which holds its jobs.
+    public let paused: Bool
     public let mode: ApprovalMode
     /// Whether one of its tool calls waits for approval.
     public let asking: Bool
@@ -235,6 +277,8 @@ public struct Session: Sendable, Equatable, Identifiable {
     public let unread: String?
     /// In the order they started.
     public let processes: [ShellProcess]
+    /// In the order they were created.
+    public let jobs: [Job]
     public let state: State
 }
 
@@ -252,10 +296,12 @@ extension Session: Decodable {
         pending = try fields.get("pending")
         refused = try fields.find("refused")
         archived = try fields.get("archived")
+        paused = try fields.get("paused")
         mode = try fields.get("mode")
         asking = try fields.get("asking")
         unread = try fields.find("unread")
         processes = try fields.get("processes")
+        jobs = try fields.get("jobs")
         state = try fields.get("state")
     }
 }
@@ -384,6 +430,9 @@ public struct Message: Sendable, Equatable, Decodable {
         case session(String)
         /// Ox, telling of the end of a shell command. `stopped` is whether it was asked to stop.
         case command(description: String, exit: Exit, stopped: Bool)
+        /// Ox, telling what a run of a scheduled job printed, or without an `exit`, why it deleted
+        /// the job.
+        case job(description: String, exit: Exit?)
         /// Ox, telling of news of the pull request at an address.
         case pullRequest(url: String)
     }
@@ -418,6 +467,9 @@ extension Message.Author: Decodable {
             let end = try variant.nested()
             self = .command(
                 description: try end.get("description"), exit: try end.get("exit"), stopped: try end.get("stopped"))
+        case "Job":
+            let job = try variant.nested()
+            self = .job(description: try job.get("description"), exit: try job.find("exit"))
         case "PullRequest": self = .pullRequest(url: try variant.nested().get("url"))
         default: throw variant.unknown
         }
@@ -545,6 +597,9 @@ public enum Output: Sendable, Equatable {
     case commands([ShellProcess])
     case sent(description: String)
     case stopping(description: String)
+    case scheduled
+    case jobs([Job])
+    case unscheduled(description: String)
     case moved(directory: String)
     case started(session: String)
 }
@@ -572,6 +627,9 @@ extension Output: Decodable {
         case "commands": self = .commands(try fields.get("processes"))
         case "sent": self = .sent(description: try fields.get("description"))
         case "stopping": self = .stopping(description: try fields.get("description"))
+        case "scheduled": self = .scheduled
+        case "jobs": self = .jobs(try fields.get("jobs"))
+        case "unscheduled": self = .unscheduled(description: try fields.get("description"))
         case "moved": self = .moved(directory: try fields.get("directory"))
         case "started": self = .started(session: String(try fields.get("session", as: Int.self)))
         default:
@@ -727,6 +785,7 @@ public enum Request: Sendable, Equatable {
     case deny(session: String, approval: String, reason: String)
     case markRead(session: String, unread: String)
     case stopProcess(session: String, process: String)
+    case deleteJob(session: String, job: Int)
     case interrupt(session: String, work: Int)
     case archive(session: String, Bool)
     /// Its children go too. Refused when archiving is.
@@ -874,6 +933,9 @@ private struct Line: Encodable {
         case .stopProcess(let session, let process):
             try open("stop_process", session)
             try set("process", process)
+        case .deleteJob(let session, let job):
+            try open("delete_job", session)
+            try set("job", job)
         case .interrupt(let session, let work):
             try open("interrupt", session)
             try set("work", work)

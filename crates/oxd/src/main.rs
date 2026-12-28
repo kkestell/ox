@@ -149,6 +149,7 @@ fn serve(paths: &Paths, log: &Log, options: &Options) -> Result<()> {
     let oxd = std::env::current_exe().context("finding this program")?;
     let sessions = Sessions::open(paths, oxd, path, log.clone(), options.park_after)?;
     sessions.follow_pulls()?;
+    sessions.follow_jobs()?;
     let remote = match options.remote_port {
         Some(port) => Some(Arc::new(Remote::open(port, paths.pairing())?)),
         None => None,

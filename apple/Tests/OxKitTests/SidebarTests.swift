@@ -4,11 +4,11 @@ import Testing
 
 private func session(
     _ id: Int, _ state: Any = "Ready", in workspace: String = "/w", parent: Int? = nil, asking: Bool = false,
-    archived: Bool = false, unread: String? = nil, processes: [[String: Any]] = []
+    archived: Bool = false, unread: String? = nil, processes: [[String: Any]] = [], jobs: [[String: Any]] = []
 ) -> Session {
     decoded(sessionFields(
         id, state, parent: parent, in: workspace, archived: archived, asking: asking, unread: unread,
-        processes: processes))
+        processes: processes, jobs: jobs))
 }
 
 // tree lays sessions out as "id(children)" strings.
@@ -61,8 +61,9 @@ private func draft(_ id: String, in workspace: String) -> NewSession {
             session(7, parked, in: "/v", processes: [process("p")]),
             session(8, parked), session(9, parked, parent: 8), session(10, parent: 9, asking: true),
             session(11, parked, parent: 2), session(12, parked, parent: 2, archived: true),
+            session(13, parked, in: "/v", jobs: [job(1)]), session(14, parked, archived: true, jobs: [job(2)]),
         ]))
-        #expect(groups.workspaces.map { tree(activeSessions($0.sessions)) } == [["7"], ["8(9(10))", "4", "2", "1(3)"]])
+        #expect(groups.workspaces.map { tree(activeSessions($0.sessions)) } == [["13", "7"], ["8(9(10))", "4", "2", "1(3)"]])
     }
 
     @Test func everyWorkspaceListsByName() {

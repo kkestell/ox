@@ -381,8 +381,15 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
     description: "Serve the test report",
     background: true,
   });
+  await callTool(server, "cron", {
+    action: "create",
+    schedule: "0 9 * * 1-5",
+    command: "comm -13 seen <(ls reports)",
+    description: "Watch for new test reports",
+  });
   const processes = tab.getByRole("button", { name: /^Processes\b/ });
   await processes.click();
+  await button("Watch for new test reports").click();
   await button("Serve the test report").click();
   await capture("19-processes", tab.getByText(command, { exact: true }));
   await processes.click();

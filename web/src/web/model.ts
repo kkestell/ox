@@ -1339,6 +1339,15 @@ export class Model {
     });
   }
 
+  /** Deletes one of `session`'s scheduled jobs. */
+  async deleteJob(session: SessionId, job: number) {
+    await this.run("Can’t Delete the Job", {
+      type: "session.deleteJob",
+      session,
+      job,
+    });
+  }
+
   // Layout
 
   toggleSidebar() {

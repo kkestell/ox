@@ -91,6 +91,16 @@ pub enum Author {
         /// Whether it was asked to stop.
         stopped: bool,
     },
+    /// Ox, telling of a job that the agent scheduled. The text is what a run of it printed, or why
+    /// Ox deleted it.
+    Job {
+        /// The job's ID.
+        job: i64,
+        /// The label the agent gave it.
+        description: String,
+        /// How the run ended, or none if Ox deleted the job.
+        exit: Option<ChildExit>,
+    },
     /// Ox, telling that something happened to the session's pull request. The text says what.
     PullRequest {
         /// Its address.

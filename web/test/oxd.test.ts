@@ -951,6 +951,32 @@ test("a page shows a session's commands, stops one and shows its end", async () 
   page.stop();
 });
 
+test("a page shows a session's jobs and deletes one", async () => {
+  const page = new Page();
+  await page.until(({ link }) => link === "open");
+  const { id, folder } = await page.start("scheduled", "wait");
+  await page.until((state) => state.server?.watched?.phase === "running");
+  await callTool(folder, "cron", {
+    action: "create",
+    schedule: "0 0 1 1 *",
+    command: "true",
+    description: "Greet the year",
+  });
+  const jobs = ({ server }: State) => server?.sessions.get(id)?.jobs ?? [];
+  await page.until((state) => jobs(state).length === 1);
+  const [job] = jobs(page.model.state);
+  expect(job).toMatchObject({
+    description: "Greet the year",
+    schedule: "0 0 1 1 *",
+    running: null,
+    last: null,
+  });
+  await page.model.deleteJob(id, job?.id ?? 0);
+  await page.until((state) => jobs(state).length === 0);
+  expect(page.model.state.dialog).toBeNull();
+  page.stop();
+});
+
 test("pages share the workspaces, each at the real path of a folder that exists", async () => {
   const page = new Page();
   const other = new Page();

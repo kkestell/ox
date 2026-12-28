@@ -64,6 +64,17 @@ export type EndedEntry = {
   text: string;
 };
 
+/** What a run of a scheduled job printed, or that Ox deleted the job. */
+export type JobEntry = {
+  id: EntryId;
+  kind: "job";
+  description: string;
+  /** How the run ended, or null if the job was deleted. */
+  exit: Exit | null;
+  /** What it printed, or why it was deleted. */
+  text: string;
+};
+
 /** News of a pull request that the agent opened. */
 export type NewsEntry = {
   id: EntryId;
@@ -72,6 +83,15 @@ export type NewsEntry = {
   url: string;
   text: string;
 };
+
+/**
+ * Whether the last turn in `entries` failed, which holds the queue and the
+ * scheduled jobs until a later one goes well.
+ */
+export function lastTurnFailed(entries: readonly Entry[]) {
+  const last = entries.at(-1);
+  return last?.kind === "error" && last.ends === true;
+}
 
 /** The end of a turn that completed, which shows nothing. */
 export type EndEntry = { id: EntryId; kind: "end" };
@@ -82,6 +102,7 @@ export type Entry = (
   | MessageEntry
   | ToolEntry
   | EndedEntry
+  | JobEntry
   | NewsEntry
   | EndEntry
 ) & {

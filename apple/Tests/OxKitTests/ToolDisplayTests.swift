@@ -116,6 +116,19 @@ private func call(
         #expect(bodies("") == [])
     }
 
+    @Test func aJobShowsWhenItRunsAndWhatItPrinted() {
+        let create = show("cron", [
+            "action": "create", "schedule": "*/5 * * * *", "command": "check", "description": "Watch the log",
+        ])
+        #expect([create.verb, create.subject, create.note] == ["Schedule", "Watch the log", "at */5 * * * *"])
+        #expect(create.bodies == [.code("check", language: "sh", first: nil)])
+        let printed = ToolDisplay(JobMessage(description: "Watch the log", exit: .code(1), text: "red"))
+        #expect([printed.verb, printed.detail] == ["Job printed:", "exit 1"])
+        #expect(printed.bodies == [.text("red")])
+        let deleted = ToolDisplay(JobMessage(description: "Watch the log", exit: nil, text: "It is gone."))
+        #expect([deleted.verb, deleted.detail] == ["Deleted job:", ""])
+    }
+
     @Test func aCallOfAnMcpServersToolNamesBoth() {
         let call = show("probe__say_it", ["text": "hello"])
         #expect([call.verb, call.subject, call.note] == ["Call", "say_it", "on probe"])
@@ -131,6 +144,10 @@ private func call(
         #expect(others("shell", ["command": "cat", "description": "Echo", "stdin": true]) == ["stdin=true"])
         #expect(others("shell_process", ["action": "stop", "process_id": "p", "command": "make", "description": "Build"])
             == ["command=make", "process_id=p"])
+        #expect(others("cron", [
+            "action": "create", "schedule": "*/5 * * * *", "command": "check", "description": "Watch the log",
+        ]) == [])
+        #expect(others("cron", ["action": "delete", "job_id": 7]) == ["job_id=7"])
         #expect(others("read", ["path": "a", "offset": 3, "all": false]) == ["offset=3"])
         #expect(others("probe__say_it", ["text": "hello"]) == [])
     }

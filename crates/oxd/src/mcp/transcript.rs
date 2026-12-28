@@ -39,6 +39,16 @@ fn said(
             let how = told::ended(*exit, *stopped);
             format!("Shell command “{description}” ended: {how}")
         }
+        // Its output too.
+        Author::Job {
+            description, exit, ..
+        } => match exit {
+            Some(exit) => {
+                let how = told::ended(*exit, false);
+                format!("Scheduled job “{description}” printed something: {how}")
+            }
+            None => format!("Scheduled job “{description}” was deleted: {text}"),
+        },
         Author::PullRequest { url, .. } => format!("News of {url}: {text}"),
     }
 }

@@ -54,7 +54,7 @@
 //! {"id":19,"type":"workspace","request":"rename","path":"/tmp/my project","name":"Mine"}
 //! {"id":19,"type":"accepted"}
 //! {"id":5,"type":"watch_sessions"}
-//! {"id":5,"type":"session","session":{"id":42,"parent":null,"name":"my-project-1","origin":"/tmp/my project","directory":"/tmp/my project","harness":"claude","title":"Read README.md","settings":[{"id":"model","name":"Model","value":"claude-opus-5-5","choices":[{"value":"claude-opus-5-5","name":"Opus"}]},{"id":"effort","name":"Effort","value":"low","choices":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}],"pending":{"effort":"high"},"refused":null,"archived":false,"paused":true,"mode":"yolo","asking":false,"unread":null,"processes":[],"state":"Ready"}}
+//! {"id":5,"type":"session","session":{"id":42,"parent":null,"name":"my-project-1","origin":"/tmp/my project","directory":"/tmp/my project","harness":"claude","title":"Read README.md","settings":[{"id":"model","name":"Model","value":"claude-opus-5-5","choices":[{"value":"claude-opus-5-5","name":"Opus"}]},{"id":"effort","name":"Effort","value":"low","choices":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}],"pending":{"effort":"high"},"refused":null,"archived":false,"paused":true,"mode":"yolo","asking":false,"unread":null,"processes":[],"jobs":[],"state":"Ready"}}
 //! {"id":5,"type":"workspaces","workspaces":[{"path":"/tmp/my project","name":"Mine"}]}
 //! {"id":5,"type":"snapshot_end"}
 //! {"id":6,"type":"open_conversation","session":42,"span":{"newest":2}}
@@ -99,6 +99,7 @@
 mod attachments;
 mod connection;
 mod frame;
+mod job;
 mod mcp;
 mod message;
 mod name;
@@ -113,6 +114,8 @@ pub use connection::Connection;
 #[doc(inline)]
 pub use frame::{read_message, write_message};
 #[doc(inline)]
+pub use job::{CronCall, JobInfo, JobRun};
+#[doc(inline)]
 pub use mcp::{McpCall, McpServer, McpServerDraft, McpServerInfo, McpServersRequest};
 #[doc(inline)]
 pub use message::{
@@ -123,6 +126,8 @@ pub use message::{
 };
 #[doc(inline)]
 pub use name::{ChildName, ServerName, SessionTitle};
+#[doc(inline)]
+pub use ox_cron::Schedule;
 #[doc(inline)]
 pub use ox_harness::{
     Author, ChildExit, Choice, EFFORT, Image, ImageData, ImageType, Item, MODEL, Message, Model,

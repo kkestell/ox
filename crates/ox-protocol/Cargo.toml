@@ -9,6 +9,7 @@ publish.workspace = true
 base64 = { workspace = true, features = ["std"] }
 serde = { workspace = true, features = ["derive", "std"] }
 serde_json = { workspace = true, features = ["std"] }
+ox-cron.workspace = true
 ox-harness.workspace = true
 
 [lints]

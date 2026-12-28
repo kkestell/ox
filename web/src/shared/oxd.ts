@@ -113,6 +113,25 @@ export type ProcessInfo = {
       };
 };
 
+/**
+ * A command that a session's agent scheduled. Times are in milliseconds since
+ * the Unix epoch.
+ */
+export type JobInfo = {
+  id: number;
+  description: string;
+  command: string;
+  directory: string;
+  /** The five fields of cron. */
+  schedule: string;
+  /** When that next comes. The job doesn't run then if it holds. */
+  next: number;
+  /** When the run under way started, if there is one. */
+  running: number | null;
+  /** How its last run ended, if one has. */
+  last: { at: number; exit: Exit } | null;
+};
+
 /** A folder the user starts sessions in. */
 export type Workspace = {
   /** Its absolute path, with symlinks resolved. */
@@ -159,6 +178,8 @@ export type SessionInfo = {
   unread: string | null;
   /** In the order they started. */
   processes: readonly ProcessInfo[];
+  /** In the order they were created. */
+  jobs: readonly JobInfo[];
   state: SessionState;
 };
 
@@ -291,7 +312,7 @@ export type Image = { id: string };
 export type Message = {
   /**
    * The user, Ox itself, a parent or child by its name, or Ox telling of the
-   * end of a shell command or of news of a pull request.
+   * end of a shell command, of a scheduled job or of news of a pull request.
    */
   from:
     | "User"
@@ -306,6 +327,8 @@ export type Message = {
           stopped: boolean;
         };
       }
+    /** What a run of the job printed, or without an `exit`, why Ox deleted it. */
+    | { Job: { job: number; description: string; exit: Exit | null } }
     | { PullRequest: { url: string; account: string } };
   text: string;
   images: readonly Image[];
@@ -384,6 +407,9 @@ export type Output =
   | { type: "commands"; processes: readonly ProcessInfo[] }
   | { type: "sent"; description: string }
   | { type: "stopping"; description: string }
+  | { type: "scheduled"; job: JobInfo }
+  | { type: "jobs"; jobs: readonly JobInfo[] }
+  | { type: "unscheduled"; description: string }
   | { type: "moved"; directory: string }
   | { type: "started"; session: number };
 
@@ -489,6 +515,7 @@ export type RequestBody =
   | { type: "set_approval_mode"; session: number; mode: ApprovalMode }
   | { type: "mark_read"; session: number; unread: string }
   | { type: "stop_process"; session: number; process: string }
+  | { type: "delete_job"; session: number; job: number }
   | { type: "interrupt"; session: number; work: number }
   | { type: "archive_session"; session: number; archived: boolean }
   /** Its children go too. Refused when archiving is. */

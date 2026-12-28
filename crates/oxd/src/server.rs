@@ -13,8 +13,8 @@ use watch::{Replies, Streams, Subject};
 use anyhow::{Context, Result, bail};
 use ox_protocol::{
     FilesRequest, GitRequest, HarnessInfo, HarnessModel, McpServersRequest, Model, Output, Paths,
-    Request, RequestBody, Response, ResponseBody, SkillInfo, WorkspaceRequest, read_message,
-    write_message,
+    Request, RequestBody, Response, ResponseBody, SkillInfo, StartRequest, WorkspaceRequest,
+    read_message, write_message,
 };
 use ox_tools::Contents;
 
@@ -287,6 +287,18 @@ fn mcp_servers(
     ))
 }
 
+/// Answer request `id` to start a session, which delays no other request.
+fn start(
+    client: &Arc<Client>,
+    streams: Option<&Streams>,
+    id: u64,
+    request: StartRequest,
+) -> io::Result<Outcome> {
+    later(client, streams, id, move |sessions| {
+        started(sessions.start(request))
+    })
+}
+
 /// Answer request `id` once `session` is deleted, which delays no other request.
 fn delete(
     client: &Arc<Client>,
@@ -437,11 +449,7 @@ fn carry_out(
             setting,
             value,
         } => act(session, Action::Configure(setting, value)),
-        RequestBody::StartSession(request) => {
-            return later(client, open, id, move |sessions| {
-                started(sessions.start(request))
-            });
-        }
+        RequestBody::StartSession(request) => return start(client, open, id, request),
         RequestBody::Send {
             session,
             text,
@@ -482,6 +490,7 @@ fn carry_out(
         RequestBody::PermitCall { caller, call } => accepted(sessions.permit_call(&caller, &call)),
         RequestBody::RunShell { caller, call } => did(sessions.run_shell(&caller, call)),
         RequestBody::ManageProcess { caller, call } => did(sessions.manage_process(&caller, &call)),
+        RequestBody::Cron { caller, call } => did(sessions.cron(&caller, call)),
         RequestBody::SetDirectory { caller, directory } => {
             did(sessions.set_directory(&caller, &directory))
         }
@@ -491,6 +500,7 @@ fn carry_out(
         RequestBody::StopProcess { session, process } => {
             accepted(sessions.stop_process(session, &process))
         }
+        RequestBody::DeleteJob { session, job } => accepted(sessions.delete_job(session, job)),
         RequestBody::AnswerApproval {
             session,
             approval,

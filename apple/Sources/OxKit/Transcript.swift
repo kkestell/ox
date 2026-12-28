@@ -47,6 +47,15 @@ public struct EndedCommand: Sendable, Equatable {
     public let printed: String
 }
 
+/// What a run of a scheduled job printed, or that Ox deleted the job.
+public struct JobMessage: Sendable, Equatable {
+    public let description: String
+    /// How the run ended, or nil if the job was deleted.
+    public let exit: Exit?
+    /// What it printed, or why it was deleted.
+    public let text: String
+}
+
 /// Text split for a row that opens: its first nonblank line with its inline Markdown, which the row
 /// shows closed, and the text after it.
 public struct Excerpt: Sendable, Equatable {
@@ -89,6 +98,7 @@ public struct Row: Sendable, Equatable, Identifiable {
         case reasoning(String)
         case tool(ToolCall)
         case ended(EndedCommand)
+        case job(JobMessage)
         case notice(String)
         /// News of the pull request at an address, which the agent opened.
         case news(url: String, String)
@@ -183,6 +193,8 @@ public func messageRows(_ message: Message) -> [Row.Kind] {
         switch message.from {
         case .command(let description, let exit, let stopped):
             [.ended(EndedCommand(description: description, exit: exit, stopped: stopped, printed: text))]
+        case .job(let description, let exit):
+            [.job(JobMessage(description: description, exit: exit, text: text))]
         case _ where blank: []
         case .user: [.input(text)]
         case .session(let name): [.received(from: name, text: text)]

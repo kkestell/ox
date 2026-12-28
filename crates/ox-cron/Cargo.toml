@@ -1,0 +1,16 @@
+[package]
+name = "ox-cron"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+jiff = { workspace = true, features = ["std"] }
+serde = { workspace = true, features = ["derive", "std"] }
+
+[dev-dependencies]
+jiff = { workspace = true, features = ["std", "tzdb-zoneinfo"] }
+
+[lints]
+workspace = true

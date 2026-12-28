@@ -140,6 +140,8 @@ fn parts(turns: &[&[Item]]) -> Vec<Part> {
                     user: false,
                     parent: true,
                 },
+                // The agent asked for it, so it alone says what the user should hear.
+                Author::Job { .. } => Part::default(),
                 Author::Ox => parts.last().copied().unwrap_or_default(),
                 // None yet for a command of this turn, whose part the rest of the turn decides.
                 Author::Command { work, .. } => parts.get(work - 1).copied().unwrap_or_default(),

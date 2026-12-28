@@ -2,7 +2,7 @@
 // how it went and what opening it shows. Also of an MCP server's. No DOM here.
 
 import type { Exit, Image, Match, Output, ProcessInfo } from "../shared/oxd";
-import type { EndedEntry, ToolEntry } from "./entries";
+import type { EndedEntry, JobEntry, ToolEntry } from "./entries";
 import { languageOf, relative } from "./files";
 import type { SessionId } from "./session";
 
@@ -15,6 +15,7 @@ export type ToolIcon =
   | "image"
   | "web"
   | "shell"
+  | "schedule"
   | "directory"
   | "start"
   | "transcript"
@@ -356,6 +357,41 @@ const shellProcess: Show = (input, output) => {
   }
 };
 
+const cron: Show = (input, output) => {
+  switch (input.get("action")) {
+    case "create":
+      return {
+        icon: "schedule",
+        verb: "Schedule",
+        subject: text(input, "description"),
+        note: `at ${text(input, "schedule")}`,
+        bodies: [
+          {
+            kind: "code",
+            text: text(input, "command"),
+            language: "sh",
+            first: null,
+          },
+        ],
+      };
+    case "delete":
+      return {
+        icon: "stop",
+        verb: "Delete job",
+        subject: output?.type === "unscheduled" ? output.description : "",
+      };
+    default: {
+      const jobs = output?.type === "jobs" ? output.jobs : [];
+      const lines = jobs.map((job) => `${job.description} (${job.schedule})`);
+      return {
+        icon: "list",
+        verb: "List jobs",
+        bodies: plain(lines.join("\n")),
+      };
+    }
+  }
+};
+
 const setDirectory: Show = (input, output) => ({
   icon: "directory",
   verb: "Move to",
@@ -402,6 +438,7 @@ const tools = new Map<string, Show>([
   ["web_fetch", webFetch],
   ["shell", shell],
   ["shell_process", shellProcess],
+  ["cron", cron],
   ["set_directory", setDirectory],
   ["create_session", createSession],
   ["send_message", onSession("message", "Message", "to")],
@@ -521,6 +558,16 @@ export function endedView(entry: EndedEntry): ToolView {
   };
 }
 
+/** How to show what a scheduled job printed, or that Ox deleted it. */
+export function jobView(entry: JobEntry): ToolView {
+  const { description: subject, exit } = entry;
+  const view = { ...blank, icon: "schedule", subject } as const;
+  const bodies = plain(entry.text);
+  return exit === null
+    ? { ...view, verb: "Deleted job:", bodies }
+    : { ...view, verb: "Job printed:", detail: exitOf(exit, false), bodies };
+}
+
 /** The arguments that a call's view shows already, by tool. */
 const shown = new Map([
   ["read", ["path"]],
@@ -533,6 +580,7 @@ const shown = new Map([
   ["web_fetch", ["url"]],
   ["shell", ["command", "description"]],
   ["shell_process", ["action", "description", "text", "close_stdin"]],
+  ["cron", ["action", "schedule", "command", "description"]],
   ["set_directory", ["directory"]],
   ["create_session", ["name", "message"]],
 ]);

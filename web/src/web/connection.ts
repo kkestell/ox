@@ -355,6 +355,13 @@ export class Connection implements Socket {
           process: command.process,
         });
         return null;
+      case "session.deleteJob":
+        await this.request({
+          type: "delete_job",
+          session: Number(command.session),
+          job: command.job,
+        });
+        return null;
     }
   }
 

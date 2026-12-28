@@ -171,11 +171,15 @@ export function shownGroups(
       );
 }
 
-/** Whether a session, or one beneath it, is neither parked nor archived. */
+/**
+ * Whether a session, or one beneath it, is neither parked nor archived. One
+ * with a job can still act, so it doesn't count as parked.
+ */
 function active({ session, children }: SessionNode): boolean {
   const parked =
     session.phase === "stored" &&
     session.processStarts.length === 0 &&
+    session.jobs.length === 0 &&
     !session.asking;
   return (!parked && !session.archived) || children.some(active);
 }

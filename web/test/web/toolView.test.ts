@@ -5,6 +5,7 @@ import {
   type Body,
   callView,
   diffOf,
+  jobView,
   otherArguments,
   viewOf,
 } from "../../src/web/toolView";
@@ -225,4 +226,44 @@ test("an approval names each argument its view leaves out", () => {
     { name: "process_id", value: "p" },
     { name: "command", value: "make" },
   ]);
+});
+
+test("a job's approval shows all of it, and its calls name it", () => {
+  const create = {
+    action: "create",
+    schedule: "*/5 * * * *",
+    command: "check",
+    description: "Watch the log",
+  };
+  expect(show("cron", create)).toMatchObject({
+    verb: "Schedule",
+    subject: "Watch the log",
+    note: "at */5 * * * *",
+    bodies: [{ kind: "code", text: "check" }],
+  });
+  expect(otherArguments("cron", create)).toEqual([]);
+  const { description } = create;
+  const input = { action: "delete", job_id: 7 };
+  const deleted = { type: "unscheduled", description } as const;
+  expect(show("cron", input, deleted)).toMatchObject({
+    verb: "Delete job",
+    subject: "Watch the log",
+  });
+  expect(otherArguments("cron", input)).toEqual([
+    { name: "job_id", value: "7" },
+  ]);
+});
+
+test("a job's message shows what it printed or why Ox deleted it", () => {
+  const entry = { id: 1, kind: "job", description: "Watch the log" } as const;
+  expect(jobView({ ...entry, exit: { code: 1 }, text: "red" })).toMatchObject({
+    verb: "Job printed:",
+    detail: "exit 1",
+    bodies: [{ kind: "text", text: "red" }],
+  });
+  const text = "Its directory, /a, is gone.";
+  expect(jobView({ ...entry, exit: null, text })).toMatchObject({
+    verb: "Deleted job:",
+    bodies: [{ kind: "text", text }],
+  });
 });

@@ -100,19 +100,18 @@ impl Sessions {
         self.publish(id, |info| info.processes = processes);
     }
 
-    /// The file that holds all of the output of `process`.
-    fn output_file(&self, process: &str) -> PathBuf {
+    /// The file that holds all of the output of `process`, a command or a run of a job.
+    pub(super) fn output_file(&self, process: &str) -> PathBuf {
         self.shells.join(format!("{process}.log"))
     }
 
-    /// Whether `plan` only reads the output of one of session `id`'s own commands.
+    /// Whether `plan` only reads the output of one of session `id`'s own commands or jobs.
     pub(super) fn reads_output(&self, id: i64, plan: &Plan) -> bool {
         let processes = self.processes(id);
         let list = processes.list.lock().unwrap();
+        let own = |process: &Process| self.output_file(&process.info.id) == plan.target();
         matches!(plan.call(), ToolCall::Read { .. } | ToolCall::Grep { .. })
-            && list
-                .iter()
-                .any(|process| self.output_file(&process.info.id) == plan.target())
+            && (list.iter().any(own) || self.printed_by_job(id, plan.target()))
     }
 
     /// Run a shell command for the agent that is `caller`, once the user allows it in Manual.

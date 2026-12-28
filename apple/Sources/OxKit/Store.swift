@@ -1083,6 +1083,24 @@ public final class Store {
         }
     }
 
+    // canDeleteJobs is whether the link is up.
+    public var canDeleteJobs: Bool { connection != nil }
+
+    // deleteJob asks oxd to delete one of the session's scheduled jobs, which
+    // stops any run of it.
+    public func deleteJob(_ id: String, _ job: Job) {
+        if canDeleteJobs { ask(.deleteJob(session: id, job: job.id), for: .aside("Delete Job")) }
+    }
+
+    // jobHold is why the shown session's jobs don't run, if they don't.
+    public func jobHold(_ id: String) -> JobHold? {
+        guard let session = session(id) else { return nil }
+        if session.archived { return .archived }
+        if session.paused { return .stopped }
+        guard case .live(id, let live) = transcript else { return nil }
+        return live.failed ? .stopped : nil
+    }
+
     // settleAside raises the alert for a refusal. What the lost connection cut
     // off shows in the next list of sessions.
     private func settleAside(_ title: String, _ outcome: Outcome) {

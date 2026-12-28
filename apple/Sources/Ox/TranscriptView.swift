@@ -666,7 +666,7 @@ private struct WorkingRow: View {
 private extension Row.Kind {
     var isToolRow: Bool {
         switch self {
-        case .ended: true
+        case .ended, .job: true
         case .tool(let call): call.shown == nil
         default: false
         }
@@ -682,6 +682,7 @@ private extension Row.Kind {
         case .reasoning: "row-reasoning"
         case .tool: "row-tool"
         case .ended: "row-ended"
+        case .job: "row-job"
         case .notice: "row-notice"
         case .news: "row-news"
         case .error: "row-error"
@@ -814,6 +815,8 @@ private struct RowContent: View {
         case .ended(let command):
             ToolRow(
                 display: ToolDisplay(command), status: command.status, expanded: expanded, setExpanded: setExpanded)
+        case .job(let job):
+            ToolRow(display: ToolDisplay(job), status: .done, expanded: expanded, setExpanded: setExpanded)
         case .notice(let text):
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 RowIcon(symbol: "info.circle")

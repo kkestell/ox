@@ -536,6 +536,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ox-cron"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "serde",
+]
+
+[[package]]
 name = "ox-git"
 version = "0.1.0"
 dependencies = [
@@ -605,6 +613,7 @@ name = "ox-protocol"
 version = "0.1.0"
 dependencies = [
  "base64",
+ "ox-cron",
  "ox-harness",
  "serde",
  "serde_json",
@@ -662,6 +671,7 @@ dependencies = [
  "anyhow",
  "base64",
  "graviola",
+ "jiff",
  "libc",
  "mimalloc",
  "ox-agents",

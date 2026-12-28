@@ -14,6 +14,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
+use jiff::Timestamp;
 use ox_harness::{Launch, ToolServer, Usage};
 use ox_protocol::{
     Approval, ApprovalMode, Attachments, Caller, ChildName, Decision, HarnessModel, McpCall,
@@ -41,12 +42,14 @@ use crate::mcp;
 use crate::repositories::Repositories;
 use crate::server::Watch;
 
+mod jobs;
 mod models;
 mod pulls;
 mod shell;
 #[cfg(test)]
 mod tests;
 
+use jobs::Jobs;
 use pulls::Pulls;
 use shell::{ENDED, Processes};
 
@@ -68,7 +71,8 @@ pub(crate) struct Sessions {
     park_after: Duration,
     /// Every session's slot.
     slots: Mutex<HashMap<i64, Arc<Slot>>>,
-    /// Read to start an agent or a shell command and list it, written to start no more.
+    /// Read to start an agent, a shell command or a run of a job and list it, written to start no
+    /// more.
     spawning: RwLock<()>,
     /// The agent processes not yet reaped, with the session each serves, if it serves one.
     agents: Mutex<HashMap<Pid, Option<Holder>>>,
@@ -80,7 +84,9 @@ pub(crate) struct Sessions {
     pulls: Pulls,
     /// Each session's shell commands. Locked after `spawning` and before `summaries`.
     processes: Mutex<HashMap<i64, Arc<Processes>>>,
-    /// Where the commands' output goes, with symlinks resolved.
+    /// The sessions' scheduled jobs. Locked after `spawning` and before `summaries`.
+    jobs: Jobs,
+    /// Where the commands' and jobs' output goes, with symlinks resolved.
     shells: PathBuf,
     log: Log,
 }
@@ -299,7 +305,13 @@ impl Sessions {
         park_after: Duration,
     ) -> Result<Arc<Self>> {
         let (store, resume) = Store::open(&paths.database()).context("opening ox.db")?;
-        let rows = store.summaries()?;
+        let mut rows = store.summaries()?;
+        let now = Timestamp::now();
+        let jobs = store.jobs(|schedule| jobs::next(schedule, now))?;
+        for (session, job) in &jobs {
+            let row = rows.get_mut(session).expect("a job has a session");
+            row.jobs.push(job.clone());
+        }
         // No command outlives its oxd, so neither does any output.
         let shells = paths.shell();
         if let Err(error) = fs::remove_dir_all(&shells)
@@ -333,6 +345,7 @@ impl Sessions {
             tools: Tools::default(),
             web: Web::default(),
             processes: Mutex::default(),
+            jobs: Jobs::new(jobs),
             shells,
             log,
         });
@@ -342,10 +355,11 @@ impl Sessions {
         Ok(sessions)
     }
 
-    /// Stops every shell command, which the next oxd tells its agent of, and every agent, and
-    /// waits for each to end, so no agent still writes a conversation the next oxd resumes. From
-    /// then until this oxd exits, none starts and no agent's exit is recorded, so the next oxd
-    /// finds their sessions running and marks them interrupted.
+    /// Stops every shell command, which the next oxd tells its agent of, every run of a job, which
+    /// it tells nobody of, and every agent, and waits for each to end, so no agent still writes a
+    /// conversation the next oxd resumes. From then until this oxd exits, none starts and no
+    /// agent's exit is recorded, so the next oxd finds their sessions running and marks them
+    /// interrupted.
     pub fn stop_all(&self) {
         let spawning = self.spawning.write().unwrap();
         let agents = self.agents.lock().unwrap();
@@ -361,6 +375,7 @@ impl Sessions {
                 WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
             );
         }
+        self.end_runs();
         self.await_processes();
         // Released, they would let the exits be recorded before the process ends.
         mem::forget((spawning, agents));
@@ -978,6 +993,7 @@ impl Sessions {
         };
         for &id in family.iter().filter(|_| archived) {
             self.abandon_processes(id, None);
+            self.stop_runs(id);
             let slot = self.slot(id)?;
             let agent = slot.agent.lock().unwrap().clone();
             if let Some(agent) = agent {
@@ -1003,6 +1019,7 @@ impl Sessions {
         let _agents = ended.collect::<Result<Vec<_>, _>>().unwrap();
         for &id in &family {
             self.drop_processes(id);
+            self.drop_jobs(id);
             let harness = self.summaries.lock().unwrap().row(id)?.harness.clone();
             // One this build no longer runs has no crate that knows its files.
             if let Ok(harness) = self::harness(&harness) {
@@ -1067,6 +1084,7 @@ impl Sessions {
             asking: false,
             unread: None,
             processes: Vec::new(),
+            jobs: Vec::new(),
             state: new.state.summary(),
         });
         Ok(first)

@@ -161,6 +161,8 @@ private final class App {
             call("glob", ["pattern": "*.txt"]),
             call("shell", ["command": "echo hi", "description": "Greet"]),
             call("shell_process", ["action": "list"]),
+            call("cron", ["action": "create", "schedule": "0 0 1 1 *", "command": "true", "description": "Greet"]),
+            call("cron", ["action": "list"]),
             call("create_session", ["name": "child", "message": "Hello"]),
             call("list_models", [:]),
             call("list_sessions", [:]),
@@ -169,7 +171,7 @@ private final class App {
         _ = try await app.begin("tools")
         try await app.idle()
         let calls = app.calls
-        #expect(calls.map(\.status) == Array(repeating: .done, count: 10) + [.failed])
+        #expect(calls.map(\.status) == Array(repeating: .done, count: 12) + [.failed])
         let shown = calls.map { ToolDisplay($0, directory: app.daemon.work) }
         #expect(!shown.map(\.bodies.isEmpty).contains(true))
         #expect(shown[1].bodies == [.code("one\ntwo\n", language: "txt", first: 1)])
@@ -183,8 +185,9 @@ private final class App {
         ])])
         #expect(shown[4].bodies == [.text("a.txt")])
         #expect(shown[5].bodies == [.code("echo hi", language: "sh", first: nil), .text("hi\n")])
-        guard case .session(let child)? = shown[7].bodies.last else {
-            Issue.record("the start of a session shows \(shown[7].bodies)")
+        #expect(shown[8].bodies == [.text("Greet (0 0 1 1 *)")])
+        guard case .session(let child)? = shown[9].bodies.last else {
+            Issue.record("the start of a session shows \(shown[9].bodies)")
             return
         }
         try await waitUntil { app.store.listing?.sessions[child]?.name == "child" }

@@ -6,7 +6,7 @@
 
 The oxd runs agent.py for its agent, so its sessions reply from a script, with
 no real model. SCENARIO seeds its workspaces and sessions:
-finished and running shell processes, Git changes, child sessions, an approval,
+finished and running shell processes, a scheduled job, Git changes, child sessions, an approval,
 a session still working, and transcripts with reasoning, code, and long replies.
 
 The Mac app runs as a copy under its own bundle ID, so it never touches the
@@ -217,6 +217,8 @@ SCENARIO = dict(
                 shell("while true; do date; sleep 2; done", "Serve the API"),
                 shell("seq 1 60", "Count requests"),
                 shell("sleep 86400", "Watch for changes"),
+                ["call", "cron", dict(action="create", schedule="*/5 * * * *", command="grep -c ' 500 ' server.log",
+                                      description="Watch the server log for errors")],
                 say("The server is running, and a watcher restarts it when a file changes."),
             ]),
         ]),

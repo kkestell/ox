@@ -10,6 +10,7 @@ import type {
   Diff,
   FolderEntry,
   HarnessModel,
+  JobInfo,
   McpServer,
   McpServerDraft,
   Model,
@@ -108,6 +109,10 @@ export type SessionSummary = {
    * since the Unix epoch, so the page can tell long ones from short.
    */
   processStarts: number[];
+  /** Its scheduled jobs, oldest first. */
+  jobs: readonly JobInfo[];
+  /** Whether the user stopped it and has not prompted it since, which holds its jobs. */
+  paused: boolean;
   /** The settings it runs on, or last ran on; none before its agent first starts. */
   settings: readonly Setting[];
   /**
@@ -322,7 +327,9 @@ export type Command =
   /** Marks a session's `unread` read, unless it has changed since. */
   | { type: "session.read"; session: SessionId; unread: string }
   /** Stops one of a session's shell commands. */
-  | { type: "session.stopProcess"; session: SessionId; process: string };
+  | { type: "session.stopProcess"; session: SessionId; process: string }
+  /** Deletes one of a session's scheduled jobs, and stops any run of it. */
+  | { type: "session.deleteJob"; session: SessionId; job: number };
 
 /** What a file holds: text, or an image, whose file is in base64. */
 export type Contents = { text: string } | { image: string };
