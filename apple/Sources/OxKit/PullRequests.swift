@@ -37,14 +37,13 @@ extension PullRequests {
         ].compactMap(\.self).joined(separator: " · ")
     }
 
-    /// The first prompt of a session for `pull`, for the user to add to. It names the account when
-    /// several are concerned, since the agent has to pick one.
-    func prompt(for pull: PullRequest) -> String {
-        let task = pull.author == pull.account ? pull.url : "Review \(pull.url)"
-        return severalAccounts ? "\(task) as \(pull.account)" : task
-    }
-
     private var severalAccounts: Bool { Set(pulls.map(\.account)).count > 1 }
+}
+
+extension PullRequest {
+    /// The first prompt of a session for it, for the user to add to. It names the account, since
+    /// `gh` can be using another.
+    var prompt: String { "\(author == account ? "" : "Review ")\(url) as \(account)" }
 }
 
 /// What the app opens for a pull request.

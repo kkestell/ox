@@ -18,12 +18,14 @@ use common::{
 
 const URL: &str = "https://github.com/o/r/pull/7";
 
-/// Installs a `gh` signed in as alice, which sees the pull request that `publish` last wrote.
+/// Installs a `gh` signed in as alice, which sees the pull request that `publish` last wrote. It
+/// answers nothing while there is a file `held`.
 fn install_gh(paths: &Paths) {
     fs::create_dir_all(paths.state()).unwrap();
     let script = format!(
         r#"#!/bin/sh
 cd '{}' || exit 1
+while [ -e held ]; do sleep 0.01; done
 case "$*" in
 "auth status"*) echo '{{"hosts":{{"github.com":[{{"login":"alice"}}]}}}}' ;;
 "auth token"*) echo token ;;
@@ -42,8 +44,8 @@ esac
 }
 
 /// Has GitHub show the pull request of `author` with `comments`, for which bob has asked for
-/// alice's review at the minutes `asked`, last changed at `minute`. If it isn't open, bob closed
-/// it.
+/// alice's review at the minutes `asked`, last changed at `minute`, as its title says. If it isn't
+/// open, bob closed it.
 fn publish(
     paths: &Paths,
     author: &str,
@@ -52,7 +54,7 @@ fn publish(
     asked: &[u8],
 ) {
     let updated = format!("2026-12-01T10:{minute:02}:00Z");
-    let pull = json!({"id":"PR_7", "url":URL, "title":"Fix it", "state":state,
+    let pull = json!({"id":"PR_7", "url":URL, "title":title(minute), "state":state,
         "updatedAt":updated, "isDraft":false, "headRefOid":"new", "mergeStateStatus":"CLEAN",
         "reviewDecision":null, "author":{"login":author},
         "reviewRequests":{"totalCount":0}, "reviewThreads":{"nodes":[]},
@@ -83,6 +85,10 @@ fn publish(
     let involved = json!({"nodes":if author == "alice" { vec![] } else { vec![&pull] }});
     let overviews = json!({"involved":involved, "asked":none, "itself":itself, "f0":pull});
     write("overviews.json", overviews);
+}
+
+fn title(minute: u8) -> String {
+    format!("Change {minute}")
 }
 
 fn comment(minute: u8) -> Value {
@@ -140,8 +146,8 @@ fn a_session_started_for_a_review_hears_when_it_is_asked_for_again() {
     // The first look may have been before the workspace was there.
     look(&paths);
     let pull = PullRequest {
-        url: URL.into(),
-        title: "Fix it".into(),
+        url: URL.to_owned().try_into().unwrap(),
+        title: title(1),
         author: "bob".into(),
         account: "alice".into(),
         group: PullRequestGroup::Review,
@@ -155,16 +161,25 @@ fn a_session_started_for_a_review_hears_when_it_is_asked_for_again() {
         unreachable!()
     };
     new.pull = Some(URL.to_owned().try_into().unwrap());
+    // Its session shows without waiting for GitHub.
+    let held = paths.state().join("held");
+    fs::write(&held, "").unwrap();
     let id = started(request(&paths, start));
     let session = Some(id);
     assert_eq!(listed(&mut list), [PullRequest { session, ..pull }]);
+    fs::remove_file(held).unwrap();
     received(&paths, "project", 1);
     idle(&paths, id);
 
     // What it was started for and what the author does since are no news, but a new request is.
-    ask(2, "OPEN", &[1]);
-    look(&paths);
-    ask(3, "OPEN", &[1, 3]);
+    // Looks take turns, so the second of these began once the session was there, and has ended
+    // when the next begins.
+    for minute in [2, 3] {
+        ask(minute, "OPEN", &[1]);
+        look(&paths);
+        while listed(&mut list)[0].title != title(minute) {}
+    }
+    ask(4, "OPEN", &[1, 4]);
     look(&paths);
     let news = received(&paths, "project", 2).remove(1);
     let asked = "bob requested your review.";
@@ -172,10 +187,10 @@ fn a_session_started_for_a_review_hears_when_it_is_asked_for_again() {
     idle(&paths, id);
 
     // Nothing follows it once it ends.
-    ask(4, "MERGED", &[1, 3]);
+    ask(5, "MERGED", &[1, 4]);
     look(&paths);
-    assert_eq!(listed(&mut list), []);
-    ask(5, "OPEN", &[1, 3, 5]);
+    while !listed(&mut list).is_empty() {}
+    ask(6, "OPEN", &[1, 4, 6]);
     look(&paths);
     assert_eq!(listed(&mut list)[0].session, None);
 }
@@ -201,8 +216,8 @@ fn the_agent_that_opened_a_pull_request_hears_its_news() {
     let create = json!({"command":"gh pr create --fill", "description":"Open a pull request"});
     agent.call("shell", &create).unwrap();
     let pull = PullRequest {
-        url: URL.into(),
-        title: "Fix it".into(),
+        url: URL.to_owned().try_into().unwrap(),
+        title: title(1),
         author: "alice".into(),
         account: "alice".into(),
         group: PullRequestGroup::Merge,

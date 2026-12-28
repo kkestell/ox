@@ -372,8 +372,19 @@ fn only_a_changed_pull_request_has_its_details_read_again() {
 
 #[test]
 fn a_failed_look_says_why() {
-    let (_directory, github) = github(&[]);
+    let (_directory, silent) = github(&[]);
     let mut alice = Account::new("alice".into());
-    let error = alice.read(&github, &[], &[]).unwrap_err();
+    let error = alice.read(&silent, &[], &[]).unwrap_err();
     assert!(error.to_string().contains("0.json"), "{error:#}");
+
+    // Clients take the address of each to be one.
+    let pull = with(overview(), json!({"url": "https://github.com/"}));
+    let found = json!({"involved": {"nodes": [pull]}, "asked": {"nodes": []},
+        "itself": {"nodes": []}});
+    let (_directory, github) = github(&[found]);
+    let error = alice.read(&github, &[], &[]).unwrap_err();
+    assert!(
+        format!("{error:#}").contains("not the address"),
+        "{error:#}"
+    );
 }

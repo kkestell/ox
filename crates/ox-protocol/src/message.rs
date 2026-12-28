@@ -1901,7 +1901,10 @@ mod tests {
         response(
             ResponseBody::PullRequests {
                 pulls: vec![PullRequest {
-                    url: "https://github.com/o/r/pull/7".into(),
+                    url: "https://github.com/o/r/pull/7"
+                        .to_owned()
+                        .try_into()
+                        .unwrap(),
                     title: "Fix it".into(),
                     author: "bob".into(),
                     account: "alice".into(),

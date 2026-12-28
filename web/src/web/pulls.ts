@@ -56,13 +56,10 @@ export function pullDetail(pull: PullRequest, pulls: readonly PullRequest[]) {
 
 /**
  * The first prompt of a session for `pull`, for the user to add to. It names
- * the account when `pulls`, all of them, concern several, since the agent has
- * to pick one.
+ * the account, since `gh` can be using another.
  */
-export function pullPrompt(pull: PullRequest, pulls: readonly PullRequest[]) {
-  const { url, author, account } = pull;
-  const task = author === account ? url : `Review ${url}`;
-  return severalAccounts(pulls) ? `${task} as ${account}` : task;
+export function pullPrompt({ url, author, account }: PullRequest) {
+  return `${author === account ? "" : "Review "}${url} as ${account}`;
 }
 
 function severalAccounts(pulls: readonly PullRequest[]) {

@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write;
 
 use anyhow::{Context, Result};
+use ox_protocol::PullRequestUrl;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -60,7 +61,7 @@ impl Actor {
 #[serde(rename_all = "camelCase")]
 pub struct Overview {
     pub id: String,
-    pub url: String,
+    pub url: PullRequestUrl,
     pub title: String,
     pub state: String,
     updated_at: String,

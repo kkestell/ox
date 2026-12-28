@@ -517,7 +517,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await page.getByRole("img", { name: "Unread" }).waitFor();
   await capture("48-pull-requests", button("Record every brake test"));
   await button("Record every brake test").click();
-  const review = "Review https://github.com/railway/stock/pull/40";
+  const review = "Review https://github.com/railway/stock/pull/40 as alice";
   await capture("49-review-draft", tab.getByText(review).last());
 
   const limited = await draft("timetable", "Check the timetable");

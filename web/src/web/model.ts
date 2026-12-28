@@ -769,8 +769,7 @@ export class Model {
 
   /** Shows a new draft in the workspace at `cwd` of a session for `pull`. */
   newPullDraft(pull: PullRequest, cwd: string) {
-    const pulls = this.state.server?.pullRequests?.pulls ?? [];
-    const start = { text: pullPrompt(pull, pulls), pull: pull.url };
+    const start = { text: pullPrompt(pull), pull: pull.url };
     this.navigate({ kind: "draft", id: this.addDraft(cwd, start).id });
   }
 

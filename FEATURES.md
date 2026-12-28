@@ -361,7 +361,8 @@ cannot message each other.
   in a shell command, or that you started for it. A click opens that session.
   - One without a session opens a draft of one, in the first workspace by path
     with a clone of its repository. The draft asks for a review, or for your own
-    pull request holds its address. Nothing runs until you send it.
+    pull request holds its address, and names your account that it concerns.
+    Nothing runs until you send it.
   - If no workspace has a clone, it opens on GitHub, as the button at its end
     always does.
 - The agent that opened a pull request hears what happens to it: a review, a

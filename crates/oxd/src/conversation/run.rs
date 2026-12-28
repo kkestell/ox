@@ -108,8 +108,8 @@ struct Summaries {
     rows: BTreeMap<i64, SessionInfo>,
     /// The latest usage of each subscription, by its agent program and models. Sessions share it.
     usage: BTreeMap<(String, String), Usage>,
-    /// The row of the pull requests, once oxd has looked for them.
-    pulls: Option<ResponseBody>,
+    /// The pull requests and what kept oxd from reading any, once it has looked for them.
+    pulls: Option<(Vec<PullRequest>, Vec<String>)>,
     watchers: Vec<Weak<Watch>>,
 }
 
@@ -158,11 +158,18 @@ impl Summaries {
 
     /// Replace the pull requests, and tell the watchers if that changes them.
     fn set_pulls(&mut self, pulls: Vec<PullRequest>, problems: Vec<String>) {
-        let row = ResponseBody::PullRequests { pulls, problems };
-        if self.pulls.as_ref() != Some(&row) {
-            self.pulls = Some(row.clone());
-            Watch::publish(&mut self.watchers, &Arc::from([row]));
+        let pulls = Some((pulls, problems));
+        if self.pulls != pulls {
+            self.pulls = pulls;
+            let row = Arc::from_iter(self.pulls_row());
+            Watch::publish(&mut self.watchers, &row);
         }
+    }
+
+    /// The row of the pull requests, once oxd has looked for them.
+    fn pulls_row(&self) -> Option<ResponseBody> {
+        let (pulls, problems) = self.pulls.clone()?;
+        Some(ResponseBody::PullRequests { pulls, problems })
     }
 }
 
@@ -429,7 +436,7 @@ impl Sessions {
             usage: usage.clone(),
         });
         let rows = sessions.chain([workspaces]).chain(usage);
-        watch.snapshot(rows.chain(list.pulls.clone()).collect());
+        watch.snapshot(rows.chain(list.pulls_row()).collect());
         list.watchers.retain(|w| w.strong_count() > 0);
         list.watchers.push(Arc::downgrade(watch));
     }
@@ -531,10 +538,8 @@ impl Sessions {
         };
         let ((), child, pipes) = self.attempt(name, launch, &directory, (tx, rx), begin)?;
         self.serve(id, name, conversation, child, Ok(pipes));
-        if pull.is_some()
-            && let Err(error) = self.refresh_pulls()
-        {
-            self.log.line(&format!("session {id}: {error:#}"));
+        if pull.is_some() {
+            self.linked_pull(id);
         }
         Ok(id)
     }

@@ -12,7 +12,7 @@ use anyhow::{Context, Result, bail};
 use ox_github::{Account, GitHub, Seen, Told, is_remote_of, opened};
 use ox_protocol::PullRequest;
 
-use super::{Author, Message, Sessions};
+use super::{Author, Message, Sessions, Summaries};
 
 /// How long after one look at GitHub the next begins, unless it is asked for sooner.
 const INTERVAL: Duration = Duration::from_mins(1);
@@ -30,9 +30,6 @@ pub(super) struct Pulls {
 struct Views {
     /// What each account saw, by login.
     accounts: BTreeMap<String, View>,
-    /// The pull requests of sessions: the address of each, the session and what its agent was
-    /// told.
-    followed: Vec<(String, i64, Option<Told>)>,
     /// The path of each workspace, with the remotes of the repository it is in.
     clones: Vec<(String, Vec<String>)>,
 }
@@ -93,11 +90,41 @@ impl Sessions {
     /// Give session `id` the pull requests that its `command`, which `printed` this, opened.
     pub(super) fn opened_pulls(&self, id: i64, command: &str, printed: &str) {
         for url in opened(command, printed) {
-            let saved = self.store.open_pull(id, &url);
-            if let Err(error) = saved.and_then(|()| self.refresh_pulls()) {
-                self.log.line(&format!("session {id}: {error:#}"));
+            match self.store.open_pull(id, &url) {
+                Ok(()) => self.linked_pull(id),
+                Err(error) => self.log.line(&format!("session {id}: {error:#}")),
             }
         }
+    }
+
+    /// Show that a pull request was saved as session `id`'s, and look at it soon.
+    pub(super) fn linked_pull(&self, id: i64) {
+        let mut list = self.summaries.lock().unwrap();
+        let listed = list.pulls.clone();
+        let shown = listed.map_or(Ok(()), |(pulls, problems)| {
+            self.list_pulls(&mut list, pulls, problems)
+        });
+        drop(list);
+        if let Err(error) = shown.and_then(|()| self.refresh_pulls()) {
+            self.log.line(&format!("session {id}: {error:#}"));
+        }
+    }
+
+    /// Show the clients `pulls`, each with the session it belongs to now, and `problems`.
+    fn list_pulls(
+        &self,
+        list: &mut Summaries,
+        mut pulls: Vec<PullRequest>,
+        problems: Vec<String>,
+    ) -> Result<()> {
+        // Read under the lock on the list, so what is shown last has every link.
+        let links = self.store.pulls()?;
+        for pull in &mut pulls {
+            let link = links.iter().find(|(url, ..)| url == pull.url.as_str());
+            pull.session = link.map(|&(_, session, _)| session);
+        }
+        list.set_pulls(pulls, problems);
+        Ok(())
     }
 
     /// The path of each workspace, with the remotes of the repository it is in.
@@ -123,8 +150,8 @@ impl Sessions {
         views: &mut Views,
     ) -> Result<()> {
         let logins = self.pulls.github.logins()?;
-        views.followed = self.store.pulls()?;
-        let addresses: Vec<_> = views.followed.iter().map(|(url, ..)| url.clone()).collect();
+        let followed = self.store.pulls()?;
+        let addresses: Vec<_> = followed.iter().map(|(url, ..)| url.clone()).collect();
         accounts.retain(|login, _| logins.contains(login));
         views.accounts.retain(|login, _| logins.contains(login));
         views.clones = self.clones();
@@ -163,10 +190,10 @@ impl Sessions {
             }
         });
         let views = views.into_inner().unwrap();
-        for (url, session, told) in &views.followed {
+        for (url, session, told) in &followed {
             // How each account that sees it says it stands.
             let happened = views.accounts.iter().filter_map(|(login, view)| {
-                let seen = view.seen.iter().find(|seen| seen.url == *url)?;
+                let seen = view.seen.iter().find(|seen| seen.url.as_str() == url)?;
                 Some((login, seen.happened.as_ref()?))
             });
             let happened: Vec<_> = happened.collect();
@@ -214,11 +241,10 @@ impl Sessions {
         for (account, view) in &views.accounts {
             pulls.extend(view.seen.iter().filter_map(|seen| {
                 let turn = seen.turn.clone()?;
-                let session = views.followed.iter().find(|(url, ..)| *url == seen.url);
                 let mut clones = views.clones.iter();
                 let workspace = clones.find(|(_, remotes)| {
                     let mut remotes = remotes.iter();
-                    remotes.any(|remote| is_remote_of(remote, &seen.url))
+                    remotes.any(|remote| is_remote_of(remote, seen.url.as_str()))
                 });
                 Some(PullRequest {
                     url: seen.url.clone(),
@@ -227,7 +253,7 @@ impl Sessions {
                     account: account.clone(),
                     group: turn.group,
                     reason: turn.reason,
-                    session: session.map(|&(_, session, _)| session),
+                    session: None,
                     workspace: workspace.map(|(path, _)| path.clone()),
                 })
             }));
@@ -239,6 +265,10 @@ impl Sessions {
             .values()
             .filter_map(|view| view.problem.clone());
         let problems = problem.into_iter().chain(problems).collect();
-        self.summaries.lock().unwrap().set_pulls(pulls, problems);
+        let mut list = self.summaries.lock().unwrap();
+        if let Err(error) = self.list_pulls(&mut list, pulls, problems) {
+            self.log
+                .line(&format!("listing the pull requests: {error:#}"));
+        }
     }
 }

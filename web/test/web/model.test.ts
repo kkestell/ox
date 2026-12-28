@@ -577,7 +577,7 @@ test("a draft for a pull request keeps it across visits, up to its session", asy
   void page.model.submitDraft(route.id);
   await settled();
   expect(page.last("session.create").command).toMatchObject({
-    text: `Review ${pull.url}`,
+    text: `Review ${pull.url} as ${pull.account}`,
     pull: pull.url,
   });
 

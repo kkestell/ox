@@ -608,12 +608,12 @@ private final class ShownFiles {
         let known = try #require(h.store.pullRequests)
         let (review, own) = (known.pulls[0], known.pulls[1])
         #expect(known.detail(of: review) == "o/r#1 · bob" && known.detail(of: own) == "o/r#2 · Draft")
-        #expect(known.prompt(for: own) == own.url)
+        #expect(own.prompt == "\(own.url) as me")
         #expect(h.store.target(of: review) == .new(workspace: "/w"))
 
         h.store.open(review)
         let id = try #require(h.store.shownNewSession).id
-        #expect(h.store.draft(id) == "Review \(review.url)")
+        #expect(h.store.draft(id) == "Review \(review.url) as me")
         #expect(h.store.shownNewSession?.form.workspaceID == "/w")
         h.store.select(row: .pullRequests)
         #expect(h.store.target(of: review) == .draft(id))

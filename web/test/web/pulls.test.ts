@@ -55,11 +55,9 @@ test("a row leaves out what the user can tell without it", () => {
 
 test("a session's first prompt has what its agent can't tell on its own", () => {
   const own = pull(1, "fix");
-  expect(pullPrompt(own, [own])).toBe(own.url);
+  expect(pullPrompt(own)).toBe(`${own.url} as me`);
   const review = { ...pull(2, "review"), author: "bob" };
-  expect(pullPrompt(review, [review])).toBe(`Review ${review.url}`);
-  const all = [review, { ...own, account: "work" }];
-  expect(pullPrompt(review, all)).toBe(`Review ${review.url} as me`);
+  expect(pullPrompt(review)).toBe(`Review ${review.url} as me`);
 });
 
 test("a pull request opens its session, its draft, a new one or GitHub, in that order", () => {

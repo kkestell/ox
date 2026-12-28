@@ -1443,7 +1443,7 @@ public final class Store {
         case .draft(let id): select(item: .newSession(id))
         case .new(let workspace):
             let form = NewSessionForm(workspaceID: workspace, harness: harnesses[0].id, pull: pull.url)
-            openDraft(form, text: pullRequests?.prompt(for: pull) ?? "")
+            openDraft(form, text: pull.prompt)
         case .gitHub: break
         }
     }

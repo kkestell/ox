@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PullRequest {
     /// Its address, which with the account names it.
-    pub url: String,
+    pub url: PullRequestUrl,
     /// Its title.
     pub title: String,
     /// The login of the account that opened it.

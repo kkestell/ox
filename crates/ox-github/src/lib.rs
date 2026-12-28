@@ -41,7 +41,7 @@ pub struct Account {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Seen {
     /// Its address, which names it.
-    pub url: String,
+    pub url: PullRequestUrl,
     /// Its title.
     pub title: String,
     /// The login of the account that opened it.
@@ -242,7 +242,7 @@ impl Account {
         let mut seen: Vec<_> = (found.pulls.iter())
             .filter_map(|pull| {
                 let (_, details) = self.known.get(&pull.id)?;
-                let asked = found.asked(&pull.url);
+                let asked = found.asked(pull.url.as_str());
                 Some(turn::see(pull, details, &self.login, own, asked))
             })
             .collect();
