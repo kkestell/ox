@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Have launchd run the installed Ox, now and from each login, in place of any Ox that is running.
-Leave a service that already runs the installed program alone.
+"""Sign the programs in the directory given, install them in ~/.local/bin and have launchd run Ox,
+now and from each login, in place of any Ox that is running. Leave a service that already runs the
+installed program alone.
 
 launchd restarts oxd by itself, so this can run in an Ox session, which stops with oxd.
 """
@@ -12,18 +13,58 @@ import plistlib
 import re
 import signal
 import subprocess
+import sys
 
+SIGN = Path(__file__).with_name("sign.sh")
 BIN = Path.home() / ".local/bin"
 LOCK = Path.home() / ".local/state/ox/oxd.lock"
 DOMAIN = f"gui/{os.getuid()}"
 # From the kernel's sys/codesign.h.
 CS_OPS_CDHASH = 5
 
+# All that is installed.
+PROGRAMS = ["ox", "oxd", "ox-agent"]
 SERVICES = {
     "com.kkestell.ox": [f"{BIN}/ox"],
     # Agents' commands get oxd's environment, so give it the one of the user's terminal.
     "com.kkestell.oxd": [os.environ["SHELL"], "-lic", f"exec '{BIN}/oxd' --remote-port 17841"],
 }
+
+
+def sign(program):
+    subprocess.run([SIGN, "--identifier", f"com.kkestell.{program.name}", program], check=True)
+
+
+def requirement(program):
+    """What macOS knows the program by: a later build is the same program if it meets this too."""
+    return subprocess.check_output(
+        ["codesign", "-d", "-r-", program], stderr=subprocess.DEVNULL, text=True
+    )
+
+
+def has_certificate():
+    identities = ["security", "find-identity", "-v", "-p", "codesigning"]
+    return '"Apple Development: ' in subprocess.check_output(identities, text=True)
+
+
+def install(build, destination):
+    """Sign the programs in `build`, then copy them to `destination`.
+
+    Without a certificate's signature macOS knows a program by the hash of its code, so it takes each
+    build for another program: it tells the user again that "ox" can run in the background, may
+    refuse to start it, and forgets the permissions the user gave it.
+    """
+    programs = [build / name for name in PROGRAMS]
+    for program in programs:
+        sign(program)
+    unknown = [program.name for program in programs if "cdhash" in requirement(program)]
+    if unknown and has_certificate():
+        sys.exit(f"not installed: no certificate signed {', '.join(unknown)}")
+    if unknown:
+        print("No Apple Development certificate: macOS will take each install for new programs")
+    destination.mkdir(parents=True, exist_ok=True)
+    # -S puts each in place whole, as a new file, since macOS kills a program whose file changes.
+    subprocess.run(["install", "-S", *programs, destination], check=True)
 
 
 def load(label, arguments):
@@ -73,13 +114,19 @@ def is_current(label):
     return f"CDHash={running.raw.hex()}\n" in signature.stderr
 
 
-# Before anything stops, so that launchd finishes the change if this stops as well.
-for label, arguments in SERVICES.items():
-    load(label, arguments)
-stop_others()
-for label in SERVICES:
-    if is_current(label):
-        print(f"{label} already runs this build")
-        continue
-    print(f"Restarting {label}", flush=True)
-    subprocess.run(["launchctl", "kickstart", "-k", f"{DOMAIN}/{label}"], check=True)
+def main():
+    install(Path(sys.argv[1]), BIN)
+    # Before anything stops, so that launchd finishes the change if this stops as well.
+    for label, arguments in SERVICES.items():
+        load(label, arguments)
+    stop_others()
+    for label in SERVICES:
+        if is_current(label):
+            print(f"{label} already runs this build")
+            continue
+        print(f"Restarting {label}", flush=True)
+        subprocess.run(["launchctl", "kickstart", "-k", f"{DOMAIN}/{label}"], check=True)
+
+
+if __name__ == "__main__":
+    main()

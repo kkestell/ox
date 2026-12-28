@@ -21,10 +21,7 @@ screenshots: web-deps
 install: web-deps
 	cargo build --release --locked -p oxd -p ox-native --target-dir "$(CARGO_TARGET_DIR)"
 	cd web && bun build --compile --production src/index.ts --outfile "$(abspath $(CARGO_TARGET_DIR))/release/ox"
-	scripts/sign.sh --identifier com.kkestell.oxd "$(CARGO_TARGET_DIR)/release/oxd"
-	mkdir -p ~/.local/bin
-	cd "$(CARGO_TARGET_DIR)/release" && install -S ox oxd ox-agent ~/.local/bin
-	python3 scripts/install.py
+	python3 scripts/install.py "$(CARGO_TARGET_DIR)/release"
 
 # Install the Mac app in /Applications and open it, in place of the one there. It connects to the
 # oxd that `make install` has launchd run. Needs Xcode.
@@ -79,6 +76,7 @@ lint: web-deps
 test: web-deps
 	cargo test --workspace --all-features --locked
 	cd web && OXD="$(abspath $(CARGO_TARGET_DIR))/debug/oxd" bun test
+	python3 scripts/test_install.py
 
 .PHONY: test-claude
 test-claude:
