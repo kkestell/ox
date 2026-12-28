@@ -9,10 +9,11 @@ publish.workspace = true
 anyhow = { workspace = true, features = ["std"] }
 htmd = { workspace = true, features = ["ego-tree"] }
 rustls-graviola.workspace = true
+rustls-native-certs.workspace = true
 serde = { workspace = true, features = ["derive", "std"] }
 serde_json = { workspace = true, features = ["std"] }
 ox-protocol.workspace = true
-ureq = { workspace = true, features = ["gzip", "rustls-no-provider", "rustls-webpki-roots"] }
+ureq = { workspace = true, features = ["gzip", "rustls-no-provider"] }
 
 [lints]
 workspace = true

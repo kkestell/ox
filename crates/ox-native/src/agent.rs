@@ -3,7 +3,9 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::env;
+use std::fs::File;
 use std::io::{self, BufRead, BufReader, Write};
+use std::os::fd::AsFd;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -104,7 +106,8 @@ struct Agent<W> {
 /// # Errors
 /// If a stream fails or the input isn't Ox's.
 pub fn run() -> Result<()> {
-    let input = BufReader::new(io::stdin());
+    // `Stdin` has a buffer of its own, and its lock can't move to the thread that reads.
+    let input = BufReader::new(File::from(io::stdin().as_fd().try_clone_to_owned()?));
     serve(input, io::stdout().lock(), &Addresses::default(), &DELAYS)
 }
 

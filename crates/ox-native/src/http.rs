@@ -8,7 +8,7 @@ use serde_json::Value;
 use ureq::Agent;
 use ureq::config::AutoHeaderValue;
 use ureq::http::Response;
-use ureq::tls::TlsConfig;
+use ureq::tls::{Certificate, RootCerts, TlsConfig};
 use ureq::{Body, RequestBuilder};
 
 /// How long a provider can stay silent, as models do while they think.
@@ -19,7 +19,11 @@ const PATIENCE: Duration = Duration::from_secs(20);
 
 /// A client that gives any answer, whatever its status.
 pub fn client() -> Agent {
+    // The computer's own certificates, as a company's proxy can sign what passes through it.
+    let certificates = rustls_native_certs::load_native_certs().certs;
+    let certificates = (certificates.iter()).map(|one| Certificate::from_der(one).to_owned());
     let tls = TlsConfig::builder()
+        .root_certs(RootCerts::from(certificates))
         .unversioned_rustls_crypto_provider(Arc::new(rustls_graviola::default_provider()));
     let config = Agent::config_builder()
         .tls_config(tls.build())

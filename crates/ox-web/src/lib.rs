@@ -9,7 +9,7 @@ use std::time::Duration;
 use anyhow::Result;
 use ox_protocol::{Output, WebCall};
 use ureq::Agent;
-use ureq::tls::TlsConfig;
+use ureq::tls::{Certificate, RootCerts, TlsConfig};
 
 /// How long one request can take, redirects and all.
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -24,7 +24,11 @@ pub struct Web {
 
 impl Default for Web {
     fn default() -> Self {
+        // The computer's own certificates, as a company's proxy can sign what passes through it.
+        let certificates = rustls_native_certs::load_native_certs().certs;
+        let certificates = (certificates.iter()).map(|one| Certificate::from_der(one).to_owned());
         let tls = TlsConfig::builder()
+            .root_certs(RootCerts::from(certificates))
             .unversioned_rustls_crypto_provider(Arc::new(rustls_graviola::default_provider()));
         let config = Agent::config_builder()
             .tls_config(tls.build())

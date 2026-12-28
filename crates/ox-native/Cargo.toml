@@ -17,10 +17,11 @@ jiff = { workspace = true, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 percent-encoding = { workspace = true, features = ["std"] }
 rustix = { workspace = true, features = ["std", "termios"] }
 rustls-graviola.workspace = true
+rustls-native-certs.workspace = true
 serde = { workspace = true, features = ["derive", "std"] }
 serde_json = { workspace = true, features = ["std"] }
 ox-harness.workspace = true
-ureq = { workspace = true, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+ureq = { workspace = true, features = ["rustls-no-provider"] }
 uuid = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]

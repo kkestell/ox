@@ -25,6 +25,7 @@ rusqlite = { version = "0.44.0", default-features = false }
 rustix = { version = "1", default-features = false }
 rustls = { version = "0.23.49", default-features = false }
 rustls-graviola = { version = "0.4.6", default-features = false }
+rustls-native-certs = { version = "0.8.5", default-features = false }
 serde = { version = "1.0.230", default-features = false }
 serde_json = { version = "1.0.157", default-features = false }
 signal-hook = { version = "0.4.6", default-features = false }
