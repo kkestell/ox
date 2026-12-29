@@ -737,21 +737,67 @@ private struct ObservedRowView: View {
             awaiting: awaiting, expanded: expanded, setExpanded: setExpanded).equatable()
         switch row.kind {
         case .reply, .replyTail:
-            content.contextMenu {
-                Button("Copy as Markdown", systemImage: "doc.on.doc") {
-                    guard let text = transcript.replyMarkdown(for: row.id) else { return }
 #if os(macOS)
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(text, forType: .string)
+            content
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay { ReplyMenu(copy: copyMarkdown) }
 #else
-                    UIPasteboard.general.string = text
-#endif
-                }
+            content.contextMenu {
+                Button("Copy as Markdown", systemImage: "doc.on.doc", action: copyMarkdown)
             }
+#endif
         default: content
         }
     }
+
+    private func copyMarkdown() {
+        guard let text = transcript.replyMarkdown(for: row.id) else { return }
+#if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+#else
+        UIPasteboard.general.string = text
+#endif
+    }
 }
+
+#if os(macOS)
+// ReplyMenu opens a menu of Copy as Markdown on a right-click anywhere on the
+// reply under it. A contextMenu would open only between the reply's texts, as
+// selectable text opens a menu of its own.
+private struct ReplyMenu: NSViewRepresentable {
+    let copy: () -> Void
+
+    func makeNSView(context: Context) -> MenuView { MenuView() }
+
+    func updateNSView(_ view: MenuView, context: Context) { view.copyReply = copy }
+
+    final class MenuView: NSView {
+        var copyReply: () -> Void = {}
+
+        // Only the click that opens the menu stops here.
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard let event = NSApp.currentEvent else { return nil }
+            let opensMenu = event.type == .rightMouseDown
+                || event.type == .leftMouseDown && event.modifierFlags.contains(.control)
+            return opensMenu ? super.hitTest(point) : nil
+        }
+
+        override func menu(for event: NSEvent) -> NSMenu? {
+            let menu = NSMenu()
+            // Without the Services of other apps.
+            menu.allowsContextMenuPlugIns = false
+            let item = NSMenuItem(title: "Copy as Markdown", action: #selector(copyAsMarkdown), keyEquivalent: "")
+            item.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
+            item.target = self
+            menu.addItem(item)
+            return menu
+        }
+
+        @objc private func copyAsMarkdown() { copyReply() }
+    }
+}
+#endif
 
 struct RowView: View, Equatable {
     let row: Row

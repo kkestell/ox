@@ -2,6 +2,35 @@ import XCTest
 
 // The transcript beside the inspector, and what the inspector shows.
 final class MacTranscriptTests: OxUITestCase {
+    // A reply opens its own menu, not that of its selected text, on a
+    // right-click and a Control-click.
+    func testCopiesAReplyWhoseTextIsSelected() throws {
+        let prompt = "**First**\n\nSecond paragraph."
+        try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha")],
+            sessions: [SessionSpec(workspace: "alpha", prompt: prompt)]), selecting: 0)
+        let paragraph = app.staticTexts["Second paragraph."]
+        expectExists(paragraph)
+        let word = paragraph.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 20, dy: 8))
+        let opens: [() -> Void] = [
+            { word.rightClick() }, { XCUIElement.perform(withKeyModifiers: .control) { word.click() } },
+        ]
+        for open in opens {
+            word.doubleClick()
+            open()
+            let copy = app.windows.menuItems["Copy as Markdown"].firstMatch
+            expectExists(copy)
+            XCTAssertFalse(app.windows.menuItems["Copy"].exists)
+            activate(copy)
+            activate(app.prompt)
+            app.typeKey("a", modifierFlags: .command)
+            app.typeKey("v", modifierFlags: .command)
+            expect(app.prompt, "value == %@", "You said: " + prompt)
+            app.typeKey("a", modifierFlags: .command)
+            app.typeKey(.delete, modifierFlags: [])
+        }
+    }
+
     func testStaysAtTheNewestRowAsRowsMeasureShorter() throws {
         let fixture = try launch(Spec(
             workspaces: [WorkspaceSpec(name: "alpha")],
