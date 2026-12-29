@@ -36,32 +36,57 @@ struct ModelButton: View {
 
 // ModelPicker lists the models a session or draft can run on by the harness
 // that offers them, under a search, with a slider for the efforts the current
-// one takes. It stays open as the user picks.
+// one takes. It stays open as the user picks. On Mac the keyboard stays in the
+// search, where the arrows highlight a model and Return picks it.
 private struct ModelPicker: View {
     let store: Store
     let session: String
     @State private var search = ""
+#if os(macOS)
+    // moved is the model the arrows or a click last moved to.
+    @State private var moved: ModelChoice?
+    @FocusState private var searching: Bool
+#else
     @Environment(\.dismiss) private var dismiss
+#endif
 
     var body: some View {
         if let picking = store.picking(session) {
             let groups = picking.groups.matching(search)
 #if os(macOS)
+            let highlighted = highlighted
             VStack(spacing: 0) {
                 TextField("Search models", text: $search)
                     .textFieldStyle(.roundedBorder)
                     .padding([.horizontal, .top], 12)
-                    .onSubmit { if let first = groups.lazy.compactMap(first).first { pick(first) } }
-                List(selection: selection(picking)) {
-                    ForEach(groups) { group in
-                        section(group) { Text($0.name).tag(ModelChoice(harness: group.id, model: $0.id)) }
+                    .focused($searching)
+                    .onAppear { searching = true }
+                    .onChange(of: search) { moved = nil }
+                    .onKeyPress(.downArrow) { move(1) }
+                    .onKeyPress(.upArrow) { move(-1) }
+                    // The field can call this as of the render before the last,
+                    // so it reads what is highlighted now.
+                    .onSubmit { if let choice = self.highlighted { pick(choice) } }
+                ScrollViewReader { list in
+                    List {
+                        ForEach(groups) { group in
+                            section(group) { model in
+                                let choice = ModelChoice(harness: group.id, model: model.id)
+                                row(model, choice, picked: choice == picking.choice, highlighted: choice == highlighted)
+                                    .id(choice)
+                            }
+                        }
+                    }
+                    // The one style with neither lines between rows nor one under the
+                    // header at the top.
+                    .listStyle(.sidebar)
+                    .scrollContentBackground(.hidden)
+                    .overlay { if groups.isEmpty { ContentUnavailableView.search(text: search) } }
+                    .onChange(of: highlighted, initial: true) {
+                        // An optional ID matches no row's.
+                        if let highlighted { list.scrollTo(highlighted) }
                     }
                 }
-                // The one style with neither lines between rows nor one under the
-                // header at the top.
-                .listStyle(.sidebar)
-                .scrollContentBackground(.hidden)
-                .overlay { if groups.isEmpty { ContentUnavailableView.search(text: search) } }
                 EffortSlider(store: store, session: session, picking: picking)
             }
             .disabled(!picking.enabled)
@@ -70,7 +95,12 @@ private struct ModelPicker: View {
             NavigationStack {
                 List {
                     ForEach(groups) { group in
-                        section(group) { row($0, of: group, picking) }
+                        section(group) { model in
+                            let choice = ModelChoice(harness: group.id, model: model.id)
+                            Button { pick(choice) } label: { row(model, picked: choice == picking.choice) }
+                                .buttonStyle(.plain)
+                                .accessibilityAddTraits(choice == picking.choice ? .isSelected : [])
+                        }
                     }
                 }
                 .overlay { if groups.isEmpty { ContentUnavailableView.search(text: search) } }
@@ -91,18 +121,28 @@ private struct ModelPicker: View {
         }
     }
 
-    private func section(_ group: ModelGroup, row: @escaping (Model) -> some View) -> some View {
+    private func section(_ group: ModelGroup, @ViewBuilder row: @escaping (Model) -> some View) -> some View {
         Section {
             if let note = group.note { Text(note).foregroundStyle(.secondary) }
             ForEach(group.models, id: \.id, content: row)
         } header: {
             // Not a Label, which would center the icon in a column of its own,
             // out of line with the models beneath.
+#if os(macOS)
+            HStack(spacing: 5) {
+                HarnessIcon(harness: group.id)
+                Text(group.harness.name)
+            }
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.secondary)
+            // Off the first model's highlight.
+            .padding(.bottom, 4)
+#else
             HStack(spacing: 6) {
-                // The sidebar style would tint it.
                 HarnessIcon(harness: group.id).foregroundStyle(Color.primary)
                 Text(group.harness.name)
             }
+#endif
         }
     }
 
@@ -111,28 +151,63 @@ private struct ModelPicker: View {
     }
 
 #if os(macOS)
-    private func first(of group: ModelGroup) -> ModelChoice? {
-        group.models.first.map { ModelChoice(harness: group.id, model: $0.id) }
+    // choices are the models that match the search, in order.
+    private var choices: [ModelChoice] {
+        (store.picking(session)?.groups.matching(search) ?? []).flatMap { group in
+            group.models.map { ModelChoice(harness: group.id, model: $0.id) }
+        }
     }
 
-    private func selection(_ picking: ModelPicking) -> Binding<ModelChoice?> {
-        Binding(
-            get: { picking.model.map { ModelChoice(harness: picking.harness.id, model: $0) } },
-            set: { if let choice = $0 { pick(choice) } })
+    // highlighted is the model Return picks: the one the arrows moved to, the
+    // current one before a search, or the first.
+    private var highlighted: ModelChoice? {
+        let choices = choices
+        if let moved, choices.contains(moved) { return moved }
+        if search.isEmpty, let current = store.picking(session)?.choice, choices.contains(current) { return current }
+        return choices.first
     }
-#else
-    private func row(_ model: Model, of group: ModelGroup, _ picking: ModelPicking) -> some View {
-        let picked = group.id == picking.harness.id && model.id == picking.model
-        return Button { pick(ModelChoice(harness: group.id, model: model.id)) } label: {
+
+    // move steps the highlight through the models, around from either end.
+    private func move(_ step: Int) -> KeyPress.Result {
+        let choices = choices
+        guard let highlighted, let index = choices.firstIndex(of: highlighted) else { return .ignored }
+        moved = choices[(index + step + choices.count) % choices.count]
+        return .handled
+    }
+
+    // The row draws its own highlight, as a list without focus would draw its
+    // selection gray.
+    private func row(_ model: Model, _ choice: ModelChoice, picked: Bool, highlighted: Bool) -> some View {
+        Button {
+            moved = choice
+            pick(choice)
+        } label: {
             HStack {
-                Text(model.name).foregroundStyle(.primary)
+                Text(model.name)
                 Spacer()
-                if picked { Image(systemName: "checkmark").foregroundStyle(AdaptiveColor.accent) }
+                if picked { Image(systemName: "checkmark") }
             }
+            .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .foregroundStyle(highlighted ? Color.white : .primary)
         .accessibilityAddTraits(picked ? .isSelected : [])
+        .listRowBackground(
+            RoundedRectangle(cornerRadius: 6)
+                .fill(AdaptiveColor.accent)
+                .opacity(highlighted ? 1 : 0)
+                .padding(.horizontal, 10))
+        .background(RefusesFirstResponder())
+    }
+#else
+    private func row(_ model: Model, picked: Bool) -> some View {
+        HStack {
+            Text(model.name).foregroundStyle(.primary)
+            Spacer()
+            if picked { Image(systemName: "checkmark").foregroundStyle(AdaptiveColor.accent) }
+        }
+        .contentShape(Rectangle())
     }
 #endif
 }
@@ -140,6 +215,10 @@ private struct ModelPicker: View {
 private struct ModelChoice: Hashable {
     let harness: String
     let model: String
+}
+
+private extension ModelPicking {
+    var choice: ModelChoice? { model.map { ModelChoice(harness: harness.id, model: $0) } }
 }
 
 // EffortSlider picks among the efforts the model takes, once the user lets
