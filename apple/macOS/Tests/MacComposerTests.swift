@@ -24,13 +24,25 @@ final class MacComposerTests: OxUITestCase {
         app.typeKey(.downArrow, modifierFlags: [])
         app.typeKey(.return, modifierFlags: [])
         expect(button, "label CONTAINS 'Other Model'")
-        app.typeText("deep")
+        app.typeKey(.escape, modifierFlags: [])
+        expectGone(app.textFields["Search models"])
+        activate(button)
+        expectExists(app.textFields["Search models"])
+        app.typeKey(.downArrow, modifierFlags: [])
         app.typeKey(.return, modifierFlags: [])
         expect(button, "label CONTAINS 'Deep Model'")
+        app.typeText("other")
+        app.typeKey(.return, modifierFlags: [])
+        expect(button, "label CONTAINS 'Other Model'")
         // A click picks the match a search has highlighted already.
         app.typeKey("a", modifierFlags: .command)
         app.typeText("test")
         activate(app.buttons["Test Model"].firstMatch)
         expect(button, "label CONTAINS 'Test Model'")
+        // Up from the first model goes around to the last, which scrolls into view.
+        app.typeKey("a", modifierFlags: .command)
+        app.typeKey(.delete, modifierFlags: [])
+        app.typeKey(.upArrow, modifierFlags: [])
+        expect(app.buttons["Spare Model 12"].firstMatch, "isHittable == true")
     }
 }

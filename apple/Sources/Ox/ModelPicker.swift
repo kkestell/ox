@@ -82,7 +82,10 @@ private struct ModelPicker: View {
                     .listStyle(.sidebar)
                     .scrollContentBackground(.hidden)
                     .overlay { if groups.isEmpty { ContentUnavailableView.search(text: search) } }
-                    .onChange(of: highlighted, initial: true) { list.scrollTo(highlighted) }
+                    .onChange(of: highlighted, initial: true) {
+                        // An optional ID matches no row's.
+                        if let highlighted { list.scrollTo(highlighted) }
+                    }
                 }
                 EffortSlider(store: store, session: session, picking: picking)
             }
