@@ -40,8 +40,9 @@ close the browser without stopping the work.
     unless you join.
   - A turn you stopped leaves nothing unread. A failure that kept your prompt
     from the agent does.
-- The sidebar marks unread sessions, those waiting for approval, and those with
-  shell commands running or scheduled jobs, each with its own icon and label.
+- In the sidebar, an unread session's title is bold. Icons mark what each
+  session's agent does, such as wait for approval, and the sessions with shell
+  commands running or scheduled jobs.
 - In a browser on the computer running Ox, get a notification when a call waits
   for approval in a session you aren't viewing, or a turn makes a session unread
   while the page is in the background. Click it to open the session. It goes away
@@ -399,8 +400,8 @@ cannot message each other.
     of its diff. Binary files are marked as such, without line counts.
   - It keeps up as agents run tools, and when you come back to Ox.
 - In the web page, see a session's branch in its header.
-- See unfinished work in the sidebar: a dot for uncommitted changes, and `↑3`
-  for three commits not in the default branch.
+- See unfinished work in the sidebar: a title in italics for uncommitted
+  changes, and `↑3` for three commits not in the default branch.
   - A project's heading shows the state of its own checkout. A session shows
     that of its checkout only if it is another.
   - Work is merged once the default branch has it, here or at the remote as last

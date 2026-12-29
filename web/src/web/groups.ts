@@ -251,7 +251,7 @@ export function draftTitle(draft: Draft) {
   return draft.text.trim().split("\n")[0]?.trim() || "New Session";
 }
 
-/** What a session row's status dot says. */
+/** What a session row's status icon says. */
 export const phaseLabels: Record<SessionPhase, string> = {
   stored: "Parked",
   opening: "Opening",
