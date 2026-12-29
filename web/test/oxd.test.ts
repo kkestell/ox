@@ -121,6 +121,7 @@ class Page {
         return () => {};
       },
       askToNotify: () => {},
+      copy: () => Promise.resolve(),
       notify: ({ tag, body }) => {
         this.notices.set(tag, body);
         return () => this.notices.delete(tag);

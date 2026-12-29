@@ -3,6 +3,23 @@ import XCTest
 // Following the transcript's newest output, scrolling away from it, and
 // returning to it.
 final class TranscriptTests: OxUITestCase {
+    func testCopiesWholeReplyAsMarkdown() throws {
+        let prompt = "**First**\n\nSecond paragraph."
+        try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha")],
+            sessions: [SessionSpec(workspace: "alpha", prompt: prompt)]), selecting: 0)
+        let paragraph = app.staticTexts["Second paragraph."]
+        expectExists(paragraph)
+        choose("Copy as Markdown", fromMenuOf: paragraph)
+        activate(app.prompt)
+#if os(macOS)
+        app.typeKey("v", modifierFlags: .command)
+#else
+        choose("Paste", fromMenuOf: app.prompt)
+#endif
+        expect(app.prompt, "value == %@", "You said: " + prompt)
+    }
+
     // A transcript that fits the view follows the output that outgrows it.
     func testFollowsOutputThatOutgrowsTheView() throws {
         try launch(Spec(

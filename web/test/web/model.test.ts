@@ -142,6 +142,7 @@ class Page {
   /** The notices the page shows, by tag, with what a click on each does. */
   readonly notices = new Map<string, { text: string; open: () => void }>();
   asks = 0;
+  clipboard = "";
 
   constructor(
     path = "/",
@@ -173,6 +174,10 @@ class Page {
       onFocus: (listener) => {
         this.onFocus = listener;
         return () => {};
+      },
+      copy: (text) => {
+        this.clipboard = text;
+        return Promise.resolve();
       },
       askToNotify: () => {
         this.asks += 1;
@@ -1272,6 +1277,28 @@ const reset = (session: SessionSummary): SessionEvent => ({
     waiting: [],
     processes: [],
   },
+});
+
+test("copy takes the chosen reply's raw Markdown, including streamed text", async () => {
+  const page = new Page("/session/a");
+  const session = summary("a", "running");
+  page.connect(snapshot(session));
+  page.emit(reset(session));
+  const entry = { id: 0, kind: "agent", text: "# Title\n\n" } as const;
+  page.emit({
+    type: "transcript",
+    session: "a",
+    change: { type: "set", entry },
+  });
+  page.emit({
+    type: "transcript",
+    session: "a",
+    change: { type: "append", id: 0, text: "**bold**\n" },
+  });
+  await page.model.copyReply("b", 0);
+  expect(page.clipboard).toBe("");
+  await page.model.copyReply("a", 0);
+  expect(page.clipboard).toBe("# Title\n\n**bold**\n");
 });
 
 test("a session is read once the user sees its transcript, one read at a time", async () => {

@@ -91,6 +91,20 @@ private func printed(_ call: ToolCall?) -> String? {
         ])
     }
 
+    @Test func everyReplyRowCopiesTheOriginalMarkdownSoFar() {
+        let start = "## Title\n\n**Bold** and [link](https://example.org)\n\n```swift\n"
+        let transcript = live([said("Thought", thinking: true), said(start, complete: false)], first: 8)
+        #expect(transcript.replyMarkdown(for: transcript.rows[0].id) == nil)
+        let heading = transcript.rows[1].id
+        transcript.apply([appended(9, "let x = 1")])
+        #expect(transcript.replyMarkdown(for: heading) == start + "let x = 1")
+        transcript.apply([appended(9, "\n```\n", complete: true)])
+        transcript.prepend(conversation([said("Earlier")], first: 7))
+        for row in transcript.rows.dropFirst(2) {
+            #expect(transcript.replyMarkdown(for: row.id) == start + "let x = 1\n```\n")
+        }
+    }
+
     @Test func aChangeKeepsTheRowsItLeavesAlone() {
         let transcript = live([said("Think", thinking: true, complete: false), said("Reply.")])
         let rows = transcript.rows

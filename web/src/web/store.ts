@@ -60,6 +60,11 @@ export const store = new Model({
       removeEventListener("blur", listener);
     };
   },
+  copy(text) {
+    if (!navigator.clipboard)
+      throw new Error("Clipboard access requires HTTPS or localhost.");
+    return navigator.clipboard.writeText(text);
+  },
   // Safari on an iPhone has notifications only for pages on the Home Screen.
   askToNotify() {
     if (!("Notification" in window)) return;

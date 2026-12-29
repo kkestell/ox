@@ -46,6 +46,13 @@ public final class LiveTranscript {
     /// The position of the first entry.
     var first: Int { conversation.entries.first?.position ?? 0 }
 
+    /// The whole reply so far, even for a row that closed while it was streaming.
+    public func replyMarkdown(for row: Row.ID) -> String? {
+        let index = row.position - first
+        guard conversation.entries.indices.contains(index) else { return nil }
+        return conversation.entries[index].replyMarkdown
+    }
+
     /// Takes the conversation as `oxd` sent it anew, keeping the entries before it that still join
     /// it.
     func load(_ new: Conversation) {

@@ -121,6 +121,8 @@ public struct Entry: Sendable, Equatable {
     public private(set) var rows: [Row] = []
     /// How its turn ended, if it ends one.
     let outcome: Item.Outcome?
+    /// The original Markdown across all the reply's rows, including its open tail.
+    private(set) var replyMarkdown: String?
     /// The open reply's text not yet closed into chunks. While it is set, the last row is its
     /// `.replyTail`.
     private var reply: MarkdownChunker?
@@ -133,6 +135,7 @@ public struct Entry: Sendable, Equatable {
         case .text(let text, thinking: true, _):
             if !isWhitespace(text) { add(.reasoning(text)) }
         case .text(let text, thinking: false, let complete):
+            replyMarkdown = ""
             reply = MarkdownChunker()
             extend(text, complete)
         case .tool(let id, let name, let arguments, let status, let result):
@@ -171,6 +174,7 @@ public struct Entry: Sendable, Equatable {
 
     /// Adds reply text: the chunks it closes become rows, and the open text stays the last row.
     private mutating func extend(_ text: String, _ complete: Bool) {
+        replyMarkdown?.append(text)
         for chunk in reply!.append(text) { add(.reply(parseMarkdown(chunk))) }
         if !complete {
             add(.replyTail(reply!.open))

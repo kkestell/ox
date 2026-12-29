@@ -127,6 +127,7 @@ export type Host = {
    * Browsers allow it only in answer to a click or key.
    */
   askToNotify(): void;
+  copy(text: string): Promise<void>;
   /**
    * Shows `notice` outside the page if the user lets it, calling `open` once
    * they click it. Returns what withdraws it.
@@ -465,6 +466,17 @@ export class Model {
       before,
     });
     this.extending = false;
+  }
+
+  /** Read the reply when Copy is chosen, since it can grow with the menu open. */
+  async copyReply(session: SessionId, id: number) {
+    const watched = this.state.server?.watched;
+    if (watched?.id !== session) return;
+    const entry = watched.entries.find((each) => each.id === id);
+    if (entry?.kind !== "agent") return;
+    await this.attempt("Can’t Copy as Markdown", () =>
+      this.host.copy(entry.text),
+    );
   }
 
   // Settings

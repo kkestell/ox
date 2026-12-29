@@ -34,10 +34,26 @@ type MenuItem =
 export type MenuHandle = { openAt(point: Point): void };
 
 /** Props that open `menu` at the pointer on right-click or a long press. */
-export function menuTrigger(menu: RefObject<MenuHandle | null>) {
+export function menuTrigger(
+  menu: RefObject<MenuHandle | null>,
+  mode: "control" | "selectable" = "control",
+) {
+  // On selectable text, leave links and selections to the browser's menu.
+  function native(event: MouseEvent) {
+    if (mode !== "selectable") return false;
+    if (event.target instanceof Element && event.target.closest("a"))
+      return true;
+    const selection = window.getSelection();
+    return (
+      selection &&
+      !selection.isCollapsed &&
+      selection.containsNode(event.currentTarget, true)
+    );
+  }
   return {
-    "data-opens-menu": true,
+    "data-opens-menu": mode === "control" ? true : undefined,
     onContextMenu(event: MouseEvent) {
+      if (native(event)) return;
       event.preventDefault();
       const point = { x: event.clientX, y: event.clientY };
       const open = () => menu.current?.openAt(point);
@@ -53,7 +69,10 @@ export function menuTrigger(menu: RefObject<MenuHandle | null>) {
       });
     },
     onPointerDown(event: PointerEvent) {
-      if (event.pointerType !== "touch" || !lacksLongPress()) return;
+      // A touch on selectable text can start word selection instead of
+      // firing contextmenu, even in browsers that fire it on controls.
+      if (event.pointerType !== "touch" || native(event)) return;
+      if (mode === "control" && !lacksLongPress()) return;
       const point = { x: event.clientX, y: event.clientY };
       const open = () => menu.current?.openAt(point);
       // The release closes the menu as a press outside. Opened again before

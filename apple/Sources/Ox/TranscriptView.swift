@@ -527,7 +527,7 @@ struct TranscriptView: View {
                 }
                 ForEach(Array(zip(start..., rows[start...])), id: \.1.id) { i, row in
                     ObservedRowView(
-                        row: row, previous: i > 0 ? rows[i - 1] : nil,
+                        transcript: transcript, row: row, previous: i > 0 ? rows[i - 1] : nil,
                         directory: directory, awaiting: awaiting,
                         expanded: expanded.contains(row.id), setExpanded: { setExpanded(row.id, $0) })
                 }
@@ -723,6 +723,7 @@ private func gap(above row: Row, after previous: Row?) -> CGFloat {
 // Read the observable row here, not in the transcript's ForEach. A text
 // delta does not rebuild the list, composer, or Session menu.
 private struct ObservedRowView: View {
+    let transcript: LiveTranscript
     let row: LiveRow
     let previous: LiveRow?
     let directory: String
@@ -731,9 +732,24 @@ private struct ObservedRowView: View {
     let setExpanded: (Bool) -> Void
 
     var body: some View {
-        RowView(row: row.value, gap: gap(above: row.value, after: previous?.value), directory: directory,
-                awaiting: awaiting, expanded: expanded, setExpanded: setExpanded)
-            .equatable()
+        let content = RowView(
+            row: row.value, gap: gap(above: row.value, after: previous?.value), directory: directory,
+            awaiting: awaiting, expanded: expanded, setExpanded: setExpanded).equatable()
+        switch row.kind {
+        case .reply, .replyTail:
+            content.contextMenu {
+                Button("Copy as Markdown", systemImage: "doc.on.doc") {
+                    guard let text = transcript.replyMarkdown(for: row.id) else { return }
+#if os(macOS)
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(text, forType: .string)
+#else
+                    UIPasteboard.general.string = text
+#endif
+                }
+            }
+        default: content
+        }
     }
 }
 

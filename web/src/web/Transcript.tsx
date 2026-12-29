@@ -7,6 +7,7 @@ import {
   CircleAlert,
   CircleStop,
   Clock,
+  Copy,
   FileText,
   Folder,
   GitPullRequest,
@@ -33,6 +34,7 @@ import {
   useEffect,
   useId,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { flushSync } from "react-dom";
@@ -40,6 +42,7 @@ import type { SessionId } from "./session";
 import {
   callKey,
   type Entry,
+  type TextEntry,
   type ToolEntry,
   type ToolStatus,
 } from "./entries";
@@ -47,6 +50,7 @@ import { IconButton } from "./Button";
 import { classNames } from "./classNames";
 import { Previews, SentImages, ShownImage } from "./Images";
 import { Markdown } from "./Markdown";
+import { Menu, type MenuHandle, menuTrigger } from "./Menu";
 import { excerptOf } from "./markdownPreview";
 import { pullName } from "./pulls";
 import { store, useStore, useWaiting } from "./store";
@@ -308,16 +312,49 @@ function Received({
   );
 }
 
+function Reply({
+  session,
+  entry,
+  streaming,
+}: {
+  session: SessionId;
+  entry: TextEntry;
+  streaming: boolean;
+}) {
+  const menu = useRef<MenuHandle>(null);
+  return (
+    <>
+      <div {...menuTrigger(menu, "selectable")}>
+        <Markdown text={entry.text} streaming={streaming} />
+      </div>
+      <Menu
+        ref={menu}
+        label="Reply"
+        items={[
+          {
+            id: "copy",
+            label: "Copy as Markdown",
+            icon: Copy,
+            onSelect: () => void store.copyReply(session, entry.id),
+          },
+        ]}
+      />
+    </>
+  );
+}
+
 /**
  * One entry. The transcript reducer keeps an unchanged entry the same
  * object, so a streamed chunk re-renders only the entry it changes, and only
  * the newest entry can be `streaming`.
  */
 const Row = memo(function Row({
+  session,
   entry,
   streaming,
   onDisclosure,
 }: {
+  session: SessionId;
   entry: Entry;
   streaming: boolean;
   onDisclosure: () => void;
@@ -337,7 +374,7 @@ const Row = memo(function Row({
         <Received from={entry.from} text={entry.text} onToggle={onDisclosure} />
       );
     case "agent":
-      return <Markdown text={entry.text} streaming={streaming} />;
+      return <Reply session={session} entry={entry} streaming={streaming} />;
     case "thought":
       return (
         <Thought
@@ -478,6 +515,7 @@ export function Transcript({ session }: { session: SessionId }) {
               )}
             >
               <Row
+                session={session}
                 entry={entry}
                 streaming={running && entry === last}
                 onDisclosure={follow.disclosed}
