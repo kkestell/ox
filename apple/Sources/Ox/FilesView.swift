@@ -108,66 +108,54 @@ private struct FolderRows: View {
         }
     }
 
-    // On iPhone a DisclosureGroup has its chevron at the row's far end, where
-    // it looks like one that leads to another screen. So a folder's row there
-    // is a button that starts with its chevron, as the web's does.
+    // A folder's row is a button that starts with its chevron, as the web's
+    // does. On iPhone a DisclosureGroup has its chevron at the row's far end,
+    // where it looks like one that leads to another screen. On the Mac, SwiftUI
+    // can crash as a DisclosureGroup closes with others open in it.
     @ViewBuilder
     private func row(ofFolder path: String, _ name: String) -> some View {
-        let label = EntryLabel(name: name, symbol: "folder", change: changes[path])
-        let contents = FolderRows(store: store, folder: path, folders: folders, changes: changes)
-#if os(macOS)
-        DisclosureGroup(isExpanded: open(path)) {
-            contents
-        } label: {
-            label
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-                .onTapGesture { withAnimation { store.toggleFolder(path) } }
-        }
-#else
         let expanded = store.openFolders.contains(path)
         Button {
             withAnimation(.disclosure(opening: !expanded)) { store.toggleFolder(path) }
         } label: {
             HStack(spacing: chevronSpacing) {
                 Chevron(open: expanded).foregroundStyle(.secondary)
-                label
+                EntryLabel(name: name, symbol: "folder", change: changes[path])
             }
             // Not the tint a button gives its label.
             .foregroundStyle(Color.primary)
+#if os(macOS)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+#endif
         }
+#if os(macOS)
+        .buttonStyle(.plain)
+#endif
         .accessibilityValue(
             [changes[path]?.name, expanded ? "Expanded" : "Collapsed"].compactMap(\.self).joined(separator: ", "))
         // A step in, each chevron is under its folder's icon.
-        if expanded { contents.padding(.leading, 16 + chevronSpacing) }
-#endif
+        if expanded {
+            FolderRows(store: store, folder: path, folders: folders, changes: changes)
+                .padding(.leading, 16 + chevronSpacing)
+        }
     }
 
     private func file(_ path: String, _ name: String) -> some View {
-        let label = EntryLabel(name: name, symbol: "doc", change: changes[path])
+        let label = HStack(spacing: chevronSpacing) {
+            Chevron(open: false).hidden()
+            EntryLabel(name: name, symbol: "doc", change: changes[path])
+        }
 #if os(macOS)
         // Of a gray selection, as the sidebar's is, a name keeps its color.
         return label.tag(path).background(RefusesFirstResponder())
 #else
-        return NavigationLink(value: Page.file(path)) {
-            HStack(spacing: chevronSpacing) {
-                Chevron(open: false).hidden()
-                label
-            }
-        }
-        .navigationLinkIndicatorVisibility(.hidden)
+        return NavigationLink(value: Page.file(path)) { label }
+            .navigationLinkIndicatorVisibility(.hidden)
 #endif
     }
 
-#if os(macOS)
-    private func open(_ path: String) -> Binding<Bool> {
-        Binding(
-            get: { store.openFolders.contains(path) },
-            set: { if $0 != store.openFolders.contains(path) { store.toggleFolder(path) } })
-    }
-#else
     private let chevronSpacing: CGFloat = 6
-#endif
 }
 
 // EntryLabel is a file's or folder's name, in the color of how it changed.

@@ -69,6 +69,30 @@ final class MacFilesTests: OxUITestCase {
         XCTAssertEqual(app.prompt.frame.width, width, accuracy: 1, "the chat has all the room again")
     }
 
+    // SwiftUI crashed in this tree on these clicks while each folder was a
+    // DisclosureGroup. It took folders open three deep in the one that closes.
+    func testFoldersCloseWithOthersOpenInThem() throws {
+        let files = [
+            "lib/1/a", "lib/2/a", "lib/3/a", "lib/a", "lib/b",
+            "src/api/1/a", "src/api/2/a", "src/api/3/a", "src/api/a", "src/api/b", "src/api/c", "src/api/d",
+            "src/core/store/disk/e", "src/core/store/disk/cache/f",
+        ]
+        try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha", files: Dictionary(uniqueKeysWithValues: files.map { ($0, "x\n") }))],
+            sessions: [SessionSpec(workspace: "alpha", prompt: "Hello.")]), selecting: 0)
+        app.checkBoxes["files"].click()
+        for folder in ["src", "api", "core", "store", "api", "disk", "lib", "api", "cache"] {
+            expectExists(row(folder))
+            row(folder).click()
+        }
+        expectExists(row("f"))
+        attach("Folders")
+        row("core").click()
+        expectGone(row("store"))
+        row("core").click()
+        expectExists(row("f"), "the folders in it open again with it")
+    }
+
     // A Markdown file shows as a preview until its source is asked for.
     func testMarkdownHasAPreview() throws {
         try launchFiles()
