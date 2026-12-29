@@ -50,10 +50,17 @@ export function menuTrigger(
       selection.containsNode(event.currentTarget, true)
     );
   }
+  // WebKit selects the word under a right-click before contextmenu. Only
+  // keep that selection if the user had selected text before the press.
+  let unselectedPress = false;
   return {
     "data-opens-menu": mode === "control" ? true : undefined,
     onContextMenu(event: MouseEvent) {
-      if (native(event)) return;
+      if (native(event)) {
+        if (!unselectedPress) return;
+        window.getSelection()?.removeAllRanges();
+      }
+      unselectedPress = false;
       event.preventDefault();
       const point = { x: event.clientX, y: event.clientY };
       const open = () => menu.current?.openAt(point);
@@ -69,6 +76,10 @@ export function menuTrigger(
       });
     },
     onPointerDown(event: PointerEvent) {
+      unselectedPress =
+        mode === "selectable" &&
+        (event.button === 2 || event.ctrlKey) &&
+        !native(event);
       // A touch on selectable text can start word selection instead of
       // firing contextmenu, even in browsers that fire it on controls.
       if (event.pointerType !== "touch" || native(event)) return;
