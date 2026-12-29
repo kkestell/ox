@@ -8,7 +8,8 @@ import {
 } from "lucide-react";
 import { type RefObject, useRef, useState } from "react";
 import type { SessionId } from "./session";
-import { CheckoutMarks } from "./Changes";
+import { UnmergedMark } from "./Changes";
+import { classNames } from "./classNames";
 import {
   type Draft,
   draftTitle,
@@ -23,15 +24,9 @@ import {
 import { Menu, type MenuHandle, menuTrigger } from "./Menu";
 import { JobsMark, ProcessesMark } from "./Processes";
 import { needing } from "./pulls";
-import { unfinished } from "./repositories";
 import { Row } from "./Row";
 import { sessionActions } from "./sessionActions";
-import {
-  DraftIcon,
-  PullRequestIcon,
-  StatusDot,
-  UnreadMark,
-} from "./SessionMarks";
+import { DraftIcon, PullRequestIcon, StatusIcon } from "./SessionMarks";
 import styles from "./Sidebar.module.css";
 import { store, useGroups, usePlace, useStore } from "./store";
 
@@ -88,10 +83,14 @@ function GroupHeading({
 }) {
   const menu = useRef<MenuHandle>(null);
   const place = usePlace(group.path);
+  const changed = place?.checkout.changed === true;
   return (
     <>
       <div {...menuTrigger(menu)} className={styles.headingRow}>
-        <h2 className={styles.heading} title={group.path}>
+        <h2
+          className={classNames(styles.heading, changed && styles.changed)}
+          title={changed ? `${group.path}\nUncommitted changes` : group.path}
+        >
           {open === null ? (
             <span>
               <span className={styles.name}>{group.name}</span>
@@ -107,7 +106,7 @@ function GroupHeading({
             </button>
           )}
         </h2>
-        {place && <CheckoutMarks place={place} />}
+        {place && <UnmergedMark place={place} />}
         {startsSessions && (
           <button
             type="button"
@@ -136,6 +135,7 @@ function DraftRow({ draft, selected }: { draft: Draft; selected: boolean }) {
       <Row
         title={draftTitle(draft)}
         selected={selected}
+        look="dim"
         lead={<DraftIcon />}
         onClick={() => store.navigate({ kind: "draft", id: draft.id })}
         menu={menu}
@@ -189,10 +189,7 @@ function SessionItem({
   const { id, processStarts, jobs, unread, archived } = session;
   const scheduled = jobs.length > 0 && !archived;
   const marked =
-    processStarts.length > 0 ||
-    scheduled ||
-    unread !== null ||
-    (own && unfinished(own.checkout));
+    processStarts.length > 0 || scheduled || (own && own.checkout.unmerged > 0);
   const open = families.has(id);
   const label = open ? "Hide Child Sessions" : "Show Child Sessions";
   return (
@@ -200,8 +197,9 @@ function SessionItem({
       <Row
         title={sessionTitle(session)}
         selected={id === selected}
-        lead={<StatusDot session={session} />}
-        strong={unread !== null}
+        look={unread !== null ? "unread" : session.asking ? "plain" : "dim"}
+        changed={own?.checkout.changed === true}
+        lead={<StatusIcon session={session} />}
         toggle={
           parent && (
             <button
@@ -221,12 +219,11 @@ function SessionItem({
         trail={
           marked && (
             <>
-              {own && <CheckoutMarks place={own} />}
+              {own && <UnmergedMark place={own} />}
               {processStarts.length > 0 && (
                 <ProcessesMark starts={processStarts} />
               )}
               {scheduled && <JobsMark />}
-              {unread !== null && <UnreadMark />}
             </>
           )
         }

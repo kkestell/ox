@@ -25,6 +25,8 @@ struct AdaptiveColor: ShapeStyle {
         light: Color(red: 229 / 255, green: 0, blue: 0), dark: Color(red: 1, green: 100 / 255, blue: 103 / 255))
     static let changed = AdaptiveColor(
         light: Color(red: 217 / 255, green: 130 / 255, blue: 0), dark: Color(red: 1, green: 159 / 255, blue: 10 / 255))
+    static let waiting = AdaptiveColor(
+        light: Color(red: 217 / 255, green: 130 / 255, blue: 0), dark: Color(red: 1, green: 159 / 255, blue: 10 / 255))
     static let idle = AdaptiveColor(
         light: Color(red: 174 / 255, green: 174 / 255, blue: 178 / 255),
         dark: Color(red: 99 / 255, green: 99 / 255, blue: 102 / 255))

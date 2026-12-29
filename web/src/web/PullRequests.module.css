@@ -78,14 +78,6 @@
   overflow-wrap: anywhere;
 }
 
-/* The title, and the unread mark at its end. */
-.first {
-  display: flex;
-  gap: var(--space-4);
-  align-items: center;
-  justify-content: space-between;
-}
-
 .title {
   display: -webkit-box;
   min-width: 0;

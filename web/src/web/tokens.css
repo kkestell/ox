@@ -45,6 +45,7 @@
   --color-on-accent: #fff;
   --color-success: light-dark(#34c759, #30d158);
   --color-idle: light-dark(#aeaeb2, #636366);
+  --color-waiting: light-dark(#d98200, #ff9f0a);
   --color-error: light-dark(#e50000, #ff6467);
   --color-under-pace: light-dark(#0e8fb8, #64d2ff);
   --color-over-pace: light-dark(#c96a00, #ff9f0a);
@@ -169,9 +170,6 @@
   --phone-back-icon-size: 32px;
   --phone-back-icon-stroke: 2;
   --icon-sm: 14px;
-  --session-dot-icon-size: 16px;
-  --unread-dot-size: 8px;
-  --changed-dot-size: 6px;
   --segment-height: 24px;
   --segment-min-width: 28px;
   --comparisons-max-width: 480px;

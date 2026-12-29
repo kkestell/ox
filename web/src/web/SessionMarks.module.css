@@ -1,13 +1,8 @@
 @import "./tokens.css";
 
-/* A row's lead: a status dot or a draft icon. A filled dot keeps its
-   stroke so it matches a hollow dot's size. */
-.icon,
-.dot {
-  display: flex;
-}
-
+/* A row's lead. */
 .icon {
+  display: flex;
   color: var(--color-label-secondary);
 }
 
@@ -16,45 +11,18 @@
   height: var(--icon-sm);
 }
 
-.dot svg {
-  width: var(--session-dot-icon-size);
-  height: var(--session-dot-icon-size);
-  fill: currentColor;
-}
-
 .running,
 .opening,
 .closing {
   color: var(--color-success);
 }
 
-.ready,
-.stored {
-  color: var(--color-idle);
-}
-
 /* A call waits for the user. */
 .asking {
-  color: var(--color-accent);
+  color: var(--color-waiting);
 }
 
-/* An outline, so the mark in it shows. */
-.asking svg {
-  fill: none;
-}
-
-/* A row's mark: the user has yet to see how its last turn ended. */
-.unread {
-  flex: none;
-  width: var(--unread-dot-size);
-  height: var(--unread-dot-size);
-  border-radius: var(--radius-full);
-  background: var(--color-accent);
-}
-
-/* Hollow while the agent does not hold it open. */
-.opening svg,
-.closing svg,
-.stored svg {
-  fill: none;
+/* The agent does not hold it open. */
+.stored {
+  color: var(--color-idle);
 }

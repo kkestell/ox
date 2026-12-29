@@ -82,13 +82,11 @@ private struct PullRow: View {
                         .frame(width: leadWidth)
                         .overlay { lead(target) }
                     VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text(pull.title)
-                                .fontWeight(unread ? .semibold : nil)
-                                .lineLimit(2)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            if unread { UnreadMark().accessibilityLabel("Unread") }
-                        }
+                        Text(pull.title)
+                            .fontWeight(unread ? .semibold : nil)
+                            .lineLimit(2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityLabel(unread ? "\(pull.title), Unread" : pull.title)
                         Text(detail)
                             .font(.tool)
                             .foregroundStyle(.secondary)
@@ -116,7 +114,7 @@ private struct PullRow: View {
 
     @ViewBuilder private func lead(_ target: PullTarget) -> some View {
         switch target {
-        case .session(let session): StatusDot(session: session)
+        case .session(let session): StatusIcon(session: session)
         case .draft: LeadIcon(symbol: "doc").accessibilityLabel("Draft")
         case .new, .gitHub: LeadIcon(symbol: "arrow.triangle.pull").accessibilityHidden(true)
         }

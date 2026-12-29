@@ -40,8 +40,16 @@
   animation-timeline: scroll(self inline);
 }
 
-.strong {
+.unread {
   font-weight: var(--weight-semibold);
+}
+
+.dim {
+  color: var(--color-label-secondary);
+}
+
+.changed {
+  font-style: italic;
 }
 
 @keyframes cut {
@@ -51,7 +59,7 @@
   }
 }
 
-/* The lead slot holds a status dot or small icon, which its owner sizes. */
+/* The lead slot holds a small icon, which its owner sizes. */
 .lead {
   display: flex;
   flex: none;

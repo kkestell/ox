@@ -79,7 +79,7 @@ export function ProcessesMark({ starts }: { starts: readonly number[] }) {
 /** A session row's mark while it has scheduled jobs. */
 export function JobsMark() {
   return (
-    <span role="img" aria-label="Scheduled jobs" className={styles.scheduled}>
+    <span role="img" aria-label="Scheduled jobs" className={styles.mark}>
       <Clock aria-hidden />
     </span>
   );

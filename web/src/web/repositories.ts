@@ -37,11 +37,6 @@ export function placeOf(
   return found;
 }
 
-/** Whether a checkout has work that is not in the base branch. */
-export function unfinished({ changed, unmerged }: Checkout) {
-  return changed || unmerged > 0;
-}
-
 /** How many commits a checkout has that its base branch does not. */
 export function unmergedText({ repository, checkout }: Place) {
   const { unmerged } = checkout;

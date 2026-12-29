@@ -432,7 +432,7 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
     harness: "claude",
     settings: { model: "fixture" },
   });
-  await capture("22-unread", sidebar.getByRole("img", { name: "Unread" }));
+  await capture("22-unread", sidebar.getByTitle("Unread"));
   await button("Hide Sidebar").click();
   await capture("23-sidebar-hidden", button("Show Sidebar"));
 
@@ -521,7 +521,10 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await button("Check startup").click();
   await button("Pull Requests").click();
   const page = tab.getByRole("main");
-  await page.getByRole("img", { name: "Unread" }).waitFor();
+  await page
+    .getByRole("button", { name: "Stop couplings working loose" })
+    .and(page.getByRole("button", { description: /Unread/ }))
+    .waitFor();
   await capture("48-pull-requests", button("Record every brake test"));
   await button("Record every brake test").click();
   const review = "Review https://github.com/railway/stock/pull/40 as alice";

@@ -10,12 +10,7 @@ import { classNames } from "./classNames";
 import { EmptyState } from "./EmptyState";
 import styles from "./PullRequests.module.css";
 import { pullDetail, pullGroups, type PullTarget, pullTarget } from "./pulls";
-import {
-  DraftIcon,
-  PullRequestIcon,
-  StatusDot,
-  UnreadMark,
-} from "./SessionMarks";
+import { DraftIcon, PullRequestIcon, StatusIcon } from "./SessionMarks";
 import { store, useStore } from "./store";
 
 const none = { sessions: new Map(), workspaces: [] };
@@ -47,6 +42,7 @@ function Pull({
 }) {
   const { url, title } = pull;
   const leadId = useId();
+  const unreadId = useId();
   const detailId = useId();
   const { sessions, workspaces } = useStore(({ server }) => server) ?? none;
   const drafts = useStore((state) => state.drafts);
@@ -56,13 +52,13 @@ function Pull({
   const link = { href: url, target: "_blank", rel: "noreferrer" };
   const main = {
     className: classNames(styles.title, unread && styles.unread),
-    "aria-describedby": `${leadId} ${detailId}`,
+    "aria-describedby": `${leadId} ${unreadId} ${detailId}`,
   };
   return (
     <li className={styles.pull}>
       <span id={leadId} className={styles.lead}>
         {session ? (
-          <StatusDot session={session} />
+          <StatusIcon session={session} />
         ) : target.kind === "draft" ? (
           <DraftIcon />
         ) : (
@@ -70,18 +66,18 @@ function Pull({
         )}
       </span>
       <div className={styles.text}>
-        <div className={styles.first}>
-          {target.kind === "github" ? (
-            <a {...link} {...main}>
-              {title}
-            </a>
-          ) : (
-            <button type="button" {...main} onClick={() => show(pull, target)}>
-              {title}
-            </button>
-          )}
-          {unread && <UnreadMark />}
-        </div>
+        {target.kind === "github" ? (
+          <a {...link} {...main}>
+            {title}
+          </a>
+        ) : (
+          <button type="button" {...main} onClick={() => show(pull, target)}>
+            {title}
+          </button>
+        )}
+        <span id={unreadId} hidden>
+          {unread && "Unread"}
+        </span>
         <p id={detailId} className={styles.detail}>
           {pullDetail(pull, pulls)}
         </p>

@@ -1,14 +1,5 @@
 @import "./tokens.css";
 
-/* A checkout's mark: it has uncommitted changes. */
-.changed {
-  flex: none;
-  width: var(--changed-dot-size);
-  height: var(--changed-dot-size);
-  border-radius: var(--radius-full);
-  background: var(--color-changed);
-}
-
 /* A checkout's mark: how many of its commits are not merged. */
 .unmerged {
   flex: none;

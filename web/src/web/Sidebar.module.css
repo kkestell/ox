@@ -20,6 +20,11 @@
   font-weight: var(--weight-semibold);
 }
 
+/* It has uncommitted changes. */
+.changed {
+  font-style: italic;
+}
+
 .heading > * {
   display: flex;
   align-items: center;

@@ -345,10 +345,12 @@ private struct GroupHeading: View {
     // newSession is nil in the archive, which lists no new sessions.
     let newSession: (() -> Void)?
 
+    private var changed: Bool { place?.checkout.changed == true }
+
     var body: some View {
         HStack(spacing: 0) {
             HStack(spacing: 6) {
-                Text(name).lineLimit(1)
+                Text(name).italic(changed).lineLimit(1).help(changed ? uncommitted : "")
                 if let open { Chevron(open: open) }
             }
             .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
@@ -356,10 +358,12 @@ private struct GroupHeading: View {
             .onTapGesture { if open != nil { toggle() } }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(open == nil ? .isHeader : [.isHeader, .isButton])
-            .accessibilityValue(open.map { $0 ? "Expanded" : "Collapsed" } ?? "")
+            .accessibilityValue(
+                ((open.map { [$0 ? "Expanded" : "Collapsed"] } ?? []) + (changed ? [uncommitted] : []))
+                    .joined(separator: ", "))
             .accessibilityAction(.default) { if open != nil { toggle() } }
             .accessibilityIdentifier(identifier)
-            if let place { CheckoutMarks(place: place) }
+            if let place { UnmergedMark(place: place) }
             if let newSession {
                 Button(action: newSession) {
                     Image(systemName: "square.and.pencil")
@@ -543,7 +547,7 @@ private struct SidebarDraftRow: View {
     private var content: some View {
         HStack(spacing: 6) {
             LeadIcon(symbol: "doc").frame(width: leadWidth)
-            FadingText(text: label)
+            FadingText(text: label).foregroundStyle(AdaptiveColor.secondary)
         }
         .font(rowFont)
         .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
@@ -554,58 +558,49 @@ private struct SidebarDraftRow: View {
     }
 }
 
-// CheckoutMarks are the marks of a checkout with unfinished work: a dot for
-// uncommitted changes, and how many commits its default branch lacks.
-private struct CheckoutMarks: View {
+// UnmergedMark is the mark of a checkout with commits its default branch
+// lacks: how many.
+private struct UnmergedMark: View {
     let place: Place
 
     var body: some View {
-        HStack(spacing: 4) {
-            if place.checkout.changed { Circle().fill(AdaptiveColor.changed).frame(width: 6, height: 6) }
-            if place.checkout.unmerged > 0 {
-                Text(verbatim: "↑\(place.checkout.unmerged)")
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(AdaptiveColor.secondary)
-            }
+        if let unmerged = place.unmerged {
+            Text(verbatim: "↑\(place.checkout.unmerged)")
+                .font(.caption)
+                .monospacedDigit()
+                .foregroundStyle(AdaptiveColor.secondary)
+                .help(unmerged)
+                .accessibilityLabel(unmerged)
         }
-        .help(place.marks.joined(separator: ", "))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(place.marks.joined(separator: ", "))
-        .accessibilityHidden(place.marks.isEmpty)
     }
 }
 
-extension Place {
-    // marks says what CheckoutMarks shows.
-    fileprivate var marks: [String] {
-        (checkout.changed ? ["Uncommitted changes"] : []) + (unmerged.map { [$0] } ?? [])
-    }
-}
+// uncommitted is what a title in italics says.
+private let uncommitted = "Uncommitted changes"
 
-// StatusDot is a session row's lead: a dot colored for what its agent does,
-// hollow while no agent holds the session open, or an alert for a call that
-// waits for approval.
-struct StatusDot: View {
+// StatusIcon is a session row's lead: an icon for what its agent does, or a
+// hand for a call that waits for approval.
+struct StatusIcon: View {
     let session: Session
 
     var body: some View {
-        if session.asking {
-            Image(systemName: "exclamationmark.circle").font(iconFont).foregroundStyle(AdaptiveColor.accent)
-        } else {
-            switch session.state {
-            case .starting, .stopping: hollow.foregroundStyle(AdaptiveColor.success)
-            case .working, .interrupting: filled.foregroundStyle(AdaptiveColor.success)
-            case .ready: filled.foregroundStyle(AdaptiveColor.idle)
-            case .stopped: hollow.foregroundStyle(AdaptiveColor.idle)
+        Group {
+            if session.asking {
+                Image(systemName: "hand.raised").foregroundStyle(AdaptiveColor.waiting)
+            } else {
+                switch session.state {
+                case .starting, .working, .interrupting, .stopping:
+                    // A ProgressView on a Mac takes no color.
+                    Image(systemName: "progress.indicator")
+                        .symbolEffect(.variableColor.iterative, options: .repeat(.continuous))
+                        .foregroundStyle(AdaptiveColor.success)
+                case .ready: Image(systemName: "bubble").foregroundStyle(AdaptiveColor.secondary)
+                case .stopped: Image(systemName: "moon").foregroundStyle(AdaptiveColor.idle)
+                }
             }
         }
+        .font(iconFont)
     }
-
-    private var filled: some View { Circle().frame(width: size, height: size) }
-    private var hollow: some View { Circle().strokeBorder(lineWidth: 1.5).frame(width: size, height: size) }
-
-    private let size: CGFloat = 9
 }
 
 // LeadIcon is the lead of a row that stands for no session yet.
@@ -617,19 +612,11 @@ struct LeadIcon: View {
     }
 }
 
-// UnreadMark marks a session whose last turn the user has yet to see the end
-// of.
-struct UnreadMark: View {
-    var body: some View {
-        Circle().fill(AdaptiveColor.accent).frame(width: 8, height: 8)
-    }
-}
-
 // SessionRow is a session's row, with the chevron that shows or hides its
 // children when it has one.
 struct SessionRow: View, Equatable {
     let session: Session
-    // unread is whether the row marks the session's latest turn unread.
+    // unread is whether the row shows the session's latest turn unread.
     let unread: Bool
     // place is the session's checkout, when the row shows the state of that.
     var place: Place? = nil
@@ -648,12 +635,13 @@ struct SessionRow: View, Equatable {
         }
     }
 
+    private var changed: Bool { place?.checkout.changed == true }
     private var scheduled: Bool { !session.jobs.isEmpty && !session.archived }
 
     private func row(processes: Int) -> some View {
         HStack(spacing: 6) {
             HStack(spacing: 6) {
-                StatusDot(session: session)
+                StatusIcon(session: session)
                     .frame(width: leadWidth)
                     .accessibilityHidden(true)
                 label(processes: processes)
@@ -670,14 +658,13 @@ struct SessionRow: View, Equatable {
             .padding(.leading, indent)
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 4) {
-                if let place { CheckoutMarks(place: place) }
+                if let place { UnmergedMark(place: place) }
                 if processes > 0 {
-                    Image(systemName: "apple.terminal").font(iconFont).foregroundStyle(AdaptiveColor.success)
+                    Image(systemName: "apple.terminal").font(iconFont).foregroundStyle(AdaptiveColor.secondary)
                 }
                 if scheduled {
                     Image(systemName: "clock").font(iconFont).foregroundStyle(AdaptiveColor.secondary)
                 }
-                if unread { UnreadMark() }
             }
             .accessibilityHidden(true)
         }
@@ -688,15 +675,24 @@ struct SessionRow: View, Equatable {
     private func label(processes: Int) -> some View {
         FadingText(text: session.label)
             .fontWeight(unread ? .semibold : nil)
-            // VoiceOver reads the label, then the status the icons show.
+            .italic(changed)
+            // Dim unless the user has something to see or answer.
+            .foregroundStyle(unread || session.asking ? AnyShapeStyle(.primary) : AnyShapeStyle(AdaptiveColor.secondary))
+            .help(note)
+            // VoiceOver reads the label, then what the icons and the title's look show.
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(session.label)
             .accessibilityValue(
-                ([status] + (place?.marks ?? [])
-                    + (processes > 0 ? ["Has active shell commands"] : [])
-                    + (scheduled ? ["Has scheduled jobs"] : []) + (unread ? ["Unread"] : []))
+                ([status, note, place?.unmerged ?? ""]
+                    + [processes > 0 ? "Has active shell commands" : "", scheduled ? "Has scheduled jobs" : ""])
+                    .filter { !$0.isEmpty }
                     .joined(separator: ", "))
             .accessibilityIdentifier("session-\(session.id)")
+    }
+
+    // note is what the title's look says.
+    private var note: String {
+        ((unread ? ["Unread"] : []) + (changed ? [uncommitted] : [])).joined(separator: ", ")
     }
 
     private var status: String {
