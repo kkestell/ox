@@ -24,7 +24,7 @@ final class PhoneNewSessionTests: OxUITestCase {
         let fixture = try launch(Spec(
             workspaces: [WorkspaceSpec(name: "alpha")],
             sessions: [SessionSpec(workspace: "alpha", prompt: "hello there friend")]))
-        app.buttons["New Session in alpha"].tap()
+        startSession(in: "alpha")
         expectTitle("New Session")
         type("first idea")
         back()
@@ -47,7 +47,7 @@ final class PhoneNewSessionTests: OxUITestCase {
         let fixture = try launch(Spec(workspaces: [WorkspaceSpec(name: "alpha")]))
         // The simulator's files are the Mac's.
         try FileManager.default.removeItem(atPath: try XCTUnwrap(fixture.workspaces["alpha"]).id)
-        app.buttons["New Session in alpha"].tap()
+        startSession(in: "alpha")
         chooseModel("Other Model")
         modelShows("Other Model")
         send("start here now")

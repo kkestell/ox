@@ -1208,7 +1208,6 @@ private final class ShownFiles {
             sessionFields(1), sessionFields(2), sessionFields(3, parent: 2), sessionFields(4, archived: true),
         ])
         let rows = ["2", "3", "1"].map { SidebarRow(group: .workspace("/w"), session: $0) }
-        h.store.toggleFamily(rows[0])
         h.store.selectNext()
         #expect(h.store.selectedRow == rows[0], "no selection starts at the top")
         #expect(h.store.sidebarNeighbors.previous == nil)

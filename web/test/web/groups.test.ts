@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { SessionId, SessionSummary } from "../../src/web/session";
+import type { SessionSummary } from "../../src/web/session";
 import {
   type Draft,
   draftTitle,
@@ -7,10 +7,9 @@ import {
   groups,
   placeName,
   type Section,
+  type SessionNode,
   sessionTitle,
   shownGroups,
-  type ShownSession,
-  shownSessions,
 } from "../../src/web/groups";
 
 const session = (
@@ -111,61 +110,37 @@ function family(sessions: Record<string, Partial<SessionSummary>>) {
 }
 
 /** The rows a section shows, each indented beneath its parent. */
-function rows(
-  shown: Group[],
-  section: Section,
-  open: readonly SessionId[] = [],
-) {
-  const list = (sessions: ShownSession[], indent = ""): string[] =>
-    sessions.flatMap(({ session, parent, children }) => [
-      `${indent}${session.id}${parent ? " >" : ""}`,
+function rows(shown: Group[], section: Section) {
+  const list = (nodes: readonly SessionNode[], indent = ""): string[] =>
+    nodes.flatMap(({ session, children }) => [
+      `${indent}${session.id}`,
       ...list(children, `${indent}  `),
     ]);
-  return shownGroups(shown, section).flatMap(({ sessions }) =>
-    list(shownSessions(sessions, new Set(open))),
-  );
+  return shownGroups(shown, section).flatMap(({ sessions }) => list(sessions));
 }
 
-test("a child stays beneath its parent, archived or not and wherever it runs", () => {
+test("a child shows beneath its parent wherever it runs, unless archived apart from it", () => {
   const shown = family({
     // One that moved stays where it started.
     lead: { cwd: "/work/checkout" },
     old: { archived: true },
     solo: {},
     dropped: { parent: "lead", archived: true },
+    seen: { parent: "lead", archived: true, unread: "u" },
     kid: { parent: "lead", origin: "/elsewhere" },
     grandkid: { parent: "kid" },
     oldkid: { parent: "old", archived: true },
   });
-  const open = ["lead", "kid", "old"];
-  expect(rows(shown, "workspaces", open)).toEqual([
+  expect(rows(shown, "workspaces")).toEqual([
     "solo",
-    "lead >",
-    "  dropped",
-    "  kid >",
+    "lead",
+    "  seen",
+    "  kid",
     "    grandkid",
   ]);
-  expect(rows(shown, "archived", open)).toEqual(["old >", "  oldkid"]);
+  expect(rows(shown, "archived")).toEqual(["old", "  oldkid"]);
   expect(sessionTitle({ title: "T", label: "Do: x" })).toBe("Do: x");
   expect(sessionTitle({ title: null, label: null })).toBe("Untitled Session");
-});
-
-test("a closed family still shows the children that need attention, with those between", () => {
-  const shown = family({
-    lead: {},
-    quiet: { parent: "lead", phase: "ready" },
-    between: { parent: "lead" },
-    asks: { parent: "between", asking: true },
-    seen: { parent: "lead", archived: true, unread: "u" },
-    runs: { parent: "lead", phase: "running" },
-  });
-  expect(rows(shown, "workspaces")).toEqual([
-    "lead >",
-    "  between >",
-    "    asks",
-    "  seen",
-    "  runs",
-  ]);
 });
 
 test("Active shows the sessions that are not parked, with those above them", () => {
@@ -188,8 +163,8 @@ test("Active shows the sessions that are not parked, with those above them", () 
     done: { parent: "lead" },
     archived: { archived: true, jobs: [job] },
   });
-  expect(rows(shown, "active", ["lead"])).toEqual([
-    "lead >",
+  expect(rows(shown, "active")).toEqual([
+    "lead",
     "  open",
     "watching",
     "serving",

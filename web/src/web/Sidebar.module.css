@@ -5,24 +5,21 @@
   padding-block-end: var(--space-4);
 }
 
-/* A workspace heading fills its row, and its new session button ends it. */
 .headingRow {
   display: flex;
+  gap: var(--space-3);
   align-items: center;
+  margin-block-start: var(--space-3);
+  padding-inline-end: var(--space-4);
 }
 
 .heading {
   flex: 1;
   min-width: 0;
   margin: 0;
-  color: var(--color-label-secondary);
-  font-size: var(--text-subheading);
-  font-weight: var(--weight-semibold);
-}
-
-/* It has uncommitted changes. */
-.changed {
-  font-style: italic;
+  color: var(--color-label-heading);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
 }
 
 .heading > * {
@@ -41,27 +38,16 @@
 
 .name {
   overflow: hidden;
+  letter-spacing: var(--tracking-caps);
   text-overflow: ellipsis;
+  text-transform: uppercase;
   white-space: nowrap;
 }
 
-.heading svg,
-.newSession svg {
+.heading svg {
   flex: none;
   width: var(--text-subheading);
   height: var(--text-subheading);
-}
-
-/* The new session button is as small as the heading's chevron. */
-.newSession {
-  display: grid;
-  flex: none;
-  place-items: center;
-  height: var(--row-height);
-  padding: 0 var(--space-4);
-  border: 0;
-  background: transparent;
-  color: var(--color-label-secondary);
 }
 
 .list {
@@ -70,26 +56,53 @@
   list-style: none;
 }
 
-/* Children list beneath their parent, a step in for each generation. */
+/* Children list beneath their parent, a step in for each generation. A line runs
+   down to them from under the parent's dot, with a branch to each one's dot. */
 .children {
+  /* The middle of a row's dot, from the row's edge. */
+  --dot: calc(var(--space-4) + var(--icon-size) / 2);
+  --half-row: calc(var(--row-height) / 2);
+
   padding-inline-start: var(--space-6);
 }
 
-/* Shows and hides a session's children. */
-.family {
-  display: grid;
-  flex: none;
-  place-items: center;
-  align-self: stretch;
-  padding: 0 var(--space-2);
-  border: 0;
-  background: transparent;
-  color: var(--color-label-secondary);
+.children > li {
+  position: relative;
 }
 
-.family svg {
-  width: var(--text-subheading);
-  height: var(--text-subheading);
+.children > li::before,
+.children > li::after {
+  position: absolute;
+  inset-inline-start: calc(var(--dot) - var(--space-6));
+  pointer-events: none;
+  content: "";
+}
+
+.children > li::before {
+  inset-block: 0;
+  border-inline-start: 1px solid var(--color-separator);
+}
+
+.children > li:first-child::before {
+  inset-block-start: calc(var(--space-4) - var(--half-row));
+}
+
+.children > li::after {
+  inset-block-start: var(--half-row);
+  width: calc(var(--space-6) - var(--space-4));
+  border-block-start: 1px solid var(--color-separator);
+}
+
+/* The last branch is the line, turning a corner. */
+.children > li:last-child::before {
+  inset-block-end: calc(100% - var(--half-row));
+  width: calc(var(--space-6) - var(--space-4));
+  border-block-end: 1px solid var(--color-separator);
+  border-end-start-radius: var(--radius-sm);
+}
+
+.children > li:last-child::after {
+  content: none;
 }
 
 .empty {
@@ -109,10 +122,4 @@
   color: var(--color-label-secondary);
   font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
-}
-
-@media (pointer: coarse) {
-  .newSession {
-    width: var(--icon-button-size);
-  }
 }

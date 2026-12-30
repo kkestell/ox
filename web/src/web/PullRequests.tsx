@@ -10,7 +10,7 @@ import { classNames } from "./classNames";
 import { EmptyState } from "./EmptyState";
 import styles from "./PullRequests.module.css";
 import { pullDetail, pullGroups, type PullTarget, pullTarget } from "./pulls";
-import { DraftIcon, PullRequestIcon, StatusIcon } from "./SessionMarks";
+import { DraftIcon, PullRequestIcon, StatusDot } from "./SessionMarks";
 import { store, useStore } from "./store";
 
 const none = { sessions: new Map(), workspaces: [] };
@@ -58,7 +58,7 @@ function Pull({
     <li className={styles.pull}>
       <span id={leadId} className={styles.lead}>
         {session ? (
-          <StatusIcon session={session} />
+          <StatusDot session={session} />
         ) : target.kind === "draft" ? (
           <DraftIcon />
         ) : (

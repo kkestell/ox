@@ -79,10 +79,7 @@ private func draft(_ id: String, in workspace: String) -> NewSession {
             session(5, parked, parent: 4), session(6, in: "/v"),
         ]))
         func order(_ section: SidebarSection, _ collapsed: Set<SidebarGroup> = []) -> [String] {
-            sidebarOrder(
-                shownGroups(groups, in: section), collapsed: collapsed,
-                open: [SidebarRow(group: .workspace("/w"), session: "4")]
-            ).map { $0.item.chat ?? "" }
+            sidebarOrder(shownGroups(groups, in: section), collapsed: collapsed).map { $0.item.chat ?? "" }
         }
         #expect(order(.workspaces) == ["6", "4", "5", "2", "1"])
         #expect(order(.active) == ["6", "2", "1"])
@@ -116,22 +113,21 @@ private func draft(_ id: String, in workspace: String) -> NewSession {
         #expect(order(.workspaces, [.workspace("/w")]) == [.newSession("d2")], "a closed workspace hides its drafts")
     }
 
-    @Test func aClosedFamilyShowsThePathToEachSessionThatNeedsTheUser() {
+    @Test func aFamilyShowsAllButTheChildrenArchivedApartFromIt() {
         let groups = sessionGroups(listing([
-            session(1), session(2, parent: 1), session(3, parent: 1), session(4, parent: 2, asking: true),
-            session(5, parent: 2), session(6), session(7, parent: 6, asking: true, archived: true),
+            session(1), session(2, parent: 1), session(3, parent: 1, archived: true), session(4, parent: 2),
+            session(5, parent: 1, archived: true, unread: "u"), session(6, archived: true),
+            session(7, parent: 6, archived: true),
         ]))
-        func order(_ open: Set<SidebarRow> = []) -> [String] {
-            sidebarOrder(shownGroups(groups, in: .workspaces), collapsed: [], open: open).map { $0.item.chat ?? "" }
+        func order(_ section: SidebarSection) -> [String] {
+            sidebarOrder(shownGroups(groups, in: section), collapsed: []).map { $0.item.chat ?? "" }
         }
-        let top = SidebarRow(group: .workspace("/w"), session: "1")
-        let child = SidebarRow(group: .workspace("/w"), session: "2")
-        #expect(order() == ["6", "1", "2", "4"], "an archived session does not wait on the user")
-        #expect(order([top]) == ["6", "1", "2", "4", "3"])
-        #expect(order([top, child]) == ["6", "1", "2", "4", "5", "3"])
-        let entries = sidebarEntries(groups.workspaces[1].sessions, in: .workspace("/w"), open: [top])
-        #expect(entries.map(\.hasChildren) == [true, true, true, false, false])
-        #expect(entries.map(\.depth) == [0, 0, 1, 2, 1])
+        #expect(order(.workspaces) == ["1", "2", "4", "5"])
+        #expect(order(.archived) == ["6", "7"])
+        let entries = sidebarEntries(shownGroups(groups, in: .workspaces)[1].sessions, in: .workspace("/w"))
+        #expect(entries.map(\.depth) == [0, 1, 2, 1])
+        #expect(entries.map(\.hasChildren) == [true, true, false, false])
+        #expect(entries.map(\.isLast) == [true, false, true, true])
     }
 
     // Two folders of one name are told apart by their paths.

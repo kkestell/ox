@@ -242,8 +242,6 @@ public final class Store {
     // collapsed are the workspaces the user closed in the sidebar, which
     // collapsedFile keeps across launches.
     public private(set) var collapsed: Set<SidebarGroup> = []
-    // openFamilies are the session rows whose children the user showed.
-    public private(set) var openFamilies: Set<SidebarRow> = []
     // chats is each session's chat, from the user's first action on it.
     public private(set) var chats: [String: Chat] = [:]
     // texts is each session's unsent text, apart from its chat, so a
@@ -656,11 +654,6 @@ public final class Store {
         collapsedFile.save(collapsed)
     }
 
-    // toggleFamily shows or hides the sessions beneath a session's row.
-    public func toggleFamily(_ row: SidebarRow) {
-        if openFamilies.remove(row) == nil { openFamilies.insert(row) }
-    }
-
     // sessionGroups is every workspace and what is in it.
     public var sessionGroups: SessionGroups {
         guard let listing else { return .empty }
@@ -674,7 +667,7 @@ public final class Store {
 
     // shownOrder is the rows the sidebar shows, from top to bottom.
     private var shownOrder: [SidebarRow] {
-        sidebarOrder(shownGroups, collapsed: collapsed, open: openFamilies)
+        sidebarOrder(shownGroups, collapsed: collapsed)
     }
 
     // sidebarNeighbors are the shown rows above and below the selected one,

@@ -416,7 +416,6 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
   await rm(join(family, "events"));
   await button("Stop").click();
   await ready.waitFor();
-  await button("Show Child Sessions").click();
   await button("test-review").click();
   await ready.waitFor();
   await capture("21-child-session", transcript.getByText(/^From: checks-/));

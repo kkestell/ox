@@ -24,7 +24,7 @@ struct SidebarView: View {
             ForEach(groups, id: \.id) { group in
                 groupHeading(group)
                     // The pull requests stand apart from the workspaces.
-                    .padding(.top, group.id == groups.first?.id ? 8 : 0)
+                    .padding(.top, group.id == groups.first?.id ? 8 : 6)
                     .reportsTop(group.id, to: store, under: barHeight)
                 groupRows(group, selected: selected)
             }
@@ -129,8 +129,7 @@ struct SidebarView: View {
         }
     }
 
-    // A workspace heading toggles its rows, starts a session, and offers the
-    // workspace menu.
+    // A workspace heading toggles its rows and offers the workspace menu.
     private func groupHeading(_ group: ShownGroup) -> some View {
         let archived = group.group == .archivedWorkspace(group.workspace.id)
         let open = !store.collapsed.contains(group.group)
@@ -139,38 +138,28 @@ struct SidebarView: View {
             place: store.place(of: group.workspace.path),
             open: group.isEmpty ? nil : open,
             identifier: archived ? "archived-workspace-\(group.workspace.id)" : "workspace-\(group.workspace.id)",
-            canNewSession: store.canNewSession,
-            toggle: { toggle(group.group) },
-            newSession: archived ? nil : { openNewSession(group.workspace.id) }
+            toggle: { toggle(group.group) }
         )
         .contextMenu {
             WorkspaceMenu(store: store, workspace: group.workspace.id, openNewSession: openNewSession)
         }
     }
 
-    // sessionRows lists each session with the children sidebarEntries shows
-    // beneath it, a step further in for each level. A session with children
-    // has a chevron that opens and closes its family.
+    // sessionRows lists each session with its children beneath it, a step
+    // further in for each level.
     private func sessionRows(_ group: ShownGroup, selected: SidebarRow?) -> some View {
         let home = store.place(of: group.workspace.path)?.checkout.path
-        return ForEach(sidebarEntries(group.sessions, in: group.group, open: store.openFamilies)) { entry in
-            let family = entry.hasChildren ? store.openFamilies.contains(entry.row) : nil
+        return ForEach(sidebarEntries(group.sessions, in: group.group)) { entry in
             // One that works in another checkout than its workspace shows the
             // state of that.
             let place = entry.session.archived ? nil : store.place(of: entry.session.directory)
             SidebarSessionRow(
-                store: store, row: entry.row, session: entry.session,
-                place: place?.checkout.path == home ? nil : place, depth: entry.depth, family: family,
-                selected: entry.row == selected, toggle: { toggleFamily(entry.row) })
+                store: store, entry: entry, place: place?.checkout.path == home ? nil : place,
+                selected: entry.row == selected)
                 .reportsTop(entry.id, to: store, under: barHeight)
         }
     }
 
-    private func toggleFamily(_ row: SidebarRow) {
-        withAnimation(.disclosure(opening: !store.openFamilies.contains(row))) {
-            store.toggleFamily(row)
-        }
-    }
 }
 
 extension View {
@@ -334,23 +323,18 @@ struct ActionButton<Target>: View {
 }
 
 // GroupHeading is a workspace's heading. Its name toggles the group, which an
-// empty one has no need of, and the button at its end starts a session there.
+// empty one has no need of.
 private struct GroupHeading: View {
     let name: String
     let place: Place?
     let open: Bool?
     let identifier: String
-    let canNewSession: Bool
     let toggle: () -> Void
-    // newSession is nil in the archive, which lists no new sessions.
-    let newSession: (() -> Void)?
-
-    private var changed: Bool { place?.checkout.changed == true }
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 6) {
             HStack(spacing: 6) {
-                Text(name).italic(changed).lineLimit(1).help(changed ? uncommitted : "")
+                Text(name).textCase(.uppercase).tracking(0.5).lineLimit(1)
                 if let open { Chevron(open: open) }
             }
             .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
@@ -358,26 +342,15 @@ private struct GroupHeading: View {
             .onTapGesture { if open != nil { toggle() } }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(open == nil ? .isHeader : [.isHeader, .isButton])
-            .accessibilityValue(
-                ((open.map { [$0 ? "Expanded" : "Collapsed"] } ?? []) + (changed ? [uncommitted] : []))
-                    .joined(separator: ", "))
+            // Not in capitals, which VoiceOver can spell out.
+            .accessibilityLabel(name)
+            .accessibilityValue(open.map { $0 ? "Expanded" : "Collapsed" } ?? "")
             .accessibilityAction(.default) { if open != nil { toggle() } }
             .accessibilityIdentifier(identifier)
-            if let place { UnmergedMark(place: place) }
-            if let newSession {
-                Button(action: newSession) {
-                    Image(systemName: "square.and.pencil")
-                        .frame(width: rowHeight, height: rowHeight, alignment: .trailing)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("New Session")
-                .accessibilityLabel("New Session in \(name)")
-                .disabled(!canNewSession)
-            }
+            if let place { CheckoutMarks(place: place) }
         }
-        .font(headingFont.weight(.semibold))
-        .foregroundStyle(AdaptiveColor.secondary)
+        .font(headingFont.weight(.medium))
+        .foregroundStyle(AdaptiveColor.heading)
         .selectionDisabled()
         .sidebarRow(selected: false)
     }
@@ -435,36 +408,30 @@ extension View {
 // lists do, so the only chevrons are the ones that open and close groups.
 struct SidebarSessionRow: View {
     let store: Store
-    let row: SidebarRow
-    let session: Session
+    let entry: SidebarEntry
     // place is the session's checkout, when that isn't its workspace's.
     let place: Place?
-    let depth: Int
-    // family is whether the session's children show, or nil when its row has
-    // no chevron.
-    let family: Bool?
     let selected: Bool
-    let toggle: () -> Void
 
     var body: some View {
 #if os(macOS)
         label
-            .tag(row)
+            .tag(entry.row)
             .sidebarRow(selected: selected)
 #else
-        NavigationLink(value: row) { label }
+        NavigationLink(value: entry.row) { label }
             .navigationLinkIndicatorVisibility(.hidden)
-            .contextMenu { SessionActions(store: store, session: session.id) }
-            .tag(row)
+            .contextMenu { SessionActions(store: store, session: entry.session.id) }
+            .tag(entry.row)
             .sidebarRow(selected: selected)
 #endif
     }
 
     private var label: some View {
-        SessionRow(
-            session: session, unread: store.isUnread(session.id), place: place, indent: CGFloat(depth) * childIndent,
-            family: family, toggle: toggle
-        ).equatable()
+        SessionRow(session: entry.session, unread: store.isUnread(entry.session.id), place: place)
+            .equatable()
+            .padding(.leading, CGFloat(entry.depth) * childIndent)
+            .background { FamilyLine(entry: entry) }
     }
 }
 
@@ -476,14 +443,14 @@ private let rowHeight: CGFloat = 32
 private let rowInset: CGFloat = 0
 let leadWidth: CGFloat = 18
 let rowFont = Font.body
-private let headingFont = Font.callout
+private let headingFont = Font.subheadline
 let iconFont = Font.body
 #else
 private let rowHeight: CGFloat = 44
 private let rowInset: CGFloat = 16
 let leadWidth: CGFloat = 22
 let rowFont = Font.callout
-private let headingFont = Font.subheadline
+private let headingFont = Font.footnote
 let iconFont = Font.subheadline
 #endif
 
@@ -546,7 +513,8 @@ private struct SidebarDraftRow: View {
 
     private var content: some View {
         HStack(spacing: 6) {
-            LeadIcon(symbol: "doc").frame(width: leadWidth)
+            // Where a session has its dot.
+            Color.clear.frame(width: leadWidth, height: 0)
             FadingText(text: label).foregroundStyle(AdaptiveColor.secondary)
         }
         .font(rowFont)
@@ -558,49 +526,92 @@ private struct SidebarDraftRow: View {
     }
 }
 
-// UnmergedMark is the mark of a checkout with commits its default branch
-// lacks: how many.
-private struct UnmergedMark: View {
+// CheckoutMarks are the marks of a checkout with unfinished work: one for
+// uncommitted changes, and how many commits its default branch lacks.
+private struct CheckoutMarks: View {
     let place: Place
 
     var body: some View {
-        if let unmerged = place.unmerged {
-            Text(verbatim: "↑\(place.checkout.unmerged)")
-                .font(.caption)
-                .monospacedDigit()
-                .foregroundStyle(AdaptiveColor.secondary)
-                .help(unmerged)
-                .accessibilityLabel(unmerged)
+        HStack(spacing: 6) {
+            if place.checkout.changed { Image(systemName: "plusminus").font(iconFont) }
+            if place.checkout.unmerged > 0 {
+                Text(verbatim: "↑\(place.checkout.unmerged)").font(.caption).monospacedDigit()
+            }
         }
+        .foregroundStyle(AdaptiveColor.secondary)
+        .help(place.marks.joined(separator: ", "))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(place.marks.joined(separator: ", "))
+        .accessibilityHidden(place.marks.isEmpty)
     }
 }
 
-// uncommitted is what a title in italics says.
-private let uncommitted = "Uncommitted changes"
+extension Place {
+    // marks says what CheckoutMarks shows.
+    fileprivate var marks: [String] {
+        (checkout.changed ? ["Uncommitted changes"] : []) + (unmerged.map { [$0] } ?? [])
+    }
+}
 
-// StatusIcon is a session row's lead: an icon for what its agent does, or a
-// hand for a call that waits for approval.
-struct StatusIcon: View {
+// FamilyLine is a row's stretch of the line that joins a session to its
+// children: down from under its own dot when it has any, and from its parent's
+// dot across to its own when it is one. The last child's turns the corner.
+private struct FamilyLine: View {
+    let entry: SidebarEntry
+
+    var body: some View {
+        GeometryReader { row in
+            Path { path in
+                let (middle, bottom) = (row.size.height / 2, row.size.height)
+                let dot = CGFloat(entry.depth) * childIndent + leadWidth / 2
+                if entry.hasChildren {
+                    path.move(to: CGPoint(x: dot, y: middle + gap))
+                    path.addLine(to: CGPoint(x: dot, y: bottom))
+                }
+                if entry.depth > 0 {
+                    let (parent, end) = (dot - childIndent, CGPoint(x: dot - gap, y: middle))
+                    path.move(to: CGPoint(x: parent, y: 0))
+                    if entry.isLast {
+                        path.addArc(tangent1End: CGPoint(x: parent, y: middle), tangent2End: end, radius: 6)
+                    } else {
+                        path.addLine(to: CGPoint(x: parent, y: bottom))
+                        path.move(to: CGPoint(x: parent, y: middle))
+                    }
+                    path.addLine(to: end)
+                }
+            }
+            .stroke(AdaptiveColor.guide, lineWidth: 1)
+        }
+        .accessibilityHidden(true)
+    }
+
+    // gap is how far from the middle of a dot a line stops.
+    private let gap: CGFloat = 8
+}
+
+// StatusDot is a session row's lead: a dot colored for what its agent does,
+// or for a call that waits for approval, and hollow while no agent holds the
+// session open.
+struct StatusDot: View {
     let session: Session
 
     var body: some View {
-        Group {
-            if session.asking {
-                Image(systemName: "hand.raised").foregroundStyle(AdaptiveColor.waiting)
-            } else {
-                switch session.state {
-                case .starting, .working, .interrupting, .stopping:
-                    // A ProgressView on a Mac takes no color.
-                    Image(systemName: "progress.indicator")
-                        .symbolEffect(.variableColor.iterative, options: .repeat(.continuous))
-                        .foregroundStyle(AdaptiveColor.success)
-                case .ready: Image(systemName: "bubble").foregroundStyle(AdaptiveColor.secondary)
-                case .stopped: Image(systemName: "moon").foregroundStyle(AdaptiveColor.idle)
-                }
+        if session.asking {
+            filled.foregroundStyle(AdaptiveColor.waiting)
+        } else {
+            switch session.state {
+            case .starting, .stopping: hollow.foregroundStyle(AdaptiveColor.success)
+            case .working, .interrupting: filled.foregroundStyle(AdaptiveColor.success)
+            case .ready: filled.foregroundStyle(AdaptiveColor.idle)
+            case .stopped: hollow.foregroundStyle(AdaptiveColor.idle)
             }
         }
-        .font(iconFont)
     }
+
+    private var filled: some View { Circle().frame(width: size, height: size) }
+    private var hollow: some View { Circle().strokeBorder(lineWidth: 1.5).frame(width: size, height: size) }
+
+    private let size: CGFloat = 9
 }
 
 // LeadIcon is the lead of a row that stands for no session yet.
@@ -612,21 +623,16 @@ struct LeadIcon: View {
     }
 }
 
-// SessionRow is a session's row, with the chevron that shows or hides its
-// children when it has one.
+// SessionRow is what a session's row says of it.
 struct SessionRow: View, Equatable {
     let session: Session
     // unread is whether the row shows the session's latest turn unread.
     let unread: Bool
     // place is the session's checkout, when the row shows the state of that.
     var place: Place? = nil
-    // indent steps the row's content in from its leading edge.
-    var indent: CGFloat = 0
-    var family: Bool? = nil
-    var toggle: () -> Void = {}
 
     nonisolated static func == (a: SessionRow, b: SessionRow) -> Bool {
-        a.session == b.session && a.unread == b.unread && a.place == b.place && a.indent == b.indent && a.family == b.family
+        a.session == b.session && a.unread == b.unread && a.place == b.place
     }
 
     var body: some View {
@@ -635,30 +641,17 @@ struct SessionRow: View, Equatable {
         }
     }
 
-    private var changed: Bool { place?.checkout.changed == true }
     private var scheduled: Bool { !session.jobs.isEmpty && !session.archived }
 
     private func row(processes: Int) -> some View {
         HStack(spacing: 6) {
+            StatusDot(session: session)
+                .frame(width: leadWidth)
+                .accessibilityHidden(true)
+            label(processes: processes)
+                .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 6) {
-                StatusIcon(session: session)
-                    .frame(width: leadWidth)
-                    .accessibilityHidden(true)
-                label(processes: processes)
-                if let family {
-                    // A plain button takes its own click or tap, so the row
-                    // neither selects nor opens the session.
-                    Button(action: toggle) {
-                        Chevron(open: family).foregroundStyle(AdaptiveColor.secondary).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(family ? "Hide Child Sessions" : "Show Child Sessions")
-                }
-            }
-            .padding(.leading, indent)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 4) {
-                if let place { UnmergedMark(place: place) }
+                if let place { CheckoutMarks(place: place) }
                 if processes > 0 {
                     Image(systemName: "apple.terminal").font(iconFont).foregroundStyle(AdaptiveColor.secondary)
                 }
@@ -675,24 +668,18 @@ struct SessionRow: View, Equatable {
     private func label(processes: Int) -> some View {
         FadingText(text: session.label)
             .fontWeight(unread ? .semibold : nil)
-            .italic(changed)
             // Dim unless the user has something to see or answer.
             .foregroundStyle(unread || session.asking ? AnyShapeStyle(.primary) : AnyShapeStyle(AdaptiveColor.secondary))
-            .help(note)
-            // VoiceOver reads the label, then what the icons and the title's look show.
+            .help(unread ? "Unread" : "")
+            // VoiceOver reads the label, then what the dot, the marks and the title's look show.
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(session.label)
             .accessibilityValue(
-                ([status, note, place?.unmerged ?? ""]
-                    + [processes > 0 ? "Has active shell commands" : "", scheduled ? "Has scheduled jobs" : ""])
-                    .filter { !$0.isEmpty }
+                ([status] + (place?.marks ?? [])
+                    + (processes > 0 ? ["Has active shell commands"] : [])
+                    + (scheduled ? ["Has scheduled jobs"] : []) + (unread ? ["Unread"] : []))
                     .joined(separator: ", "))
             .accessibilityIdentifier("session-\(session.id)")
-    }
-
-    // note is what the title's look says.
-    private var note: String {
-        ((unread ? ["Unread"] : []) + (changed ? [uncommitted] : [])).joined(separator: ", ")
     }
 
     private var status: String {

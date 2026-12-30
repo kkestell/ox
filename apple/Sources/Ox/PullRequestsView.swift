@@ -114,7 +114,7 @@ private struct PullRow: View {
 
     @ViewBuilder private func lead(_ target: PullTarget) -> some View {
         switch target {
-        case .session(let session): StatusIcon(session: session)
+        case .session(let session): StatusDot(session: session)
         case .draft: LeadIcon(symbol: "doc").accessibilityLabel("Draft")
         case .new, .gitHub: LeadIcon(symbol: "arrow.triangle.pull").accessibilityHidden(true)
         }

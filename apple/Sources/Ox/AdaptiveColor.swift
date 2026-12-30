@@ -13,6 +13,9 @@ struct AdaptiveColor: ShapeStyle {
     static let sidebar = AdaptiveColor(light: Color(white: 250 / 255), dark: Color(white: 23 / 255))
     static let selectedRow = AdaptiveColor(light: Color(white: 245 / 255), dark: Color(white: 38 / 255))
     static let secondary = AdaptiveColor(light: Color(white: 115 / 255), dark: Color(white: 161 / 255))
+    // heading is a workspace's name, over the sessions in it.
+    static let heading = AdaptiveColor(light: Color(white: 138 / 255), dark: Color(white: 125 / 255))
+    static let guide = AdaptiveColor(light: Color(white: 213 / 255), dark: Color(white: 62 / 255))
     static let accent = AdaptiveColor(
         light: Color(red: 0, green: 122 / 255, blue: 1), dark: Color(red: 10 / 255, green: 132 / 255, blue: 1))
     static let success = AdaptiveColor(

@@ -20,9 +20,12 @@ close the browser without stopping the work.
   - Identify sessions by their title and activity indicator. Until the agent
     renames a session, its title is the first nonblank line of your first prompt
     with text, up to 80 characters.
-  - See named child sessions beneath their parents. They stay hidden until you
-    open the parent's row, except those that run, wait for approval, or are
-    unread.
+  - See named child sessions beneath their parents, joined to them by a line.
+    Active leaves out the parked ones, unless they are unread. A child archived
+    apart from its parent shows only while it is unread; after that, open it
+    from the call that started it.
+  - Start a session in a workspace from the menu a right-click or a long press
+    on its name opens.
   - Open a session directly by URL. The browser tab shows its title.
 - Archive an idle session with its children, read its history, and unarchive
   them together.
@@ -40,9 +43,9 @@ close the browser without stopping the work.
     unless you join.
   - A turn you stopped leaves nothing unread. A failure that kept your prompt
     from the agent does.
-- In the sidebar, an unread session's title is bold. Icons mark what each
-  session's agent does, such as wait for approval, and the sessions with shell
-  commands running or scheduled jobs.
+- In the sidebar, an unread session's title is bold. A dot's color tells what
+  each session's agent does, such as wait for approval, and icons mark the
+  sessions with shell commands running or scheduled jobs.
 - In a browser on the computer running Ox, get a notification when a call waits
   for approval in a session you aren't viewing, or a turn makes a session unread
   while the page is in the background. Click it to open the session. It goes away
@@ -400,8 +403,8 @@ cannot message each other.
     of its diff. Binary files are marked as such, without line counts.
   - It keeps up as agents run tools, and when you come back to Ox.
 - In the web page, see a session's branch in its header.
-- See unfinished work in the sidebar: a title in italics for uncommitted
-  changes, and `↑3` for three commits not in the default branch.
+- See unfinished work in the sidebar: `±` for uncommitted changes,
+  and `↑3` for three commits not in the default branch.
   - A project's heading shows the state of its own checkout. A session shows
     that of its checkout only if it is another.
   - Work is merged once the default branch has it, here or at the remote as last

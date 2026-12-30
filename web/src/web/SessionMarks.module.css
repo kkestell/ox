@@ -1,8 +1,13 @@
 @import "./tokens.css";
 
-/* A row's lead. */
-.icon {
+/* A row's lead. A filled dot keeps its stroke so it matches a hollow dot's
+   size. */
+.icon,
+.dot {
   display: flex;
+}
+
+.icon {
   color: var(--color-label-secondary);
 }
 
@@ -11,10 +16,21 @@
   height: var(--icon-sm);
 }
 
+.dot svg {
+  width: var(--session-dot-icon-size);
+  height: var(--session-dot-icon-size);
+  fill: currentColor;
+}
+
 .running,
 .opening,
 .closing {
   color: var(--color-success);
+}
+
+.ready,
+.stored {
+  color: var(--color-idle);
 }
 
 /* A call waits for the user. */
@@ -22,7 +38,9 @@
   color: var(--color-waiting);
 }
 
-/* The agent does not hold it open. */
-.stored {
-  color: var(--color-idle);
+/* Hollow while the agent does not hold it open. */
+.opening svg,
+.closing svg,
+.stored svg {
+  fill: none;
 }

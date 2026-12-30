@@ -142,29 +142,39 @@ public struct SidebarRow: Hashable, Sendable {
 }
 
 // SidebarEntry is a session's row as the sidebar shows it: its depth below
-// its top-level session, and whether it has sessions beneath it.
+// its top-level session, and what a line that joins a family needs to know:
+// whether it has sessions beneath it, and whether it is its parent's last.
 public struct SidebarEntry: Sendable, Identifiable {
     public let row: SidebarRow
     public let session: Session
-    public let hasChildren: Bool
     public let depth: Int
+    public let hasChildren: Bool
+    public let isLast: Bool
     public var id: SidebarRow { row }
 }
 
 // sidebarEntries is the rows of nodes in group, from top to bottom, each
-// session followed by the sessions beneath it. A family is closed until the
-// user opens it, and a closed family still shows each session beneath it that
-// needs attention, with the sessions between.
-public func sidebarEntries(
-    _ nodes: [SessionNode], in group: SidebarGroup, open: Set<SidebarRow>
-) -> [SidebarEntry] {
-    func entries(_ node: SessionNode, depth: Int) -> [SidebarEntry] {
-        let row = SidebarRow(group: group, session: node.session.id)
-        let entry = SidebarEntry(row: row, session: node.session, hasChildren: !node.children.isEmpty, depth: depth)
-        let shown = open.contains(row) ? node.children : node.children.filter(\.needsAttention)
-        return [entry] + shown.flatMap { entries($0, depth: depth + 1) }
+// session followed by the sessions beneath it.
+public func sidebarEntries(_ nodes: [SessionNode], in group: SidebarGroup) -> [SidebarEntry] {
+    func entries(_ nodes: [SessionNode], depth: Int) -> [SidebarEntry] {
+        nodes.flatMap { node in
+            let entry = SidebarEntry(
+                row: SidebarRow(group: group, session: node.id), session: node.session, depth: depth,
+                hasChildren: !node.children.isEmpty, isLast: node.id == nodes.last?.id)
+            return [entry] + entries(node.children, depth: depth + 1)
+        }
     }
-    return nodes.flatMap { entries($0, depth: 0) }
+    return entries(nodes, depth: 0)
+}
+
+// currentSessions is the sessions Workspaces lists: all of nodes, without the
+// archived children that need no attention.
+private func currentSessions(_ nodes: [SessionNode]) -> [SessionNode] {
+    nodes.map { node in
+        SessionNode(
+            session: node.session,
+            children: currentSessions(node.children.filter { !$0.session.archived || $0.needsAttention }))
+    }
 }
 
 // activeSessions is the sessions Active lists: the top-level ones that are
@@ -202,7 +212,7 @@ public func shownGroups(_ groups: SessionGroups, in section: SidebarSection) -> 
         groups.workspaces.map {
             ShownGroup(
                 group: .workspace($0.id), workspace: $0.workspace, label: $0.label, drafts: $0.drafts,
-                sessions: $0.sessions)
+                sessions: currentSessions($0.sessions))
         }
     case .active:
         groups.workspaces.map {
@@ -222,11 +232,11 @@ public func shownGroups(_ groups: SessionGroups, in section: SidebarSection) -> 
 // sidebarOrder is the rows the sidebar shows of groups, from top to bottom:
 // each open workspace's drafts, then its sessions as sidebarEntries shows them.
 public func sidebarOrder(
-    _ groups: [ShownGroup], collapsed: Set<SidebarGroup>, open: Set<SidebarRow> = []
+    _ groups: [ShownGroup], collapsed: Set<SidebarGroup>
 ) -> [SidebarRow] {
     groups.flatMap { shown -> [SidebarRow] in
         guard !collapsed.contains(shown.group) else { return [] }
         return shown.drafts.map { SidebarRow(group: shown.group, item: .newSession($0)) }
-            + sidebarEntries(shown.sessions, in: shown.group, open: open).map(\.row)
+            + sidebarEntries(shown.sessions, in: shown.group).map(\.row)
     }
 }
