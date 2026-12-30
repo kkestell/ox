@@ -25,33 +25,30 @@ struct DetailView: View {
             .sessionTitle(title)
             .navigationSubtitle(subtitle)
             .toolbar {
-                // These are a session's.
-                if store.selection != .pullRequests {
-                    ToolbarItem(placement: .primaryAction) {
-                        Toggle(isOn: shows(.files)) { filesLabel }
-                            .help("Files")
-                            .accessibilityIdentifier("files")
-                            .disabled(session == nil)
-                    }
-                    ToolbarItem(placement: .primaryAction) {
-                        Toggle(isOn: shows(.changes)) { changesLabel }
-                            .help("Changes")
-                            .accessibilityIdentifier("changes")
-                            .disabled(session == nil)
-                    }
-                    ToolbarItem(placement: .primaryAction) {
-                        ProcessCount(starts: session?.processStarts ?? []) { count in
-                            Toggle(isOn: shows(.processes)) {
-                                ProcessesButtonLabel(count: count)
-                            }
-                        }
-                        .help("Processes")
-                        .accessibilityIdentifier("processes")
+                ToolbarItem(placement: .primaryAction) {
+                    Toggle(isOn: shows(.files)) { filesLabel }
+                        .help("Files")
+                        .accessibilityIdentifier("files")
                         .disabled(session == nil)
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Toggle(isOn: shows(.changes)) { changesLabel }
+                        .help("Changes")
+                        .accessibilityIdentifier("changes")
+                        .disabled(session == nil)
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    ProcessCount(starts: session?.processStarts ?? []) { count in
+                        Toggle(isOn: shows(.processes)) {
+                            ProcessesButtonLabel(count: count)
+                        }
                     }
-                    ToolbarItem(placement: .primaryAction) {
-                        sessionMenu().disabled(session == nil)
-                    }
+                    .help("Processes")
+                    .accessibilityIdentifier("processes")
+                    .disabled(session == nil)
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    sessionMenu().disabled(session == nil)
                 }
             }
             // The inspector is an inner split beside the transcript, and the
@@ -119,10 +116,7 @@ struct DetailView: View {
         // closes sends the window's layout around until AppKit ends the app.
         PanesView(store: store)
 #else
-        if store.selection == .pullRequests {
-            PullRequestsView(store: store)
-                .sessionTitle("Pull Requests")
-        } else if let draft = store.shownNewSession, store.canNewSession {
+        if let draft = store.shownNewSession, store.canNewSession {
             DraftView(store: store, draft: draft)
         } else {
             SessionContent(store: store)
@@ -180,8 +174,7 @@ struct DetailView: View {
 
 #if os(macOS)
     private var title: String {
-        if store.selection == .pullRequests { return "Pull Requests" }
-        return store.shownNewSession != nil ? "New Session" : session?.label ?? "Ox"
+        store.shownNewSession != nil ? "New Session" : session?.label ?? "Ox"
     }
 #endif
 
@@ -224,16 +217,14 @@ struct ChatHostingView: NSViewRepresentable {
     func updateNSView(_ view: NSHostingView<ChatContent>, context: Context) {}
 }
 
-// ChatContent is the selected draft or session, or the pull requests. It takes what a draft reads of
+// ChatContent is the selected draft or session. It takes what a draft reads of
 // the window's environment, which does not reach into a hosting view.
 struct ChatContent: View {
     let store: Store
     let addWorkspace: AddWorkspaceAction
 
     var body: some View {
-        if store.selection == .pullRequests {
-            PullRequestsView(store: store)
-        } else if let draft = store.shownNewSession, store.canNewSession {
+        if let draft = store.shownNewSession, store.canNewSession {
             DraftView(store: store, draft: draft)
                 .environment(store)
                 .environment(\.addWorkspace, addWorkspace)
@@ -329,7 +320,7 @@ struct SessionContent: View {
 
 // DetailStatus is what is wrong with all that shows below it: that the link is
 // down, or else what is wrong with the session's agent.
-struct DetailStatus: View {
+private struct DetailStatus: View {
     let store: Store
 
     var body: some View {
@@ -684,7 +675,6 @@ private extension Row.Kind {
         case .ended: "row-ended"
         case .job: "row-job"
         case .notice: "row-notice"
-        case .news: "row-news"
         case .error: "row-error"
         }
     }
@@ -885,21 +875,6 @@ private struct RowContent: View {
                 Text(text)
             }
             .foregroundStyle(.secondary)
-        case .news(let url, let text):
-            // As a message from another session, whose sender opens on GitHub.
-            DisclosureRow(opens: false, expanded: false, setExpanded: { _ in }) {
-                RowIcon(symbol: "arrow.triangle.pull").foregroundStyle(.secondary)
-                VStack(alignment: .leading, spacing: 4) {
-                    if let page = URL(string: url) {
-                        Link(pullName(url), destination: page)
-                            .fontWeight(.medium)
-                            .foregroundStyle(.primary)
-                            .help("Open on GitHub")
-                    }
-                    Text(text).foregroundStyle(.secondary)
-                }
-            } content: {
-            }
         case .error(let text):
             Label(text, systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.red)

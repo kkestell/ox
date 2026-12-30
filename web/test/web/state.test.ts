@@ -40,7 +40,6 @@ const snapshot: Snapshot = {
   workspaces: [{ path: "/work/a", name: null }],
   sessions: [summary("s1"), summary("s2")],
   usage: [],
-  pullRequests: null,
 };
 
 const watched: SessionSnapshot = {
@@ -86,12 +85,6 @@ test("usage replaces what the page knew of it", () => {
   const event: SessionEvent = { type: "usage", usage };
   expect(after([snapshot, event])?.usage).toEqual(usage);
   expect(after([snapshot, event, snapshot])?.usage).toEqual([]);
-});
-
-test("the pull requests replace what the page knew of them", () => {
-  const pullRequests = { pulls: [], problems: ["GitHub can’t be reached."] };
-  const event: SessionEvent = { type: "pullRequests", pullRequests };
-  expect(after([snapshot, event])?.pullRequests).toEqual(pullRequests);
 });
 
 test("a repository replaces what the page knew of it, until it is gone", () => {

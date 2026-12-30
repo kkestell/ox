@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::{
     Attachments, ChangedFile, ChildName, CronCall, Diff, GitRequest, JobInfo, McpCall, McpServer,
-    McpServerInfo, McpServersRequest, PullRequest, PullRequestUrl, Repository, SessionTitle,
+    McpServerInfo, McpServersRequest, Repository, SessionTitle,
 };
 
 /// A folder that the user starts sessions in.
@@ -593,10 +593,6 @@ pub struct StartRequest {
     pub text: String,
     /// The images attached to it.
     pub images: Attachments,
-    /// The pull request that the user starts it for, if any, which becomes the session's unless
-    /// another has it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pull: Option<PullRequestUrl>,
 }
 
 /// A file or folder in a folder.
@@ -676,8 +672,8 @@ pub enum RequestBody {
     RemoveSearchKey,
     /// Read or change the MCP servers whose tools agents get besides Ox's.
     McpServers(McpServersRequest),
-    /// List the sessions, the workspaces, the usage of subscriptions and the pull requests, then
-    /// report new and changed ones.
+    /// List the sessions, the workspaces and the usage of subscriptions, then report new and
+    /// changed ones.
     WatchSessions,
     /// Change the workspaces.
     Workspace(WorkspaceRequest),
@@ -926,8 +922,6 @@ pub enum RequestBody {
         /// Session ID.
         session: i64,
     },
-    /// Look at GitHub for the pull requests now, rather than at the next of `oxd`'s regular looks.
-    RefreshPullRequests,
     /// Ask about Git repositories.
     Git(GitRequest),
     /// Browse folders and files.
@@ -1014,14 +1008,6 @@ pub enum ResponseBody {
     Usage {
         /// The latest reading.
         usage: Usage,
-    },
-    /// The pull requests that concern the user, in place of those told before. Nothing is told
-    /// until `oxd` has looked at GitHub.
-    PullRequests {
-        /// Each, by group and then the most pressing first.
-        pulls: Vec<PullRequest>,
-        /// Why some may be missing or out of date, one for each account that can't be read.
-        problems: Vec<String>,
     },
     /// End of the initial list or conversation; updates follow under the same ID.
     SnapshotEnd,
@@ -1115,8 +1101,7 @@ pub enum ResponseBody {
     /// `InterruptChild`, `ArchiveSession`, `ArchiveChild`, `DeleteSession`, `AnswerApproval`,
     /// `SetApprovalMode`, `StopProcess`, `DeleteJob`, `NotifyUser`, `RenameSession`, `MarkRead` or
     /// Configure, or `oxd` saved `ChooseModels`, `WorkspaceRequest::Rename` or
-    /// `WorkspaceRequest::Remove`, or carried out `GitRequest::Refresh`, or will look for
-    /// `RefreshPullRequests`.
+    /// `WorkspaceRequest::Remove`, or carried out `GitRequest::Refresh`.
     Accepted,
     /// Request failed, connection remains open.
     Error {
@@ -1133,10 +1118,7 @@ mod tests {
     use serde::de::DeserializeOwned;
 
     use super::*;
-    use crate::{
-        Change, Checkout, Comparison, Hunk, LineCounts, McpServerDraft, PullRequestGroup,
-        ServerName,
-    };
+    use crate::{Change, Checkout, Comparison, Hunk, LineCounts, McpServerDraft, ServerName};
     use crate::{JobRun, Schedule};
 
     fn wire<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: &T, json: &str) {
@@ -1317,7 +1299,6 @@ mod tests {
                     mode: ApprovalMode::Manual,
                     text: "Read README.md".into(),
                     images: Attachments::default(),
-                    pull: None,
                 }),
             },
             r#"{"id":1,"type":"start_session","directory":"/tmp/my project","harness":"claude","settings":{"effort":"high"},"mode":"manual","text":"Read README.md","images":[]}"#,
@@ -1825,13 +1806,6 @@ mod tests {
             },
             r#"{"Command":{"work":3,"description":"Build","process":"<id>","exit":{"code":0},"stopped":false}}"#,
         );
-        wire(
-            &Author::PullRequest {
-                url: "https://github.com/o/r/pull/7".into(),
-                account: "alice".into(),
-            },
-            r#"{"PullRequest":{"url":"https://github.com/o/r/pull/7","account":"alice"}}"#,
-        );
     }
 
     #[test]
@@ -2080,48 +2054,6 @@ mod tests {
             count: 32,
         };
         open(earlier, r#"{"earlier":{"before":64,"count":32}}"#);
-    }
-
-    #[test]
-    fn pull_requests_have_their_wire_form() {
-        let request = |body, json: &str| wire(&Request { id: 1, body }, json);
-        let response = |body, json: &str| wire(&Response { id: 1, body }, json);
-        request(
-            RequestBody::RefreshPullRequests,
-            r#"{"id":1,"type":"refresh_pull_requests"}"#,
-        );
-        let url = "https://github.com/o/r/pull/7".to_owned();
-        request(
-            RequestBody::StartSession(StartRequest {
-                directory: "/r".into(),
-                harness: "ox".into(),
-                settings: BTreeMap::new(),
-                mode: ApprovalMode::Yolo,
-                text: "Review it".into(),
-                images: Attachments::default(),
-                pull: Some(url.try_into().unwrap()),
-            }),
-            r#"{"id":1,"type":"start_session","directory":"/r","harness":"ox","settings":{},"mode":"yolo","text":"Review it","images":[],"pull":"https://github.com/o/r/pull/7"}"#,
-        );
-        response(
-            ResponseBody::PullRequests {
-                pulls: vec![PullRequest {
-                    url: "https://github.com/o/r/pull/7"
-                        .to_owned()
-                        .try_into()
-                        .unwrap(),
-                    title: "Fix it".into(),
-                    author: "bob".into(),
-                    account: "alice".into(),
-                    group: PullRequestGroup::Review,
-                    reason: Some("Your team was asked".into()),
-                    session: Some(42),
-                    workspace: None,
-                }],
-                problems: vec!["No network".into()],
-            },
-            r#"{"id":1,"type":"pull_requests","pulls":[{"url":"https://github.com/o/r/pull/7","title":"Fix it","author":"bob","account":"alice","group":"review","reason":"Your team was asked","session":42,"workspace":null}],"problems":["No network"]}"#,
-        );
     }
 
     #[test]

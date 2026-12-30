@@ -166,29 +166,20 @@ impl Client {
         write_message(self.reader.get_ref(), &Request { id, body }).unwrap();
     }
 
-    /// The next response, which is to request `id`. Those to a request to watch the sessions have
-    /// the pull requests among them once oxd has looked at GitHub, whatever else it does.
+    /// The next response, which is to request `id`.
     pub fn reply(&mut self, id: u64) -> ResponseBody {
-        loop {
-            let response: Response = read_message(&mut self.reader)
-                .expect("test hung or failed reading response")
-                .expect("oxd closed connection");
-            if response.id == id {
-                return response.body;
-            }
-            assert!(matches!(response.body, ResponseBody::PullRequests { .. }));
-        }
+        let response: Response = read_message(&mut self.reader)
+            .expect("test hung or failed reading response")
+            .expect("oxd closed connection");
+        assert_eq!(response.id, id);
+        response.body
     }
 
-    /// The next response to `id`, a request to watch the sessions, but for the workspaces and the
-    /// pull requests.
+    /// The next response to `id`, a request to watch the sessions, but for the workspaces.
     pub fn listed(&mut self, id: u64) -> ResponseBody {
         loop {
             let body = self.reply(id);
-            if !matches!(
-                body,
-                ResponseBody::Workspaces { .. } | ResponseBody::PullRequests { .. }
-            ) {
+            if !matches!(body, ResponseBody::Workspaces { .. }) {
                 return body;
             }
         }
@@ -242,7 +233,6 @@ pub fn starting(
         mode,
         text: text.into(),
         images: Attachments::default(),
-        pull: None,
     })
 }
 

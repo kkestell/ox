@@ -340,50 +340,6 @@ extension Session.State: Decodable {
     }
 }
 
-/// An open pull request that concerns one of the user's GitHub accounts.
-public struct PullRequest: Sendable, Equatable, Decodable {
-    /// What it waits on, the most pressing first. Only `waiting` needs nothing of the user.
-    public enum Group: String, Sendable, CaseIterable, Decodable {
-        case fix, replies, merge, review, waiting
-    }
-
-    /// Its address, which with the account names it.
-    public let url: String
-    public let title: String
-    /// The login of the account that opened it.
-    public let author: String
-    /// The login of the user's account that it concerns.
-    public let account: String
-    public let group: Group
-    /// Why it is in the group, in a few words, unless the group says it all.
-    public let reason: String?
-    /// The session it belongs to, if one does, which can be archived: the one whose agent opened
-    /// it or that the user started for it.
-    public let session: String?
-    /// The workspace to start a session for it in: one with a clone of its repository, if any has.
-    public let workspace: String?
-
-    public init(from decoder: any Decoder) throws {
-        let fields = try decoder.container(keyedBy: Name.self)
-        url = try fields.get("url")
-        title = try fields.get("title")
-        author = try fields.get("author")
-        account = try fields.get("account")
-        group = try fields.get("group")
-        reason = try fields.find("reason")
-        session = try fields.find("session", as: Int.self).map(String.init)
-        workspace = try fields.find("workspace")
-    }
-}
-
-/// The pull requests that concern the user.
-public struct PullRequests: Sendable, Equatable {
-    /// By group, and then the most pressing first.
-    public let pulls: [PullRequest]
-    /// Why some may be missing or out of date.
-    public let problems: [String]
-}
-
 /// How much of a subscription is used, as its provider last told an agent.
 public struct Usage: Sendable, Equatable, Decodable {
     /// The harness that runs on the subscription.
@@ -433,8 +389,6 @@ public struct Message: Sendable, Equatable, Decodable {
         /// Ox, telling what a run of a scheduled job printed, or without an `exit`, why it deleted
         /// the job.
         case job(description: String, exit: Exit?)
-        /// Ox, telling of news of the pull request at an address.
-        case pullRequest(url: String)
     }
 
     public let from: Author
@@ -470,7 +424,6 @@ extension Message.Author: Decodable {
         case "Job":
             let job = try variant.nested()
             self = .job(description: try job.get("description"), exit: try job.find("exit"))
-        case "PullRequest": self = .pullRequest(url: try variant.nested().get("url"))
         default: throw variant.unknown
         }
     }
@@ -743,8 +696,6 @@ public struct SessionStart: Sendable, Equatable {
     public let mode: ApprovalMode
     public let text: String
     public let images: [Data]
-    /// The address of the pull request it is for, if any.
-    public let pull: String?
 }
 
 /// A request of `oxd`.
@@ -766,8 +717,6 @@ public enum Request: Sendable, Equatable {
     case switchMcpServer(String, on: Bool)
     case removeMcpServer(String)
     case watchSessions
-    /// Has `oxd` look at GitHub now.
-    case refreshPullRequests
     /// Adds the directory at an absolute path, unless it is a workspace already.
     case addWorkspace(String)
     case renameWorkspace(String, name: String?)
@@ -870,7 +819,6 @@ private struct Line: Encodable {
             try servers("remove")
             try set("name", name)
         case .watchSessions: try open("watch_sessions")
-        case .refreshPullRequests: try open("refresh_pull_requests")
         case .addWorkspace(let path):
             try workspace("add")
             try set("path", path)
@@ -895,7 +843,6 @@ private struct Line: Encodable {
             try set("mode", start.mode)
             try set("text", start.text)
             try set("images", start.images)
-            if let pull = start.pull { try set("pull", pull) }
         case .send(let session, let text, let images, let queued):
             try open("send", session)
             try set("text", text)
@@ -989,8 +936,6 @@ public enum Response: Sendable, Equatable {
     case workspace(String)
     /// Replaces what was said of the same harness and models.
     case usage(Usage)
-    /// Replaces those told before. Told once `oxd` has looked at GitHub.
-    case pullRequests(PullRequests)
     /// The end of what a watch or a conversation begins with.
     case snapshotEnd
     /// A new or changed item, built here so that isn't left to the main actor.
@@ -1040,8 +985,6 @@ struct ResponseLine: Decodable {
             case "workspaces": .workspaces(try fields.get("workspaces"))
             case "workspace": .workspace(try fields.get("path"))
             case "usage": .usage(try fields.get("usage"))
-            case "pull_requests":
-                .pullRequests(PullRequests(pulls: try fields.get("pulls"), problems: try fields.get("problems")))
             case "snapshot_end": .snapshotEnd
             case "item":
                 .entry(Entry(position: try fields.get("position"), work: try fields.get("work"), try fields.get("item")))

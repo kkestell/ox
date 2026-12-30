@@ -100,8 +100,6 @@ public struct Row: Sendable, Equatable, Identifiable {
         case ended(EndedCommand)
         case job(JobMessage)
         case notice(String)
-        /// News of the pull request at an address, which the agent opened.
-        case news(url: String, String)
         case error(String)
     }
 
@@ -203,7 +201,6 @@ public func messageRows(_ message: Message) -> [Row.Kind] {
         case .user: [.input(text)]
         case .session(let name): [.received(from: name, text: text)]
         case .ox: [.notice(text)]
-        case .pullRequest(let url): [.news(url: url, text)]
         }
     if !message.images.isEmpty { rows.append(.inputImages(message.images, first: rows.isEmpty)) }
     return rows

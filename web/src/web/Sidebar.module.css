@@ -111,15 +111,3 @@
   color: var(--color-label-secondary);
   text-align: center;
 }
-
-/* Apart from the workspaces, which it belongs to none of. */
-.pullRequests {
-  margin-block-end: var(--space-4);
-}
-
-/* How many pull requests need the user. */
-.count {
-  color: var(--color-label-secondary);
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
-}

@@ -18,9 +18,8 @@ use jiff::Timestamp;
 use ox_harness::{Launch, ToolServer, Usage};
 use ox_protocol::{
     Approval, ApprovalMode, Attachments, Caller, ChildName, Decision, HarnessModel, McpCall,
-    McpServer, McpServerDraft, McpServerInfo, Output, Paths, PullRequest, Purpose, ResponseBody,
-    ServerName, SessionInfo, SessionTitle, SkillInfo, Span, StartRequest, ToolCall, WebCall,
-    Workspace,
+    McpServer, McpServerDraft, McpServerInfo, Output, Paths, Purpose, ResponseBody, ServerName,
+    SessionInfo, SessionTitle, SkillInfo, Span, StartRequest, ToolCall, WebCall, Workspace,
 };
 use ox_skills::Skills;
 use ox_tools::{Plan, Tools};
@@ -44,13 +43,11 @@ use crate::server::Watch;
 
 mod jobs;
 mod models;
-mod pulls;
 mod shell;
 #[cfg(test)]
 mod tests;
 
 use jobs::Jobs;
-use pulls::Pulls;
 use shell::{ENDED, Processes};
 
 const NOT_RUNNING: &str = "session is not running";
@@ -81,7 +78,6 @@ pub(crate) struct Sessions {
     tools: Tools,
     web: Web,
     repositories: Arc<Repositories>,
-    pulls: Pulls,
     /// Each session's shell commands. Locked after `spawning` and before `summaries`.
     processes: Mutex<HashMap<i64, Arc<Processes>>>,
     /// The sessions' scheduled jobs. Locked after `spawning` and before `summaries`.
@@ -115,8 +111,6 @@ struct Summaries {
     rows: BTreeMap<i64, SessionInfo>,
     /// The latest usage of each subscription, by its agent program and models. Sessions share it.
     usage: BTreeMap<(String, String), Usage>,
-    /// The pull requests and what kept oxd from reading any, once it has looked for them.
-    pulls: Option<(Vec<PullRequest>, Vec<String>)>,
     watchers: Vec<Weak<Watch>>,
 }
 
@@ -161,22 +155,6 @@ impl Summaries {
         self.usage.insert(subscription, usage.clone());
         let row = ResponseBody::Usage { usage };
         Watch::publish(&mut self.watchers, &Arc::from([row]));
-    }
-
-    /// Replace the pull requests, and tell the watchers if that changes them.
-    fn set_pulls(&mut self, pulls: Vec<PullRequest>, problems: Vec<String>) {
-        let pulls = Some((pulls, problems));
-        if self.pulls != pulls {
-            self.pulls = pulls;
-            let row = Arc::from_iter(self.pulls_row());
-            Watch::publish(&mut self.watchers, &row);
-        }
-    }
-
-    /// The row of the pull requests, once oxd has looked for them.
-    fn pulls_row(&self) -> Option<ResponseBody> {
-        let (pulls, problems) = self.pulls.clone()?;
-        Some(ResponseBody::PullRequests { pulls, problems })
     }
 }
 
@@ -327,13 +305,11 @@ impl Sessions {
                 workspaces: store.workspaces()?,
                 rows,
                 usage: BTreeMap::new(),
-                pulls: None,
                 watchers: Vec::new(),
             }),
             store,
             oxd,
             repositories: Repositories::new(path.clone(), log.clone()),
-            pulls: Pulls::new(path.clone()),
             path,
             data: paths.data().into(),
             skills: paths.skills(),
@@ -453,8 +429,7 @@ impl Sessions {
         let usage = (list.usage.values()).map(|usage| ResponseBody::Usage {
             usage: usage.clone(),
         });
-        let rows = sessions.chain([workspaces]).chain(usage);
-        watch.snapshot(rows.chain(list.pulls_row()).collect());
+        watch.snapshot(sessions.chain([workspaces]).chain(usage).collect());
         list.watchers.retain(|w| w.strong_count() > 0);
         list.watchers.push(Arc::downgrade(watch));
     }
@@ -498,7 +473,6 @@ impl Sessions {
             mode,
             text,
             images,
-            pull,
         } = request;
         let directory = existing(Path::new(&directory))?;
         let path = directory.to_str().context("directory is not UTF-8")?;
@@ -538,7 +512,6 @@ impl Sessions {
                 settings: &session.settings,
                 conversation: session.conversation.as_deref(),
                 message,
-                pull: pull.as_ref(),
             };
             let slot = Arc::new(Slot {
                 agent: Mutex::new(Some(input.clone())),
@@ -556,9 +529,6 @@ impl Sessions {
         };
         let ((), child, pipes) = self.attempt(name, launch, &directory, (tx, rx), begin)?;
         self.serve(id, name, conversation, child, Ok(pipes));
-        if pull.is_some() {
-            self.linked_pull(id);
-        }
         Ok(id)
     }
 
@@ -751,7 +721,6 @@ impl Sessions {
                 images: Vec::new(),
                 skill: None,
             },
-            pull: None,
         };
         self.create(&mut list, &new, &slot)?;
         drop(list);

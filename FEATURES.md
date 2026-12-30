@@ -338,8 +338,8 @@ cannot message each other.
     search's matches by file, a command and its output, a message, or an image
     it read.
   - Open a child session from the call that started it.
-- See messages from other agents, news of pull requests, interruptions, output
-  limits, failures, and agent exits.
+- See messages from other agents, interruptions, output limits, failures,
+  and agent exits.
 - Open a long session at once at its latest entries. Older ones load as you
   scroll up.
 - Follow live output automatically.
@@ -411,46 +411,13 @@ cannot message each other.
     fetched, even squashed.
 - Ox never changes a repository or fetches.
 
-## Pull requests
-
-- See the open GitHub pull requests that concern you under Pull Requests, at the
-  top of the sidebar, with how many need you. They come from every account signed
-  in to the GitHub CLI, `gh`, on the computer running Ox.
-  - They are grouped by what they ask of you: yours to fix, replies and
-    re-reviews, ready to merge, and reviews to do. Those waiting on others come
-    last. Each says why it is there, unless its group does.
-  - One with a session is marked as the session is in the sidebar: what its agent
-    is doing, and whether it is unread.
-  - Ox looks every minute, and when you open the list.
-- A pull request belongs to the session whose agent opened it with `gh pr create`
-  in a shell command, or that you started for it. A click opens that session.
-  - One without a session opens a draft of one, in the first workspace by path
-    with a clone of its repository. The draft asks for a review, or for your own
-    pull request holds its address, and names your account that it concerns.
-    Nothing runs until you send it.
-  - If no workspace has a clone, it opens on GitHub, as the button at its end
-    always does.
-- The agent that opened a pull request hears what happens to it: a review, a
-  comment, a failed check, a conflict with its base branch, or that someone else
-  merged or closed it. An idle agent takes it up in a new turn, and one at work hears it
-  during its turn.
-  - It hears only of the repository's collaborators and its organization's
-    members, and of reviews by bots. It never hears of what your own accounts do,
-    which your agents work as.
-  - A session you stopped or archived hears it once you go on with it.
-  - The turn counts as yours: the session is unread when it ends.
-- An agent you started for someone else's pull request hears each time you are
-  asked by name for another review, and nothing else. Ox stops following the pull
-  request once it is merged or closed.
-
 ## Mac and iPhone apps
 
 - Run sessions from a Mac app and an iPhone app. `make install-mac` puts Ox.app
   in Applications, and `make install-ios` installs the other on an iPhone paired
   with this Mac. Both need Xcode.
   - They start sessions and drafts, send, steer, queue and stop prompts, answer
-    approvals, and show files, Git changes, pull requests, processes and
-    subscription usage.
+    approvals, and show files, Git changes, processes and subscription usage.
     Tool calls open to the same diffs, code, matches, output, images and pages as
     in the web page.
   - The Mac app connects to the `oxd` that `make install` runs, and shows the

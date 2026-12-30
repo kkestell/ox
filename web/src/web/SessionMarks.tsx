@@ -1,6 +1,6 @@
 // The marks that tell how a session is going, wherever a row stands for one.
 
-import { CircleSmall, File, GitPullRequest } from "lucide-react";
+import { CircleSmall } from "lucide-react";
 import { classNames } from "./classNames";
 import { phaseLabels } from "./groups";
 import type { SessionSummary } from "./session";
@@ -27,22 +27,4 @@ export function StatusDot({ session }: { session: SessionSummary }) {
 /** The sidebar's lead of a session not yet started, which has no dot. */
 export function DraftSpace() {
   return <span role="img" aria-label="Draft" />;
-}
-
-/** The lead of a session not yet started. */
-export function DraftIcon() {
-  return (
-    <span role="img" aria-label="Draft" className={styles.icon}>
-      <File aria-hidden />
-    </span>
-  );
-}
-
-/** The lead of a pull request without a session. */
-export function PullRequestIcon() {
-  return (
-    <span className={styles.icon}>
-      <GitPullRequest aria-hidden />
-    </span>
-  );
 }

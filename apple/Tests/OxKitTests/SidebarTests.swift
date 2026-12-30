@@ -79,7 +79,7 @@ private func draft(_ id: String, in workspace: String) -> NewSession {
             session(5, parked, parent: 4), session(6, in: "/v"),
         ]))
         func order(_ section: SidebarSection, _ collapsed: Set<SidebarGroup> = []) -> [String] {
-            sidebarOrder(shownGroups(groups, in: section), collapsed: collapsed).map { $0.item.chat ?? "" }
+            sidebarOrder(shownGroups(groups, in: section), collapsed: collapsed).map(\.item.chat)
         }
         #expect(order(.workspaces) == ["6", "4", "5", "2", "1"])
         #expect(order(.active) == ["6", "2", "1"])
@@ -120,7 +120,7 @@ private func draft(_ id: String, in workspace: String) -> NewSession {
             session(7, parent: 6, archived: true),
         ]))
         func order(_ section: SidebarSection) -> [String] {
-            sidebarOrder(shownGroups(groups, in: section), collapsed: []).map { $0.item.chat ?? "" }
+            sidebarOrder(shownGroups(groups, in: section), collapsed: []).map(\.item.chat)
         }
         #expect(order(.workspaces) == ["1", "2", "4", "5"])
         #expect(order(.archived) == ["6", "7"])

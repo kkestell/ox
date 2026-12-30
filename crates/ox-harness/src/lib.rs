@@ -101,13 +101,6 @@ pub enum Author {
         /// How the run ended, or none if Ox deleted the job.
         exit: Option<ChildExit>,
     },
-    /// Ox, telling that something happened to the session's pull request. The text says what.
-    PullRequest {
-        /// Its address.
-        url: String,
-        /// The login of the user's GitHub account that it concerns.
-        account: String,
-    },
 }
 
 /// A format of image that every agent reads.

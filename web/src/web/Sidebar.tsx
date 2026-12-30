@@ -21,11 +21,10 @@ import {
 } from "./groups";
 import { Menu, type MenuHandle, menuTrigger } from "./Menu";
 import { JobsMark, ProcessesMark } from "./Processes";
-import { needing } from "./pulls";
 import { unfinished } from "./repositories";
 import { Row } from "./Row";
 import { sessionActions } from "./sessionActions";
-import { DraftSpace, PullRequestIcon, StatusDot } from "./SessionMarks";
+import { DraftSpace, StatusDot } from "./SessionMarks";
 import styles from "./Sidebar.module.css";
 import { store, useGroups, usePlace, useStore } from "./store";
 
@@ -207,23 +206,6 @@ function SessionItem({
   );
 }
 
-/** The row that shows the pull requests, with how many need the user. */
-function PullRequestsRow() {
-  const selected = useStore(({ route }) => route.kind === "pulls");
-  const count = useStore(({ server }) =>
-    needing(server?.pullRequests?.pulls ?? []),
-  );
-  return (
-    <Row
-      title="Pull Requests"
-      selected={selected}
-      lead={<PullRequestIcon />}
-      trail={count > 0 && <span className={styles.count}>{count}</span>}
-      onClick={() => store.navigate({ kind: "pulls" })}
-    />
-  );
-}
-
 const emptyTexts: Record<Section, string> = {
   active: "No Active Sessions",
   workspaces: "No Workspaces",
@@ -241,9 +223,6 @@ export function Sidebar({ section }: { section: Section }) {
   const shown = shownGroups(all, section);
   return (
     <div className={styles.groups}>
-      <div className={styles.pullRequests}>
-        <PullRequestsRow />
-      </div>
       {shown.length === 0 && (
         <p className={styles.empty}>{emptyTexts[section]}</p>
       )}

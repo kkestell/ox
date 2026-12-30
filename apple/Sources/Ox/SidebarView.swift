@@ -17,14 +17,9 @@ struct SidebarView: View {
         let groups = store.shownGroups
         let selected = store.selectedRow
         List(selection: Binding(get: { store.selectedRow }, set: { store.select(row: $0) })) {
-            if store.listing != nil {
-                PullRequestsRow(count: store.pullRequests?.needing ?? 0, selected: selected == .pullRequests)
-                    .reportsTop(SidebarRow.pullRequests, to: store, under: barHeight)
-            }
             ForEach(groups, id: \.id) { group in
                 groupHeading(group)
-                    // The pull requests stand apart from the workspaces.
-                    .padding(.top, group.id == groups.first?.id ? 8 : 6)
+                    .padding(.top, 6)
                     .reportsTop(group.id, to: store, under: barHeight)
                 groupRows(group, selected: selected)
             }
@@ -57,7 +52,7 @@ struct SidebarView: View {
         // The rows bring their own insets.
         .contentMargins(.horizontal, 0, for: .scrollContent)
         .onScrollGeometryChange(for: CGFloat.self, of: \.contentInsets.top) { barHeight = $1 }
-        .modifier(StartsAtTop(store: store))
+        .modifier(StartsAtTop(store: store, first: groups.first?.id))
 #endif
         .environment(\.defaultMinListRowHeight, rowHeight)
         // The sidebar is one color from the window's top edge down, under the
@@ -72,7 +67,6 @@ struct SidebarView: View {
                     if store.listing?.sessions[id] != nil { SessionActions(store: store, session: id) }
                 case .newSession(let id):
                     DraftActions(store: store, draft: id)
-                case .pullRequests: EmptyView()
                 }
             }
         }
@@ -184,17 +178,17 @@ extension View {
 
 #if os(iOS)
 // StartsAtTop starts a list at the store's top row, unless that is the first,
-// that of the pull requests, which has a margin over it. A List ignores a
-// ScrollPosition.
+// which has a margin over it. A List ignores a ScrollPosition.
 private struct StartsAtTop: ViewModifier {
     let store: Store
+    let first: SidebarGroup?
     // The list appears again each time a session over it closes.
     @State private var started = false
 
     func body(content: Content) -> some View {
         ScrollViewReader { list in
             content.onAppear {
-                if !started, let top = store.sidebarTop, AnyHashable(top) != AnyHashable(SidebarRow.pullRequests) {
+                if !started, let top = store.sidebarTop, AnyHashable(top) != first.map(AnyHashable.init) {
                     list.scrollTo(top, anchor: .top)
                 }
                 started = true
@@ -441,53 +435,21 @@ struct SidebarSessionRow: View {
 private let rowHeight: CGFloat = 32
 // A Mac list insets its rows 16 points itself.
 private let rowInset: CGFloat = 0
-let leadWidth: CGFloat = 18
-let rowFont = Font.body
+private let leadWidth: CGFloat = 18
+private let rowFont = Font.body
 private let headingFont = Font.subheadline
-let iconFont = Font.body
+private let iconFont = Font.body
 #else
 private let rowHeight: CGFloat = 44
 private let rowInset: CGFloat = 16
-let leadWidth: CGFloat = 22
-let rowFont = Font.callout
+private let leadWidth: CGFloat = 22
+private let rowFont = Font.callout
 private let headingFont = Font.footnote
-let iconFont = Font.subheadline
+private let iconFont = Font.subheadline
 #endif
 
 // childIndent steps each child session in from its parent.
 private let childIndent: CGFloat = 16
-
-// PullRequestsRow shows the pull requests, with how many need the user.
-private struct PullRequestsRow: View {
-    let count: Int
-    let selected: Bool
-
-    var body: some View {
-#if os(macOS)
-        content
-            .tag(SidebarRow.pullRequests)
-            .sidebarRow(selected: selected)
-#else
-        NavigationLink(value: SidebarRow.pullRequests) { content }
-            .navigationLinkIndicatorVisibility(.hidden)
-            .tag(SidebarRow.pullRequests)
-            .sidebarRow(selected: selected)
-#endif
-    }
-
-    private var content: some View {
-        HStack(spacing: 6) {
-            LeadIcon(symbol: "arrow.triangle.pull")
-                .frame(width: leadWidth)
-                .accessibilityHidden(true)
-            Text("Pull Requests").lineLimit(1)
-        }
-        .font(rowFont)
-        .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
-        .badge(count)
-        .accessibilityIdentifier("pull-requests")
-    }
-}
 
 // Drafts share the session rows' lead and title columns.
 private struct SidebarDraftRow: View {
@@ -592,7 +554,7 @@ private struct FamilyLine: View {
 // StatusDot is a session row's lead: a dot colored for what its agent does,
 // or for a call that waits for approval, and hollow while no agent holds the
 // session open.
-struct StatusDot: View {
+private struct StatusDot: View {
     let session: Session
 
     var body: some View {
@@ -612,15 +574,6 @@ struct StatusDot: View {
     private var hollow: some View { Circle().strokeBorder(lineWidth: 1.5).frame(width: size, height: size) }
 
     private let size: CGFloat = 9
-}
-
-// LeadIcon is the lead of a row that stands for no session yet.
-struct LeadIcon: View {
-    let symbol: String
-
-    var body: some View {
-        Image(systemName: symbol).font(iconFont).foregroundStyle(AdaptiveColor.secondary)
-    }
 }
 
 // SessionRow is what a session's row says of it.

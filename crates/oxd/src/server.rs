@@ -427,7 +427,6 @@ fn carry_out(
             return subscribe(client, streams, id, Subject::Conversation(session, span));
         }
         RequestBody::Workspace(request) => workspace(sessions, request),
-        RequestBody::RefreshPullRequests => accepted(sessions.refresh_pulls()),
         RequestBody::Git(request) => return git(client, streams, id, request),
         RequestBody::Files(request) => return files(client, open, id, request),
         RequestBody::ListHarnesses => Ok(harnesses()),

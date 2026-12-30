@@ -49,7 +49,6 @@ fn said(
             }
             None => format!("Scheduled job “{description}” was deleted: {text}"),
         },
-        Author::PullRequest { url, .. } => format!("News of {url}: {text}"),
     }
 }
 

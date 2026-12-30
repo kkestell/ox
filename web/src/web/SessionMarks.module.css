@@ -2,18 +2,8 @@
 
 /* A row's lead. A filled dot keeps its stroke so it matches a hollow dot's
    size. */
-.icon,
 .dot {
   display: flex;
-}
-
-.icon {
-  color: var(--color-label-secondary);
-}
-
-.icon svg {
-  width: var(--icon-sm);
-  height: var(--icon-sm);
 }
 
 .dot svg {

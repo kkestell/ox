@@ -3,11 +3,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use anyhow::{Context, Result, bail, ensure};
-use ox_github::Told;
 use ox_protocol::{
     ApprovalMode, ChildName, HarnessModel, JobInfo, JobRun, McpServer, McpServerDraft,
-    McpServerInfo, Output, PullRequestUrl, Purpose, ResponseBody, Schedule, ServerName,
-    SessionInfo, Span, Workspace,
+    McpServerInfo, Output, Purpose, ResponseBody, Schedule, ServerName, SessionInfo, Span,
+    Workspace,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -84,7 +83,7 @@ INSERT INTO sqlite_sequence VALUES ('sessions', 0);";
 /// What changed the format of `SCHEMA` since, in order, each with the `user_version` of a database
 /// that has it. Add to the end, and change none that was installed: each runs once in every
 /// database, new ones too. A database from before the first has a lower version or none.
-const MIGRATIONS: [(i64, &str); 4] = [
+const MIGRATIONS: [(i64, &str); 5] = [
     (
         25,
         "
@@ -130,6 +129,22 @@ CREATE TABLE jobs (
     description TEXT NOT NULL,
     last TEXT NOT NULL
 ) STRICT;",
+    ),
+    (
+        29,
+        "
+-- Ox no longer follows pull requests. The news of them that it told agents stays, as messages.
+DROP TABLE pull_requests;
+UPDATE items SET body = json_set(body,
+        '$.Message.from', json_object('Session', 'GitHub'),
+        '$.Message.text', json_extract(body, '$.Message.text') || ' '
+            || json_extract(body, '$.Message.from.PullRequest.url'))
+    WHERE json_type(body, '$.Message.from.PullRequest') IS NOT NULL;
+UPDATE inbox SET message = json_set(message,
+        '$.from', json_object('Session', 'GitHub'),
+        '$.text', json_extract(message, '$.text') || ' '
+            || json_extract(message, '$.from.PullRequest.url'))
+    WHERE json_type(message, '$.from.PullRequest') IS NOT NULL;",
     ),
 ];
 
@@ -194,8 +209,6 @@ pub(super) struct NewSession<'a> {
     pub conversation: Option<&'a str>,
     /// The first message its agent takes.
     pub message: &'a Message<ImageData>,
-    /// The pull request that the user starts it for.
-    pub pull: Option<&'a PullRequestUrl>,
 }
 
 fn items(db: &Connection, id: i64) -> Result<Vec<Item>> {
@@ -361,27 +374,6 @@ fn add(db: &Connection, id: i64, message: &Message<ImageData>, queued: bool) -> 
         message: saved,
         queued,
     })
-}
-
-/// Save that the pull request at `url` is session `id`'s, unless it is another's, and what its
-/// agent was `told`.
-fn add_pull(db: &Connection, id: i64, url: &PullRequestUrl, told: Option<&Told>) -> Result<()> {
-    db.execute(
-        "INSERT OR IGNORE INTO pull_requests VALUES (?, ?, ?)",
-        params![url.as_str(), id, serde_json::to_string(&told)?],
-    )?;
-    Ok(())
-}
-
-fn set_told(db: &Connection, url: &str, told: &Told) -> Result<()> {
-    let sql = "UPDATE pull_requests SET told=? WHERE url=?";
-    db.execute(sql, params![serde_json::to_string(told)?, url])?;
-    Ok(())
-}
-
-fn drop_pull(db: &Connection, url: &str) -> Result<()> {
-    db.execute("DELETE FROM pull_requests WHERE url=?", [url])?;
-    Ok(())
 }
 
 fn delete_job(db: &Connection, job: i64) -> Result<()> {
@@ -630,9 +622,6 @@ impl Store {
             ],
         )?;
         let first = add(&tx, new.id, new.message, false)?;
-        if let Some(url) = new.pull {
-            add_pull(&tx, new.id, url, None)?;
-        }
         tx.commit()?;
         Ok((name, first))
     }
@@ -908,61 +897,6 @@ impl Store {
         add(&self.db.lock().unwrap(), id, message, false).map(|_| ())
     }
 
-    /// Save that session `id` opened the pull request at `url`, unless it is another's.
-    pub fn open_pull(&self, id: i64, url: &PullRequestUrl) -> Result<()> {
-        add_pull(&self.db.lock().unwrap(), id, url, Some(&Told::default()))
-    }
-
-    /// The pull requests of sessions, until they end: the address of each, the session and what
-    /// its agent was told, which one that the user started for it wasn't yet.
-    pub fn pulls(&self) -> Result<Vec<(String, i64, Option<Told>)>> {
-        let db = self.db.lock().unwrap();
-        let mut query = db.prepare("SELECT url, session, told FROM pull_requests ORDER BY url")?;
-        let mut rows = query.query([])?;
-        let mut pulls = Vec::new();
-        while let Some(row) = rows.next()? {
-            let told = serde_json::from_str(&row.get::<_, String>(2)?)?;
-            pulls.push((row.get(0)?, row.get(1)?, told));
-        }
-        Ok(pulls)
-    }
-
-    /// Save that the agent whose pull request is at `url` knows this much of it.
-    pub fn set_told(&self, url: &str, told: &Told) -> Result<()> {
-        set_told(&self.db.lock().unwrap(), url, told)
-    }
-
-    /// Forget the pull request at `url`, which has ended.
-    pub fn drop_pull(&self, url: &str) -> Result<()> {
-        drop_pull(&self.db.lock().unwrap(), url)
-    }
-
-    /// Save `message`, the news of the pull request at `url`, for session `id` to take, and that
-    /// it was `told` this, or forget the pull request if there is no more to tell. Returns whether
-    /// it did: not while the session is paused or archived, so that it hears it all at once after.
-    pub fn tell_pull(
-        &self,
-        id: i64,
-        url: &str,
-        message: &Message<ImageData>,
-        told: Option<&Told>,
-    ) -> Result<bool> {
-        let mut db = self.db.lock().unwrap();
-        let tx = db.transaction()?;
-        let sql = "SELECT 1 FROM sessions WHERE id=? AND NOT paused AND NOT archived";
-        if !tx.prepare(sql)?.exists([id])? {
-            return Ok(false);
-        }
-        add(&tx, id, message, false)?;
-        if let Some(told) = told {
-            set_told(&tx, url, told)?;
-        } else {
-            drop_pull(&tx, url)?;
-        }
-        tx.commit()?;
-        Ok(true)
-    }
-
     /// The jobs of every session, each with its session, in the order they were created. `next`
     /// says when a schedule comes.
     pub fn jobs(&self, next: impl Fn(&Schedule) -> u64) -> Result<Vec<(i64, JobInfo)>> {
@@ -1154,7 +1088,6 @@ impl Store {
                 "DELETE FROM inbox WHERE session=?1",
                 "DELETE FROM outputs WHERE session=?1",
                 "DELETE FROM items WHERE session=?1",
-                "DELETE FROM pull_requests WHERE session=?1",
                 "DELETE FROM jobs WHERE session=?1",
                 "DELETE FROM sessions WHERE id=?1",
             ] {
@@ -1251,7 +1184,6 @@ fn a_session_saves_while_another_loads() {
         settings: &[],
         conversation: None,
         message: &message,
-        pull: None,
     };
     store.create(&new).unwrap();
     let mut loading = Connection::open(&store.path).unwrap();
@@ -1271,11 +1203,41 @@ fn a_database_from_before_a_migration_keeps_its_data_and_is_updated_once() {
         old.pragma_update(None, "user_version", version).unwrap();
         old.execute("INSERT INTO workspaces VALUES ('/project', NULL)", [])
             .unwrap();
+        old.execute_batch(
+            r#"INSERT INTO sessions(id, name, origin, directory, harness, state, mode)
+                VALUES (1, 'project-1', '/project', '/project', 'ox', '{"Stopped":"Parked"}', '"Yolo"');
+            INSERT INTO items VALUES (1, 0, '{"Message":{"from":"User","text":"Open it","images":[]}}'),
+                (1, 1, '{"Message":{"from":{"PullRequest":{"url":"https://pull/7","account":"me"}},"text":"It was merged.","images":[]}}');
+            INSERT INTO inbox(session, message)
+                VALUES (1, '{"from":{"PullRequest":{"url":"https://pull/8","account":"me"}},"text":"It was closed.","images":[]}');"#,
+        )
+        .unwrap();
         drop(old);
         for _ in 0..2 {
             let (store, _) = Store::open(&path).unwrap();
+            let stopped = store.load(1).unwrap();
+            let taken = stopped.items.into_iter().map(|item| match item {
+                Item::Message(message) => message,
+                item => panic!("{item:?}"),
+            });
+            let waiting = stopped.waiting.into_iter().map(|prompt| prompt.message);
+            let messages = taken.chain(waiting);
+            let github = || Author::Session("GitHub".into());
+            assert_eq!(
+                messages
+                    .map(|message| (message.from, message.text))
+                    .collect::<Vec<_>>(),
+                [
+                    (Author::User, "Open it".into()),
+                    (github(), "It was merged. https://pull/7".into()),
+                    (github(), "It was closed. https://pull/8".into()),
+                ]
+            );
+            let links = "SELECT 1 FROM sqlite_schema WHERE name='pull_requests'";
+            let db = store.db.lock().unwrap();
+            assert!(!db.prepare(links).unwrap().exists([]).unwrap());
+            drop(db);
             assert_eq!(store.workspaces().unwrap()[0].path, "/project");
-            assert_eq!(store.pulls().unwrap(), []);
             assert_eq!(store.search_key().unwrap(), None);
             assert_eq!(store.mcp_servers().unwrap(), []);
             assert_eq!(store.jobs(|_| 0).unwrap(), []);
