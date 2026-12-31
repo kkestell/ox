@@ -137,8 +137,9 @@ func diff(_ before: String, _ after: String, line: Int?) -> [DiffLine] {
     }
     let (old, new) = (split(before), split(after))
     let changes = new.difference(from: old)
-    let removed = Set(changes.removals.map(\.offset))
-    let added = Set(changes.insertions.map(\.offset))
+    var (removed, added): (Set<Int>, Set<Int>) = ([], [])
+    for case .remove(let offset, _, _) in changes.removals { removed.insert(offset) }
+    for case .insert(let offset, _, _) in changes.insertions { added.insert(offset) }
     var lines: [DiffLine] = []
     func show(_ kind: DiffLine.Kind, _ side: [Substring], _ index: Int) {
         lines.append(DiffLine(kind: kind, number: line.map { $0 + index }, text: String(side[index])))
@@ -158,14 +159,6 @@ func diff(_ before: String, _ after: String, line: Int?) -> [DiffLine] {
         }
     }
     return lines
-}
-
-private extension CollectionDifference.Change {
-    var offset: Int {
-        switch self {
-        case .insert(let offset, _, _), .remove(let offset, _, _): offset
-        }
-    }
 }
 
 /// What a tool's display is made from.
