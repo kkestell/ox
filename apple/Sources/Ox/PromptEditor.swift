@@ -124,13 +124,13 @@ final class PromptTextView: NSTextView {
             return
         }
         let finish = beginAttachment()
-        finish(images)
+        importImages(images, to: finish)
     }
 
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
         guard let images = imageData(from: sender.draggingPasteboard) else { return super.performDragOperation(sender) }
         let finish = beginAttachment()
-        finish(images)
+        importImages(images, to: finish)
         return true
     }
 

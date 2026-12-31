@@ -43,7 +43,9 @@ struct OxCommands: Commands {
             ActionButton("Send", on: id, can: { store.canSubmit($0, .send) }, act: { store.submit($0, .send) })
                 .keyboardShortcut("d", modifiers: [.command, .shift])
             // A menu's key equivalent reaches the window before the prompt's
-            // text view, so ⌘⇧↩ works while typing.
+            // text view, so ⌘↩ and ⌘⇧↩ work while typing.
+            ActionButton(queuePrompt, on: id, can: { store.canSubmit($0, .queue) }, act: { store.submit($0, .queue) })
+                .keyboardShortcut(.return, modifiers: .command)
             ActionButton(
                 "Stop and Send", on: id, can: { store.canSubmit($0, .stopAndSend) },
                 act: { store.submit($0, .stopAndSend) }
@@ -58,7 +60,6 @@ struct OxCommands: Commands {
             Divider()
             let front = id.flatMap { id in store.front(id).map { (id, $0) } }
             ActionButton("Allow", on: front, can: { store.canAllow($0.0, $0.1) }, act: { store.allow($0.0, $0.1) })
-                .keyboardShortcut(.return, modifiers: .command)
             ActionButton("Deny", on: front, can: { store.canAnswer($0.0, $0.1) }, act: { store.deny($0.0, $0.1) })
                 .keyboardShortcut("d", modifiers: .command)
             Divider()

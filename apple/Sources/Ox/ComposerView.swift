@@ -367,7 +367,7 @@ struct ComposerView: View {
 }
 
 private let editQueued = "Edit queued prompt"
-private let queuePrompt = "Queue for After This Turn"
+let queuePrompt = "Queue for After This Turn"
 
 // StatusLine is the line under the composer: what the session or draft runs
 // on, its approvals, and the limits of what pays for it. It is outside the

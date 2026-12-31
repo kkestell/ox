@@ -1,6 +1,6 @@
 import XCTest
 
-// Stopping a turn and picking a model from the keyboard.
+// Stopping a turn, queuing a prompt and picking a model from the keyboard.
 final class MacComposerTests: OxUITestCase {
     func testEscapeStops() throws {
         try launchSession()
@@ -11,6 +11,19 @@ final class MacComposerTests: OxUITestCase {
         waitForTurn()
         expectExists(app.rows("notice").firstMatch.text("Interrupted"))
         XCTAssertFalse(app.text("Working 100.").exists, "the reply stopped early")
+    }
+
+    func testCommandReturnQueuesWhileACallWaits() throws {
+        try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha")],
+            sessions: [SessionSpec(workspace: "alpha", prompt: "shell Print approved output: echo approved-output")]), selecting: 0)
+        let card = app.element("permission-request")
+        expectExists(card)
+        type("Then run tests")
+        app.typeKey(.return, modifierFlags: .command)
+        expectExists(app.buttons["Remove queued prompt 1"])
+        expect(app.prompt, "value == ''")
+        XCTAssertTrue(card.exists, "the call still waits")
     }
 
     // The picker's search has the keyboard from the start. Return picks what

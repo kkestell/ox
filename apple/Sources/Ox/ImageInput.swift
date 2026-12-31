@@ -22,12 +22,12 @@ struct AttachButton: View {
 
     var body: some View {
         button
-            .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.png, .jpeg, .gif, .webP],
+            .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.image],
                           allowsMultipleSelection: true) { result in
                 guard let beginAttachment else { return }
                 let finish = beginAttachment()
                 switch result {
-                case .success(let urls): finish(imageData(from: urls))
+                case .success(let urls): importImages(imageData(from: urls), to: finish)
                 case .failure(let error): finish(.failure(AttachError(error.localizedDescription)))
                 }
             }
@@ -88,7 +88,7 @@ extension View {
         dropDestination(for: URL.self) { urls, _ in
             guard let beginAttachment else { return false }
             let finish = beginAttachment()
-            finish(imageData(from: urls))
+            importImages(imageData(from: urls), to: finish)
             return true
         }
 #else
@@ -104,16 +104,18 @@ extension View {
 #if os(iOS)
 @MainActor
 func attachImages(from providers: [NSItemProvider], to finish: @escaping AttachmentCompletion) {
-    loadImageProviders(providers) { result in
-        switch result {
-        case .success(let data):
-            Task { finish(await importedImages(data)) }
-        case .failure(let error):
-            finish(.failure(error))
-        }
-    }
+    loadImageProviders(providers) { importImages($0, to: finish) }
 }
 #endif
+
+// importImages attaches what was read, converted by importedImages.
+@MainActor
+func importImages(_ read: Result<[Data], AttachError>, to finish: @escaping AttachmentCompletion) {
+    switch read {
+    case .success(let data): Task { finish(await importedImages(data)) }
+    case .failure(let error): finish(.failure(error))
+    }
+}
 
 // imageData reads files to attach. A URL that is not a file is not an image,
 // and a file that cannot be read refuses the whole attach.

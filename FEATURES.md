@@ -63,8 +63,8 @@ close the browser without stopping the work.
 - Attach images by picker, paste, or drop, up to 10 MiB in a prompt.
   - Preview or remove them, and send them without text.
   - Send PNG, JPEG, GIF, and WebP files as they are. Any other format the
-    browser reads becomes a JPEG: Safari reads HEIC and TIFF, and Chrome
-    doesn't.
+    browser or app reads is converted: Safari and the apps read HEIC and TIFF,
+    and Chrome doesn't.
 - Keep unsent text and images across switches, reconnects, and refused sends.
   - They also outlast reloads and restarts, with a draft's workspace, agent,
     settings, and approval mode.
