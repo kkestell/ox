@@ -15,10 +15,9 @@ const LIMIT: u64 = 10 << 20;
 /// Real pages nest a few dozen deep.
 const DEPTH: usize = 128;
 
-/// What a page has beside its content.
-const FURNITURE: [&str; 11] = [
+/// What a page has beside its content. Not forms, as some sites wrap the whole page in one.
+const FURNITURE: [&str; 10] = [
     "head", "script", "style", "noscript", "template", "svg", "iframe", "nav", "footer", "button",
-    "form",
 ];
 
 /// The part of `text` that starts at `offset`, up to what one call returns, and where the next

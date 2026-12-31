@@ -156,8 +156,8 @@ fn a_search_that_cannot_go_on_says_why() {
 #[test]
 fn html_becomes_markdown_without_its_furniture() {
     let html = "<head><title>T</title></head><nav>Menu</nav><script>run()</script>\
-        <h1>Red</h1><p>See <a href=\"/b\">maple</a>.</p><pre><code>let a;</code></pre>\
-        <footer>Terms</footer>";
+        <form><button>Go</button><h1>Red</h1><p>See <a href=\"/b\">maple</a>.</p>\
+        <pre><code>let a;</code></pre></form><footer>Terms</footer>";
     let output = fetch(page("text/html; charset=utf-8", html), None).unwrap();
     assert_eq!(
         text(output),
