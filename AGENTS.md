@@ -42,6 +42,7 @@ Enforce these, and every rule in this file, statically wherever possible: types,
 9. **Local reasoning.** A reader can understand a module from its code and its dependencies' public contracts alone. No module relies on another's implementation details.
 10. **Correct by construction.** The design rules out invalid states and transitions. Correctness does not depend on every caller remembering a check or a sequence of steps.
 11. **Simplicity.** Choose the simplest design that satisfies the other rules, judged by the code that results and not by the size of the diff.
+12. **Libraries before our own code.** When a high-quality, maintained third-party library does a job, use it instead of writing our own. Look for one before planning code for a protocol, a format or another solved problem, and name it in the plan.
 
 ## Trust boundaries
 
