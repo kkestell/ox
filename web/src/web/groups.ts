@@ -33,6 +33,8 @@ export type Draft = {
   pending: false | "moving" | "starting";
 };
 
+type Sessions = ReadonlyMap<SessionId, SessionSummary>;
+
 /** A session as the sidebar lists it, with its children beneath it. */
 export type SessionNode = {
   session: SessionSummary;
@@ -67,7 +69,7 @@ export function workspaceName({ path, name }: Workspace) {
 /** Where a session works: its family's workspace, and its folder if that is another. */
 export function placeName(
   session: SessionSummary,
-  listed: ReadonlyMap<SessionId, SessionSummary>,
+  listed: Sessions,
   workspaces: readonly Workspace[],
 ) {
   let top = session;
@@ -182,18 +184,35 @@ function active({ session, children }: SessionNode): boolean {
   return (!parked && !session.archived) || children.some(active);
 }
 
+/** Whether a session runs or waits on the user. */
+export function isWorking({ asking, phase }: SessionSummary) {
+  return asking || phase === "opening" || phase === "running";
+}
+
+/** Whether session `id` or a child of its works, which keeps oxd from archiving or deleting it. */
+export function familyWorks(sessions: Sessions, id: SessionId) {
+  return sessions
+    .values()
+    .some(
+      (session) =>
+        (session.id === id || session.parent === id) && isWorking(session),
+    );
+}
+
+/** Whether the parent of session `id` is archived, which keeps oxd from unarchiving it. */
+export function parentArchived(sessions: Sessions, id: SessionId) {
+  const parent = sessions.get(id)?.parent;
+  return parent != null && sessions.get(parent)?.archived === true;
+}
+
 /**
  * Whether a session, or one beneath it, is unread, or is not archived and
  * runs or waits on the user.
  */
 function needsAttention({ session, children }: SessionNode): boolean {
-  const working =
-    session.asking ||
-    session.phase === "opening" ||
-    session.phase === "running";
   return (
     session.unread !== null ||
-    (working && !session.archived) ||
+    (isWorking(session) && !session.archived) ||
     children.some(needsAttention)
   );
 }

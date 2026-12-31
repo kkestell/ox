@@ -13,6 +13,7 @@ import {
   type Draft,
   draftTitle,
   type Group,
+  isWorking,
   type Section,
   type SessionNode,
   sessionTitle,
@@ -23,7 +24,7 @@ import { Menu, type MenuHandle, menuTrigger } from "./Menu";
 import { JobsMark, ProcessesMark } from "./Processes";
 import { unfinished } from "./repositories";
 import { Row } from "./Row";
-import { sessionActions } from "./sessionActions";
+import { useSessionActions } from "./sessionActions";
 import { DraftSpace, StatusDot } from "./SessionMarks";
 import styles from "./Sidebar.module.css";
 import { store, useGroups, usePlace, useStore } from "./store";
@@ -153,7 +154,9 @@ function SessionItem({
   selected: SessionId | null;
 }) {
   const menu = useRef<MenuHandle>(null);
-  const linked = useStore((state) => state.link === "open");
+  // No section leaves out a child that works.
+  const family = [session, ...children.map((child) => child.session)];
+  const actions = useSessionActions(session.id, family.some(isWorking));
   const home = usePlace(group);
   const place = usePlace(session.cwd);
   const own =
@@ -185,11 +188,7 @@ function SessionItem({
         onClick={() => store.navigate({ kind: "session", id })}
         menu={menu}
       />
-      <Menu
-        ref={menu}
-        label={sessionTitle(session)}
-        items={sessionActions(id, archived, linked)}
-      />
+      <Menu ref={menu} label={sessionTitle(session)} items={actions} />
       {children.length > 0 && (
         <ul className={`${styles.list} ${styles.children}`}>
           {children.map((child) => (

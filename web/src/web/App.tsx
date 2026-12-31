@@ -25,7 +25,13 @@ import { EmptyState } from "./EmptyState";
 import { isMarkdown, nameOf, parentOf, relative } from "./files";
 import { FileView, PreviewToggle } from "./FileView";
 import { FilesPanel } from "./FileTree";
-import { folderName, placeName, type Section, sessionTitle } from "./groups";
+import {
+  familyWorks,
+  folderName,
+  placeName,
+  type Section,
+  sessionTitle,
+} from "./groups";
 import { panelWidths } from "./layout";
 import { Menu } from "./Menu";
 import { ProcessesPanel, useSessionProcessCount } from "./Processes";
@@ -33,7 +39,7 @@ import { unmergedText } from "./repositories";
 import { ResizeHandle } from "./ResizeHandle";
 import { type Panel, panels as panelOrder } from "./route";
 import { Segments } from "./Segments";
-import { sessionActions } from "./sessionActions";
+import { useSessionActions } from "./sessionActions";
 import { SettingsDialog } from "./SettingsDialog";
 import { Sidebar } from "./Sidebar";
 import { type State, store, usePlace, useStore } from "./store";
@@ -166,12 +172,11 @@ function SessionButtons({ id }: { id: SessionId }) {
   const phone = useStore((state) => state.onePane);
   const shown = useStore((state) => state.panel);
   const count = useSessionProcessCount(id);
-  const archived = useStore(
-    (state) => state.server?.sessions.get(id)?.archived ?? false,
+  const working = useStore(
+    ({ server }) => server !== null && familyWorks(server.sessions, id),
   );
-  const linked = useStore((state) => state.link === "open");
   const menu = useId();
-  const actions = sessionActions(id, archived, linked);
+  const actions = useSessionActions(id, working);
   const buttons = panelOrder.map((panel) => ({
     id: panel,
     label: panels[panel].name,

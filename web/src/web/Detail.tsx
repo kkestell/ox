@@ -25,6 +25,7 @@ import {
   settingsOf,
 } from "./offer";
 import { Queue } from "./Queue";
+import { useUnarchive } from "./sessionActions";
 import { store, useGroups, useStore } from "./store";
 import { StartingTranscript, Transcript } from "./Transcript";
 import type { Composed } from "./unsent";
@@ -95,6 +96,7 @@ export function SessionDetail({ id }: { id: SessionId }) {
     state.server?.watched?.id === id ? state.server.resets : null,
   );
   const linked = useStore((state) => state.link === "open");
+  const unarchive = useUnarchive(id);
   const composed = useStore((state) => state.composing.get(id));
   // The composer holds it instead, and what was composed comes back after it.
   const edit = useStore((state) => state.editing.get(id));
@@ -144,10 +146,7 @@ export function SessionDetail({ id }: { id: SessionId }) {
     readOnly ? undefined : (files) => change({ images: [...images, ...files] }),
   );
   const composing: Mode = archived
-    ? {
-        kind: "archived",
-        onUnarchive: linked ? () => void store.unarchive(id) : undefined,
-      }
+    ? { kind: "archived", onUnarchive: unarchive }
     : edit
       ? {
           kind: "edit",

@@ -3,8 +3,10 @@ import type { SessionSummary } from "../../src/web/session";
 import {
   type Draft,
   draftTitle,
+  familyWorks,
   type Group,
   groups,
+  parentArchived,
   placeName,
   type Section,
   type SessionNode,
@@ -185,4 +187,24 @@ test("a session's place is its family's workspace, and its folder if that is ano
   expect(placeName(child, listed, at)).toBe("app · app-fix");
   const named = [workspace("/work/app", "The App")];
   expect(placeName(child, listed, named)).toBe("The App · app-fix");
+});
+
+test("a family works while its eldest or a child does, and a child is held by an archived parent", () => {
+  const top = session("top", "/work", 1);
+  const child = { ...session("child", "/work", 2), parent: "top" };
+  const listed = (...sessions: SessionSummary[]) =>
+    new Map(sessions.map((each) => [each.id, each]));
+  const other = { ...session("other", "/work", 3), phase: "running" } as const;
+  expect(familyWorks(listed(top, child, other), "top")).toBeFalse();
+  for (const change of [{ phase: "opening" }, { asking: true }] as const) {
+    const busy = listed(top, { ...child, ...change }, other);
+    expect(familyWorks(busy, "top")).toBeTrue();
+    expect(familyWorks(busy, "child")).toBeTrue();
+  }
+  expect(familyWorks(listed({ ...top, phase: "running" }), "top")).toBeTrue();
+
+  expect(parentArchived(listed(top, child), "child")).toBeFalse();
+  const archived = listed({ ...top, archived: true }, child);
+  expect(parentArchived(archived, "child")).toBeTrue();
+  expect(parentArchived(archived, "top")).toBeFalse();
 });
