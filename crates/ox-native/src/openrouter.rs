@@ -5,7 +5,7 @@ use jiff::Timestamp;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::provider::effort;
+use crate::provider::{EFFORTS, effort};
 use crate::wire::Model;
 
 /// How long ago `OpenRouter` can have added a model, in seconds: half a year. It lists hundreds.
@@ -62,7 +62,9 @@ pub fn models(answer: Value) -> Result<Vec<Model>> {
             Some(reasoning) => (reasoning.supported_efforts, reasoning.default_effort),
             None => (None, None),
         };
-        let efforts = efforts.unwrap_or_default();
+        let mut efforts = efforts.unwrap_or_default();
+        // `OpenRouter` lists the most first.
+        efforts.sort_by_key(|effort| EFFORTS.iter().position(|known| known == effort));
         Model {
             id: model.id,
             name: model.name,
@@ -75,4 +77,18 @@ pub fn models(answer: Value) -> Result<Vec<Model>> {
     let mut models: Vec<_> = models.collect();
     models.sort_by_key(|model| model.name.to_lowercase());
     Ok(models)
+}
+
+#[test]
+fn efforts_go_from_the_least_to_the_most() {
+    let modalities = serde_json::json!({"input_modalities":["text"], "output_modalities":["text"]});
+    let reasoning = serde_json::json!({"supported_efforts":["max", "xhigh", "high", "low", "none"],
+        "default_effort":"high"});
+    let model = serde_json::json!({"id":"lab/one", "name":"One",
+        "created":Timestamp::now().as_second(), "architecture":modalities,
+        "pricing":{"prompt":"0"}, "supported_parameters":["tools"],
+        "endpoints":["/api/v1/responses"], "reasoning":reasoning});
+    let models = models(serde_json::json!({"data":[model]})).unwrap();
+    assert_eq!(models[0].efforts, ["none", "low", "high", "xhigh", "max"]);
+    assert_eq!(models[0].effort, "high");
 }
