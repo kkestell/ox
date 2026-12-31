@@ -22,8 +22,6 @@ export type TextEntry = {
   /** `agent` and `thought` text is Markdown; the rest is plain text. */
   kind: "agent" | "thought" | "notice" | "error";
   text: string;
-  /** Present on one that ends a turn. */
-  ends?: true;
 };
 
 /** What another session said to this one. */
@@ -80,8 +78,7 @@ export type JobEntry = {
  * scheduled jobs until a later one goes well.
  */
 export function lastTurnFailed(entries: readonly Entry[]) {
-  const last = entries.at(-1);
-  return last?.kind === "error" && last.ends === true;
+  return entries.at(-1)?.kind === "error";
 }
 
 /** The end of a turn that completed, which shows nothing. */

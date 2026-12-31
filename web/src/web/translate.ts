@@ -174,10 +174,10 @@ export function entryOf({
     case "Completed":
       return { id, kind: "end" };
     case "Interrupted":
-      return { id, kind: "notice", text: "Interrupted", ends: true };
+      return { id, kind: "notice", text: "Interrupted" };
     case "Truncated":
-      return { id, kind: "notice", text: "Output limit reached", ends: true };
+      return { id, kind: "notice", text: "Output limit reached" };
     default:
-      return { id, kind: "error", text: item.Outcome.Failed, ends: true };
+      return { id, kind: "error", text: item.Outcome.Failed };
   }
 }

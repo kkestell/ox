@@ -331,7 +331,7 @@ cannot message each other.
   whole and with a caption. Open one full size in its own tab. Ox keeps a copy, so
   an image stays when its file changes or goes.
 - Inspect tool calls.
-  - See what each call does and to what, such as “Edit src/main.rs +2 −1”, and
+  - See what each call does and to what, such as “Edit src/main.rs”, and
     whether it is running, waiting for your approval, failed, or cancelled.
     Paths in the session's directory are relative to it.
   - Expand a call to see the code it read or wrote, the diff of an edit, a
