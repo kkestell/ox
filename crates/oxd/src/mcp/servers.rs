@@ -1,22 +1,30 @@
 //! The user's own MCP servers: running them, and offering agents their tools.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fmt::Write as _;
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::Read;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, anyhow, bail, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
+use futures_util::future;
 use ox_protocol::McpServer;
 use ox_shell::SHOWN;
+use rmcp::model::{
+    self, CallToolRequestParams, CallToolResult, ClientCapabilities, ClientConfig, ContentBlock,
+    EmbeddedResource, Implementation, JsonObject, ResourceContents, ToolAnnotations,
+};
+use rmcp::service::{ClientInitializeError, RunningService};
+use rmcp::{RoleClient, ServiceExt};
 use rustix::process::{Pid, Signal, kill_process_group, test_kill_process_group};
-use serde_json::{Value, json};
+use serde_json::json;
+use tokio::process::{ChildStdin, ChildStdout};
+use tokio::time;
 
 /// How long an agent waits for a server to list its tools before it goes on without them. Shorter
 /// than any harness waits for the tool server, or the agent would go without Ox's tools too.
@@ -32,72 +40,16 @@ const LONGEST_NAME: usize = 64;
 /// Bytes of a server's standard error kept to explain why it failed.
 const STDERR_TAIL: usize = 1024;
 
-/// The way to a running server, and to those who wait for its answers.
-struct Link {
-    input: Mutex<ChildStdin>,
-    waiting: Mutex<Waiting>,
-}
-
-struct Waiting {
-    /// The number of the last request.
-    serial: u64,
-    /// Who gets the answer to each request, or none once the server's output has ended.
-    answers: Option<HashMap<u64, Sender<Value>>>,
-}
-
-impl Link {
-    fn send(&self, message: &Value) -> io::Result<()> {
-        writeln!(self.input.lock().unwrap(), "{message}")
-    }
-
-    /// Send a request. Returns its number and the way its answer comes, which closes without one
-    /// if the server ends or the request is cancelled.
-    fn request(&self, method: &str, params: &Value) -> Result<(u64, Receiver<Value>)> {
-        let (sender, answer) = mpsc::channel();
-        let mut waiting = self.waiting.lock().unwrap();
-        waiting.serial += 1;
-        let serial = waiting.serial;
-        let answers = waiting.answers.as_mut().context("the server has ended")?;
-        answers.insert(serial, sender);
-        drop(waiting);
-        self.send(&json!({"jsonrpc":"2.0", "id":serial, "method":method, "params":params}))?;
-        Ok((serial, answer))
-    }
-
-    /// Pass on the answers in `output`, and answer the server's own requests, until it ends.
-    fn read(&self, output: impl BufRead) {
-        for line in output.split(b'\n').map_while(Result::ok) {
-            // Some servers log to their output.
-            let Ok(message) = serde_json::from_slice::<Value>(&line) else {
-                continue;
-            };
-            let id = &message["id"];
-            if message.get("method").is_none() {
-                let mut waiting = self.waiting.lock().unwrap();
-                let answers = waiting.answers.as_mut();
-                let asked = id.as_u64().and_then(|id| answers?.remove(&id));
-                if let Some(asked) = asked {
-                    let _ = asked.send(message);
-                }
-            } else if !id.is_null() {
-                let answer = if message["method"] == "ping" {
-                    json!({"jsonrpc":"2.0", "id":id, "result":{}})
-                } else {
-                    let error = json!({"code":-32601, "message":"Method not found"});
-                    json!({"jsonrpc":"2.0", "id":id, "error":error})
-                };
-                let _ = self.send(&answer);
-            }
-        }
-        self.waiting.lock().unwrap().answers = None;
-    }
-}
-
-/// A tool as its server names it, and as agents get it.
-struct Tool {
+/// A tool of a server that runs.
+pub struct Tool {
+    /// The tool as agents get it.
+    pub offered: model::Tool,
+    /// The tool's name for its server.
     name: String,
-    offered: Value,
+    server: Arc<Client>,
 }
+
+type Client = RunningService<RoleClient, ClientConfig>;
 
 /// What a server said of itself.
 struct Listing {
@@ -109,7 +61,6 @@ struct Listing {
 struct Process {
     leader: Mutex<Child>,
     group: Pid,
-    link: Arc<Link>,
     stderr: Arc<Mutex<Vec<u8>>>,
 }
 
@@ -127,17 +78,9 @@ impl Process {
             .process_group(0)
             .spawn()
             .with_context(|| format!("can’t run {}", server.command))?;
-        let link = Arc::new(Link {
-            input: Mutex::new(leader.stdin.take().expect("spawned with piped stdin")),
-            waiting: Mutex::new(Waiting {
-                serial: 0,
-                answers: Some(HashMap::new()),
-            }),
-        });
-        let output = leader.stdout.take().expect("spawned with piped stdout");
         let mut errors = leader.stderr.take().expect("spawned with piped stderr");
         let stderr = Arc::<Mutex<Vec<u8>>>::default();
-        let (reader, tail) = (Arc::clone(&link), Arc::clone(&stderr));
+        let tail = Arc::clone(&stderr);
         thread::spawn(move || {
             let mut bytes = [0; STDERR_TAIL];
             while let Ok(n @ 1..) = errors.read(&mut bytes) {
@@ -147,52 +90,49 @@ impl Process {
                 tail.drain(..extra);
             }
         });
-        thread::spawn(move || reader.read(BufReader::new(output)));
         Ok(Self {
             group: Pid::from_child(&leader),
             leader: Mutex::new(leader),
-            link,
             stderr,
         })
     }
 
-    /// Have the server introduce itself and list its tools as those of `name`, by `deadline`.
-    fn list(&self, name: &str, deadline: Instant) -> Result<Listing> {
-        let ask = |method, params: &Value| {
-            let (_, answer) = self.link.request(method, params)?;
-            let left = deadline.saturating_duration_since(Instant::now());
-            let answer = answer.recv_timeout(left).map_err(|error| match error {
-                RecvTimeoutError::Timeout => anyhow!("it took too long to answer"),
-                RecvTimeoutError::Disconnected => anyhow!("it exited"),
-            })?;
-            result(answer)
+    /// Have the server introduce itself and list its tools as those of `name`, within `patience`.
+    /// It can be asked once.
+    async fn list(&self, name: &str, patience: Duration) -> Result<Listing, String> {
+        let listing = time::timeout(patience, self.ask(name)).await;
+        let listing = listing.unwrap_or_else(|_| Err(anyhow!("it took too long to answer")));
+        listing.map_err(|error| self.explain(&error))
+    }
+
+    async fn ask(&self, name: &str) -> Result<Listing> {
+        let (output, input) = {
+            let mut leader = self.leader.lock().unwrap();
+            let output = leader.stdout.take().expect("spawned with piped stdout");
+            let input = leader.stdin.take().expect("spawned with piped stdin");
+            (ChildStdout::from_std(output)?, ChildStdin::from_std(input)?)
         };
-        let client = json!({"name":"ox", "version":env!("CARGO_PKG_VERSION")});
-        let hello = json!({"protocolVersion":"2025-11-25", "capabilities":{}, "clientInfo":client});
-        let hello = ask("initialize", &hello)?;
-        let ready = json!({"jsonrpc":"2.0", "method":"notifications/initialized"});
-        self.link.send(&ready)?;
-        let mut tools = Vec::new();
-        let mut params = json!({});
-        loop {
-            let mut page = ask("tools/list", &params)?;
-            let Value::Array(listed) = page["tools"].take() else {
-                bail!("it listed no tools");
-            };
-            tools.extend(listed.into_iter().filter_map(|tool| offer(name, tool)));
-            let next = page["nextCursor"].take();
-            if next.is_null() {
-                break;
-            }
-            params = json!({"cursor":next});
-        }
+        let ox = Implementation::new("ox", env!("CARGO_PKG_VERSION"));
+        let client = ClientConfig::new(ClientCapabilities::default(), ox);
+        let server = client.serve((output, input)).await;
+        let server = Arc::new(server.map_err(|error| match error {
+            ClientInitializeError::ConnectionClosed(_) => anyhow!("it exited"),
+            error => error.into(),
+        })?);
         // Providers refuse two tools of one name.
         let mut names = HashSet::new();
-        tools.retain(|tool| names.insert(tool.offered["name"].to_string()));
-        let instructions = hello["instructions"].as_str().map(Into::into);
+        let tools = server.list_all_tools().await?.into_iter().map(|tool| Tool {
+            name: tool.name.to_string(),
+            offered: offer(name, tool),
+            server: Arc::clone(&server),
+        });
         Ok(Listing {
-            tools,
-            instructions,
+            tools: tools
+                .filter(|tool| names.insert(tool.offered.name.clone()))
+                .collect(),
+            instructions: server
+                .peer_info()
+                .and_then(|info| info.instructions.clone()),
         })
     }
 
@@ -224,40 +164,25 @@ fn end<'a>(processes: impl Iterator<Item = &'a Process> + Clone) {
     }
 }
 
-/// The result in `answer`, or the error it is.
-fn result(mut answer: Value) -> Result<Value> {
-    if let Some(error) = answer.get("error") {
-        let message = error["message"].as_str();
-        bail!("{}", message.unwrap_or("the server refused"));
-    }
-    Ok(answer["result"].take())
-}
-
-/// `tool` of the server `server` as agents get it, if it has a name.
-fn offer(server: &str, mut tool: Value) -> Option<Tool> {
-    let name = tool["name"].as_str()?.to_owned();
+/// `tool` of the server `server` as agents get it.
+fn offer(server: &str, tool: model::Tool) -> model::Tool {
     let allowed = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
-    let known = format!("{server}__{name}");
-    let known: String = known
+    let known: String = format!("{server}__{}", tool.name)
         .chars()
         .map(|c| if allowed(c) { c } else { '_' })
         .take(LONGEST_NAME)
         .collect();
     // Providers refuse every request with a schema that isn't of an object with properties, or that
     // combines others at the top. The server checks the arguments itself.
-    let mut schema = match tool["inputSchema"].take() {
-        Value::Object(schema) => schema,
-        _ => serde_json::Map::new(),
-    };
+    let mut schema = Arc::unwrap_or_clone(tool.input_schema);
     schema.insert("type".into(), "object".into());
     schema.entry("properties").or_insert_with(|| json!({}));
     for combined in ["oneOf", "anyOf", "allOf", "not", "enum"] {
         schema.remove(combined);
     }
-    let reads = tool["annotations"]["readOnlyHint"] == true;
-    let offered = json!({"name":known, "description":tool["description"].as_str().unwrap_or(""),
-        "inputSchema":schema, "annotations":{"readOnlyHint":reads}});
-    Some(Tool { name, offered })
+    let reads = tool.annotations.and_then(|hints| hints.read_only_hint);
+    model::Tool::new(known, tool.description.unwrap_or_default(), schema)
+        .with_annotations(ToolAnnotations::new().read_only(reads == Some(true)))
 }
 
 /// `text` without the middle of a long one.
@@ -272,99 +197,52 @@ fn cut(text: String) -> String {
 }
 
 /// What the agent gets of `result`, a call's: its text in one part, then its images.
-fn content(mut result: Value) -> Result<Vec<Value>> {
-    let blocks = match result["content"].take() {
-        Value::Array(blocks) => blocks,
-        _ => Vec::new(),
-    };
-    let (images, others): (Vec<_>, Vec<_>) =
-        (blocks.into_iter()).partition(|block| block["type"] == "image");
-    let texts = others.iter().map(|block| {
-        let (text, resource) = (&block["text"], &block["resource"]["text"]);
-        match (block["type"].as_str(), text.as_str().or(resource.as_str())) {
-            (Some("text" | "resource"), Some(text)) => text.into(),
-            (Some("resource_link"), _) => format!("[Resource: {}]", block["uri"]),
-            (kind, _) => format!("[Ox leaves out this {}]", kind.unwrap_or("part")),
+fn content(result: CallToolResult) -> Result<Vec<ContentBlock>> {
+    let mut texts = Vec::new();
+    let mut images = Vec::new();
+    for block in result.content {
+        match block {
+            ContentBlock::Image(_) => images.push(block),
+            ContentBlock::Text(part) => texts.push(part.text),
+            ContentBlock::Resource(EmbeddedResource {
+                resource: ResourceContents::TextResourceContents { text, .. },
+                ..
+            }) => texts.push(text),
+            ContentBlock::ResourceLink(link) => texts.push(format!("[Resource: {}]", link.uri)),
+            ContentBlock::Audio(_) => texts.push("[Ox leaves out this audio]".into()),
+            _ => texts.push("[Ox leaves out this resource]".into()),
         }
-    });
-    let mut text = texts.collect::<Vec<String>>().join("\n");
+    }
+    let mut text = texts.join("\n");
     if text.is_empty() && images.is_empty() {
-        let structured = &result["structuredContent"];
-        text = if structured.is_null() {
-            "The tool returned nothing.".into()
-        } else {
-            structured.to_string()
-        };
+        text = (result.structured_content).map_or_else(
+            || "The tool returned nothing.".into(),
+            |structured| structured.to_string(),
+        );
     }
     let text = cut(text);
-    ensure!(result["isError"] != true, "{text}");
-    let text = (!text.is_empty()).then(|| json!({"type":"text", "text":text}));
+    ensure!(result.is_error != Some(true), "{text}");
+    let text = (!text.is_empty()).then(|| ContentBlock::text(text));
     Ok(text.into_iter().chain(images).collect())
+}
+
+impl Tool {
+    /// Have the server carry out a call with `arguments`, and tell it if this is dropped first.
+    pub async fn call(&self, arguments: JsonObject) -> Result<Vec<ContentBlock>> {
+        let call = CallToolRequestParams::new(self.name.clone()).with_arguments(arguments);
+        content(self.server.call_tool(call).await?)
+    }
 }
 
 /// One of the servers for an agent.
 struct Server {
     name: String,
     process: Result<Process, String>,
-    /// What it said of itself or why it didn't, once it was asked.
-    listing: OnceLock<Result<Listing, String>>,
-}
-
-impl Server {
-    fn listing(&self) -> Result<&Listing, &str> {
-        let listing = self.listing.get_or_init(|| {
-            let process = self.process.as_ref().map_err(Clone::clone)?;
-            let listing = process.list(&self.name, Instant::now() + PATIENCE);
-            listing.map_err(|error| process.explain(&error))
-        });
-        listing.as_ref().map_err(String::as_str)
-    }
-}
-
-/// A call of a tool, on its way to its server.
-pub struct Call<'a> {
-    link: &'a Link,
-    /// The tool's name for its server.
-    name: &'a str,
-}
-
-/// A call its server has.
-pub struct Called<'a> {
-    link: &'a Link,
-    serial: u64,
-}
-
-impl<'a> Call<'a> {
-    /// Give the server the call with `arguments`. Returns how to cancel it, and its answer to come.
-    pub fn send(&self, arguments: &Value) -> Result<(Called<'a>, Receiver<Value>)> {
-        let params = json!({"name":self.name, "arguments":arguments});
-        let (serial, answer) = self.link.request("tools/call", &params)?;
-        let link = self.link;
-        Ok((Called { link, serial }, answer))
-    }
-}
-
-impl Called<'_> {
-    /// Tell the server that no one waits for the call, and end the wait.
-    pub fn cancel(&self) {
-        let params = json!({"requestId":self.serial, "reason":"The user stopped the turn."});
-        let cancel = json!({"jsonrpc":"2.0", "method":"notifications/cancelled", "params":params});
-        let _ = self.link.send(&cancel);
-        let mut waiting = self.link.waiting.lock().unwrap();
-        waiting.answers.as_mut().map(|all| all.remove(&self.serial));
-    }
-}
-
-/// What the agent gets of the `answer` to a call, once it comes.
-pub fn answered(answer: &Receiver<Value>) -> Result<Vec<Value>> {
-    content(result(
-        answer.recv().context("the server ended or the turn did")?,
-    )?)
 }
 
 /// The servers for one agent, each of which runs until [`stop`](Self::stop).
-#[derive(Default)]
-pub struct Servers(Vec<Server>);
+#[derive(Clone)]
+pub struct Servers(Arc<[Server]>);
 
 impl Servers {
     /// Start `servers` in `directory`, finding programs in `path`.
@@ -372,28 +250,22 @@ impl Servers {
         let servers = servers.iter().map(|server| Server {
             name: server.name.as_str().into(),
             process: Process::start(server, path, directory).map_err(|error| format!("{error:#}")),
-            listing: OnceLock::new(),
         });
         Self(servers.collect())
     }
 
-    /// Wait for each server to list its tools or fail to.
-    fn wait(&self) {
-        thread::scope(|scope| {
-            for server in &self.0 {
-                scope.spawn(|| server.listing().is_ok());
-            }
-        });
-    }
-
-    /// What the agent must know of the servers.
-    pub fn instructions(&self) -> String {
-        self.wait();
+    /// Wait for each server to list its tools or fail to. Gives what the agent must know of the
+    /// servers, and the tools of those that run. They can be asked once.
+    pub async fn list(&self) -> (String, Vec<Tool>) {
+        let listings = future::join_all(self.0.iter().map(async |server| {
+            let process = server.process.as_ref().map_err(Clone::clone)?;
+            process.list(&server.name, PATIENCE).await
+        }));
         let mut failed = String::new();
         let mut said = String::new();
-        for server in &self.0 {
-            let name = &server.name;
-            match server.listing() {
+        let mut tools = Vec::new();
+        for (Server { name, .. }, listing) in self.0.iter().zip(listings.await) {
+            match listing {
                 Err(error) => {
                     let _ = write!(
                         failed,
@@ -401,49 +273,23 @@ impl Servers {
                             tools. If you need them, tell the user why: {error}"
                     );
                 }
-                Ok(Listing {
-                    instructions: Some(text),
-                    ..
-                }) => {
-                    let _ = write!(
-                        said,
-                        "\n\nThe MCP server {name}, whose tools begin with {name}__, says:\n{text}"
-                    );
+                Ok(listing) => {
+                    if let Some(text) = listing.instructions {
+                        let _ = write!(
+                            said,
+                            "\n\nThe MCP server {name}, whose tools begin with {name}__, \
+                                says:\n{text}"
+                        );
+                    }
+                    tools.extend(listing.tools);
                 }
-                Ok(_) => {}
             }
         }
         // A harness can cut long instructions.
-        failed + &said
+        (failed + &said, tools)
     }
 
-    /// The tools of every server that runs.
-    pub fn tools(&self) -> Vec<Value> {
-        self.wait();
-        let listings = self.0.iter().filter_map(|server| server.listing().ok());
-        let tools = listings.flat_map(|listing| &listing.tools);
-        tools.map(|tool| tool.offered.clone()).collect()
-    }
-
-    /// A call of the tool that the agent knows by `name`, if a server's.
-    pub fn call(&self, name: &str) -> Option<Result<Call<'_>>> {
-        let (server, _) = name.split_once("__")?;
-        let server = self.0.iter().find(|running| running.name == server)?;
-        let call = || {
-            let listing = server.listing().map_err(|error| anyhow!("{error}"))?;
-            let mut tools = listing.tools.iter();
-            let tool = tools.find(|tool| tool.offered["name"] == name);
-            let tool = tool.with_context(|| format!("no tool {name}"))?;
-            let process = server.process.as_ref().expect("a server that lists runs");
-            Ok(Call {
-                link: &process.link,
-                name: &tool.name,
-            })
-        };
-        Some(call())
-    }
-
-    /// End every server, which ends the waits for them.
+    /// End every server, which ends the calls they have.
     pub fn stop(&self) {
         end((self.0.iter()).filter_map(|server| server.process.as_ref().ok()));
     }
@@ -452,28 +298,26 @@ impl Servers {
 /// Check that `server` starts in `directory`, finding programs in `path`, and lists its tools.
 pub fn check(server: &McpServer, path: &OsStr, directory: &Path) -> Result<()> {
     let process = Process::start(server, path, directory)?;
-    let listing = process.list(server.name.as_str(), Instant::now() + FIRST_PATIENCE);
+    let listing = super::runtime()?.block_on(process.list(server.name.as_str(), FIRST_PATIENCE));
     end([&process].into_iter());
-    match listing {
-        Ok(_) => Ok(()),
-        Err(error) => bail!("{}", process.explain(&error)),
-    }
+    listing.map(drop).map_err(anyhow::Error::msg)
 }
 
 #[test]
 fn a_tool_is_offered_as_every_provider_takes_it() {
-    let tool = json!({"name":"files/read.all", "inputSchema":{"anyOf":[], "required":["path"]}});
-    let Tool { name, offered } = offer("disk", tool).unwrap();
-    assert_eq!(name, "files/read.all");
-    assert_eq!(offered["name"], "disk__files_read_all");
+    let tool = |name: &str, schema| model::Tool::new(name.to_owned(), "", model::object(schema));
+    let schema = json!({"anyOf":[], "required":["path"]});
+    let offered = offer("disk", tool("files/read.all", schema));
+    assert_eq!(offered.name, "disk__files_read_all");
     let schema = json!({"type":"object", "properties":{}, "required":["path"]});
-    assert_eq!(offered["inputSchema"], schema);
-    let long = offer("disk", json!({"name":"x".repeat(100)})).unwrap();
-    assert_eq!(long.offered["name"].as_str().unwrap().len(), LONGEST_NAME);
+    assert_eq!(offered.schema_as_json_value(), schema);
+    let long = offer("disk", tool(&"x".repeat(100), json!({})));
+    assert_eq!(long.name.len(), LONGEST_NAME);
 }
 
 #[test]
 fn a_result_reaches_the_agent_as_one_text_and_its_images() {
+    let content = |result| content(serde_json::from_value(result).unwrap());
     let image = json!({"type":"image", "data":"iVBORw0KGgo=", "mimeType":"image/png"});
     let both = json!({"content":[
         {"type":"text", "text":"one"},
@@ -481,12 +325,12 @@ fn a_result_reaches_the_agent_as_one_text_and_its_images() {
         {"type":"resource", "resource":{"uri":"a:b", "text":"two"}},
     ]});
     let one = json!({"type":"text", "text":"one\ntwo"});
-    assert_eq!(content(both).unwrap(), [one, image]);
-    let text = |result| content(result).unwrap()[0]["text"].clone();
+    assert_eq!(json!(content(both).unwrap()), json!([one, image]));
+    let text = |result| content(result).unwrap()[0].as_text().unwrap().text.clone();
     assert_eq!(text(json!({"structuredContent":{"a":1}})), r#"{"a":1}"#);
     let long = "é".repeat(SHOWN + 1);
     let long = text(json!({"content":[{"type":"text", "text":long}]}));
-    assert!(long.as_str().unwrap().contains("\n[2 bytes left out."));
+    assert!(long.contains("\n[2 bytes left out."));
     let failed = json!({"content":[{"type":"text", "text":"no"}], "isError":true});
     assert_eq!(content(failed).unwrap_err().to_string(), "no");
 }

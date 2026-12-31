@@ -107,8 +107,10 @@ fn a_turn_runs_the_models_calls_and_gives_it_their_results() {
     let calls = inputs(&request, "function_call");
     assert!(calls.iter().all(|call| call.get("id").is_none()));
     let outputs = inputs(&request, "function_call_output");
-    let ids: Vec<_> = outputs.iter().map(|output| &output["call_id"]).collect();
-    assert_eq!(ids, ["b", "a", "c"]);
+    let mut ids: Vec<_> = outputs.iter().map(|output| &output["call_id"]).collect();
+    // The looks end in either order.
+    ids[..2].sort_by_key(|id| id.as_str());
+    assert_eq!(ids, ["a", "b", "c"]);
     fake.answer("Done.");
     assert_eq!(session.finish(), Outcome::Completed);
 
@@ -162,14 +164,11 @@ fn a_steer_reaches_the_model_before_the_turn_ends() {
     assert_eq!(session.taken, [7]);
 }
 
-/// The cancellation that the tool server with its files in `home` hears of.
-fn cancelled(home: &Path) -> Value {
+/// Waits for the tool server with its files in `home` to make the file `name`.
+fn made(home: &Path, name: &str) {
     let deadline = Instant::now() + Duration::from_secs(60);
-    loop {
-        if let Ok(line) = fs::read(home.join("cancelled")) {
-            return serde_json::from_slice(&line).unwrap();
-        }
-        assert!(Instant::now() < deadline, "no cancellation came");
+    while !home.join(name).exists() {
+        assert!(Instant::now() < deadline, "{name} never came");
         thread::sleep(Duration::from_millis(10));
     }
 }
@@ -186,12 +185,10 @@ fn an_interrupted_turn_stays_in_the_conversation() {
     // This tool never answers.
     fake.item(&call("a", "hang", "{}"));
     fake.complete(10);
-    session.until(|change| matches!(change, Change::ToolStarted(_)));
+    made(home.path(), "hanging");
     session.interrupt();
     assert_eq!(session.finish(), Outcome::Interrupted);
-    // The first call, after two requests that aren't.
-    let cancelled = cancelled(home.path());
-    assert_eq!(cancelled["params"], json!({"requestId":3}));
+    made(home.path(), "cancelled");
 
     session.prompt("Again");
     let request = fake.request();
@@ -327,8 +324,10 @@ fn each_image_a_tool_returns_comes_with_what_its_call_said() {
     let [.., first, second, one, two] = &**input else {
         panic!("{input:?}")
     };
-    // The calls ended in the other order.
-    assert_eq!([&first["call_id"], &second["call_id"]], ["b", "a"]);
+    // The calls end in either order.
+    let mut ids = [first, second].map(|output| output["call_id"].as_str().unwrap());
+    ids.sort_unstable();
+    assert_eq!(ids, ["a", "b"]);
     for (output, message) in [(first, one), (second, two)] {
         let said = output["output"].as_str().unwrap();
         let url = format!("data:image/png;base64,{said}");

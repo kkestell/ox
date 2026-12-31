@@ -185,9 +185,13 @@ class Agent:
         """The result of a request of the tool server, taking the commands that come meanwhile."""
         server = subprocess.Popen(self.server, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         answers = queue.Queue()
-        threading.Thread(target=lambda: answers.put(server.stdout.readline()), daemon=True).start()
+        # The answer comes after that to the introduction.
+        listen = lambda: answers.put([server.stdout.readline() for _ in range(2)][1])
+        threading.Thread(target=listen, daemon=True).start()
+        hello = dict(protocolVersion="2025-11-25", capabilities={}, clientInfo=dict(name="agent", version="1"))
         try:
-            server.stdin.write(json.dumps(dict(jsonrpc="2.0", id=1, method=method, params=params)) + "\n")
+            for id, (asked, given) in enumerate([("initialize", hello), (method, params)]):
+                server.stdin.write(json.dumps(dict(jsonrpc="2.0", id=id, method=asked, params=given)) + "\n")
             server.stdin.flush()
             while answers.empty():
                 self.pause(0.02)

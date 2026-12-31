@@ -1,13 +1,20 @@
 //! Ox's tools, which a child process serves over MCP.
 
 use std::collections::HashSet;
-use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
-use std::process::{Child, ChildStdin, Command, Stdio};
-use std::thread;
+use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
+use rmcp::model::{
+    CallToolRequestParams, CallToolResult, ClientCapabilities, ClientConfig, ContentBlock,
+    Implementation, JsonObject, MetaObject, Tool,
+};
+use rmcp::{Peer, RoleClient, ServiceError, ServiceExt};
 use serde_json::{Value, json};
+use tokio::process::{ChildStdin, ChildStdout};
+use tokio::runtime::{Builder, Runtime};
+use tokio::task::JoinSet;
 
 use crate::wire::Picture;
 
@@ -24,19 +31,24 @@ pub struct Called {
     pub failed: bool,
 }
 
+type Ended = Arc<dyn Fn(Option<Called>) + Send + Sync>;
+
 /// The tool server.
-#[derive(Debug)]
 pub struct Tools {
     server: Child,
-    input: ChildStdin,
-    /// The number of the last request.
+    peer: Peer<RoleClient>,
+    ended: Ended,
+    /// The number of the last call.
     serial: u64,
+    /// The calls under way, each of which the server hears is cancelled if it is dropped.
+    calls: JoinSet<()>,
     /// The tools, as requests to a model name them.
     pub list: Vec<Value>,
     /// The names of those that change nothing, so they can run side by side.
     reading: HashSet<String>,
     /// What the model must know to use them.
     pub instructions: String,
+    runtime: Runtime,
 }
 
 impl Tools {
@@ -45,54 +57,52 @@ impl Tools {
     pub fn start(
         program: &Path,
         args: &[String],
-        ended: impl Fn(Option<Called>) + Send + 'static,
+        ended: impl Fn(Option<Called>) + Send + Sync + 'static,
     ) -> Result<Self> {
         let mut server = (Command::new(program).args(args))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
             .context("starting the tool server")?;
-        let mut input = server.stdin.take().expect("spawned with piped stdin");
+        let input = server.stdin.take().expect("spawned with piped stdin");
         let output = server.stdout.take().expect("spawned with piped stdout");
-        let mut answers = BufReader::new(output).lines();
-        let client = json!({"name":"ox", "version":env!("CARGO_PKG_VERSION")});
-        let hello = json!({"protocolVersion":"2025-11-25", "capabilities":{}, "clientInfo":client});
-        for message in [
-            json!({"jsonrpc":"2.0", "id":1, "method":"initialize", "params":hello}),
-            json!({"jsonrpc":"2.0", "method":"notifications/initialized"}),
-            json!({"jsonrpc":"2.0", "id":2, "method":"tools/list"}),
-        ] {
-            writeln!(input, "{message}")?;
-        }
-        let mut answer = || -> Result<Value> {
-            let line = answers.next().context("the tool server ended")??;
-            Ok(serde_json::from_str(&line)?)
+        let runtime = Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()?;
+        let ox = Implementation::new("ox", env!("CARGO_PKG_VERSION"));
+        let client = ClientConfig::new(ClientCapabilities::default(), ox);
+        let (client, tools) = runtime.block_on(async {
+            let pipes = (ChildStdout::from_std(output)?, ChildStdin::from_std(input)?);
+            let client = client.serve(pipes).await?;
+            let tools = client.list_all_tools().await?;
+            anyhow::Ok((client, tools))
+        })?;
+        let hello = client.peer_info().context("the tool server said nothing")?;
+        let reads = |tool: &&Tool| {
+            let hints = tool.annotations.as_ref();
+            hints.is_some_and(|hints| hints.read_only_hint == Some(true))
         };
-        let (mut hello, mut tools) = (answer()?, answer()?);
-        let Value::Array(tools) = tools["result"]["tools"].take() else {
-            bail!("the tool server listed no tools: {tools}");
-        };
-        let reading = tools
-            .iter()
-            .filter(|tool| tool["annotations"]["readOnlyHint"] == true);
-        let reading = reading.filter_map(|tool| Some(tool["name"].as_str()?.to_owned()));
         let list = tools.iter().map(|tool| {
-            json!({"type":"function", "name":tool["name"], "description":tool["description"],
-                "parameters":tool["inputSchema"], "strict":false})
+            json!({"type":"function", "name":tool.name, "description":tool.description,
+                "parameters":tool.input_schema, "strict":false})
         });
+        let ended: Ended = Arc::new(ended);
         let tools = Self {
             server,
-            input,
-            serial: 2,
-            reading: reading.collect(),
+            peer: client.peer().clone(),
+            ended: Arc::clone(&ended),
+            serial: 0,
+            calls: JoinSet::new(),
+            reading: (tools.iter().filter(reads))
+                .map(|tool| tool.name.to_string())
+                .collect(),
             list: list.collect(),
-            instructions: serde_json::from_value(hello["result"]["instructions"].take())?,
+            instructions: hello.instructions.clone().unwrap_or_default(),
+            runtime,
         };
-        thread::spawn(move || {
-            for line in answers.map_while(Result::ok) {
-                let answer: Value = serde_json::from_str(&line).unwrap_or_default();
-                ended(answer["id"].as_u64().map(|serial| called(serial, &answer)));
-            }
+        tools.runtime.spawn(async move {
+            let _ = client.waiting().await;
             ended(None);
         });
         Ok(tools)
@@ -104,20 +114,29 @@ impl Tools {
     }
 
     /// Begin the call `id` of the tool `name`. Gives its number.
-    pub fn call(&mut self, id: &str, name: &str, arguments: &Value) -> Result<u64> {
+    pub fn call(&mut self, id: &str, name: &str, arguments: JsonObject) -> u64 {
         self.serial += 1;
-        let params = json!({"name":name, "arguments":arguments, "_meta":{CALL_ID:id}});
-        let call = json!({"jsonrpc":"2.0", "id":self.serial, "method":"tools/call",
-            "params":params});
-        writeln!(self.input, "{call}").context("calling a tool")?;
-        Ok(self.serial)
+        let serial = self.serial;
+        let mut call = CallToolRequestParams::new(name.to_owned()).with_arguments(arguments);
+        let id = MetaObject(JsonObject::from_iter([(CALL_ID.into(), id.into())]));
+        call.meta = Some(id.into());
+        let (peer, ended) = (self.peer.clone(), Arc::clone(&self.ended));
+        let call = async move {
+            match peer.call_tool(call).await {
+                // Told of once, for all calls.
+                Err(ServiceError::TransportClosed) => {}
+                answer => ended(Some(called(serial, answer))),
+            }
+        };
+        // Forgets the calls that ended.
+        while self.calls.try_join_next().is_some() {}
+        self.calls.spawn_on(call, self.runtime.handle());
+        serial
     }
 
-    /// Tell the server that no one waits for the call it was given as number `serial`.
-    pub fn cancel(&mut self, serial: u64) -> Result<()> {
-        let cancel = json!({"jsonrpc":"2.0", "method":"notifications/cancelled",
-            "params":{"requestId":serial}});
-        writeln!(self.input, "{cancel}").context("cancelling a tool call")
+    /// Tell the server that no one waits for the calls under way.
+    pub fn cancel(&mut self) {
+        self.calls.abort_all();
     }
 }
 
@@ -128,23 +147,35 @@ impl Drop for Tools {
     }
 }
 
-fn called(serial: u64, answer: &Value) -> Called {
-    let result = &answer["result"];
-    let blocks = || result["content"].as_array().into_iter().flatten();
-    let texts: Vec<_> = blocks()
-        .filter_map(|block| block["text"].as_str())
-        .collect();
-    let images = blocks().filter_map(|block| {
-        Some(Picture {
-            media_type: serde_json::from_value(block["mimeType"].clone()).ok()?,
-            base64: block["data"].as_str()?.into(),
-        })
-    });
-    let refused = answer["error"]["message"].as_str();
-    Called {
+fn called(serial: u64, answer: Result<CallToolResult, ServiceError>) -> Called {
+    let mut called = Called {
         serial,
-        text: refused.map_or_else(|| texts.join("\n"), Into::into),
-        images: images.collect(),
-        failed: refused.is_some() || result["isError"] == true,
+        text: String::new(),
+        images: Vec::new(),
+        failed: true,
+    };
+    match answer {
+        Ok(result) => {
+            called.failed = result.is_error == Some(true);
+            let mut texts = Vec::new();
+            for block in result.content {
+                match block {
+                    ContentBlock::Text(part) => texts.push(part.text),
+                    ContentBlock::Image(image) => {
+                        // Ox gives only images of the types it knows.
+                        if let Ok(media_type) = serde_json::from_value(image.mime_type.into()) {
+                            called.images.push(Picture {
+                                media_type,
+                                base64: image.data,
+                            });
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            called.text = texts.join("\n");
+        }
+        Err(error) => called.text = error.to_string(),
     }
+    called
 }

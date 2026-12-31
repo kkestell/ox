@@ -82,9 +82,18 @@ impl Tools {
         serde_json::from_str(&line).unwrap()
     }
 
-    fn ask(&mut self, method: &str) -> Value {
-        self.send(&json!({"jsonrpc":"2.0", "id":1, "method":method, "params":{}}));
+    fn ask(&mut self, method: &str, params: &Value) -> Value {
+        self.send(&json!({"jsonrpc":"2.0", "id":1, "method":method, "params":params}));
         self.receive()["result"].take()
+    }
+
+    /// Introduces an agent. Gives the instructions it gets.
+    fn greet(&mut self) -> String {
+        let hello = json!({"protocolVersion":"2025-11-25", "capabilities":{},
+            "clientInfo":{"name":"agent", "version":"1"}});
+        let hello = self.ask("initialize", &hello);
+        self.send(&json!({"jsonrpc":"2.0", "method":"notifications/initialized"}));
+        hello["instructions"].as_str().unwrap().into()
     }
 
     /// Calls `tool` as the call `call_<tool>`, whose answer `receive` gives.
@@ -96,7 +105,7 @@ impl Tools {
 
     /// The names of the tools that aren't Ox's.
     fn others(&mut self) -> Vec<String> {
-        let tools = self.ask("tools/list")["tools"].take();
+        let tools = self.ask("tools/list", &json!({}))["tools"].take();
         let names = tools.as_array().unwrap().iter().map(|tool| &tool["name"]);
         let names = names.map(|name| name.as_str().unwrap().to_owned());
         names.filter(|name| name.contains("__")).collect()
@@ -176,8 +185,7 @@ fn an_agent_calls_the_tools_of_a_server_that_is_on_with_leave() {
     save(&paths, None, probe("probe", Some("red"))).unwrap();
     let mut agent = Agent::working(&paths, ApprovalMode::Manual);
     let mut tools = Tools::start(&paths);
-    let hello = tools.ask("initialize");
-    let instructions = hello["instructions"].as_str().unwrap();
+    let instructions = tools.greet();
     assert!(instructions.ends_with("Say it softly."), "{instructions}");
     assert_eq!(tools.others(), ["probe__say_it", "probe__wait"]);
 
@@ -199,7 +207,7 @@ fn an_agent_calls_the_tools_of_a_server_that_is_on_with_leave() {
         assert_eq!((&result["isError"], text(&result)), (&json!(failed), said));
     }
 
-    // A call whose turn the user stops ends, and its server hears of it.
+    // The server hears of a call whose turn the user stops.
     let yolo = RequestBody::SetApprovalMode {
         session: agent.id,
         mode: ApprovalMode::Yolo,
@@ -213,7 +221,6 @@ fn an_agent_calls_the_tools_of_a_server_that_is_on_with_leave() {
     made("mcp-waiting");
     tools.send(&json!({"jsonrpc":"2.0", "method":"notifications/cancelled",
         "params":{"requestId":7}}));
-    assert_eq!(tools.receive()["result"]["isError"], true);
     made("mcp-cancelled");
 
     // The server ends with the agent's tool server.
@@ -232,8 +239,7 @@ fn an_agent_goes_on_without_a_server_that_fails_and_hears_why() {
     fs::write(paths.state().join("mcp-broken"), "").unwrap();
     let _agent = Agent::working(&paths, ApprovalMode::Yolo);
     let mut tools = Tools::start(&paths);
-    let hello = tools.ask("initialize");
-    let instructions = hello["instructions"].as_str().unwrap();
+    let instructions = tools.greet();
     assert!(instructions.contains("no luck today"), "{instructions}");
     assert_eq!(tools.others(), [""; 0]);
     tools.call("read", &json!({"path":"tools"}));

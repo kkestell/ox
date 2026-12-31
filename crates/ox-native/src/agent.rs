@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use ox_harness::{Outcome, Usage};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::conversation::{self, Answer, Conversation, Entry};
 use crate::provider::{Addresses, Provider, Providers};
@@ -77,7 +77,7 @@ struct Call {
     /// Its ID for the model.
     provided: String,
     name: String,
-    arguments: Result<Value, String>,
+    arguments: Result<Map<String, Value>, String>,
 }
 
 struct Agent<W> {
@@ -405,7 +405,7 @@ impl<W: Write> Agent<W> {
             self.tell(&Event::Call {
                 id: id.clone(),
                 name: name.clone(),
-                arguments: arguments.clone().unwrap_or_default(),
+                arguments: arguments.clone().unwrap_or_default().into(),
             })?;
         }
         let side_by_side =
@@ -417,11 +417,11 @@ impl<W: Write> Agent<W> {
                 match &call.arguments {
                     Ok(arguments) => {
                         self.tell(&Event::CallStarted(call.id.clone()))?;
-                        let serial = self.tools.call(&call.id, &call.name, arguments)?;
+                        let serial = self.tools.call(&call.id, &call.name, arguments.clone());
                         running.insert(serial, call);
                     }
                     Err(error) => {
-                        let error = format!("The arguments are not JSON: {error}");
+                        let error = format!("The arguments are not a JSON object: {error}");
                         self.ended(call, error, Vec::new(), true)?;
                     }
                 }
@@ -430,9 +430,7 @@ impl<W: Write> Agent<W> {
                 let input = match self.next() {
                     Ok(input) => input,
                     Err(stop) => {
-                        for &serial in running.keys() {
-                            self.tools.cancel(serial)?;
-                        }
+                        self.tools.cancel();
                         return Err(stop);
                     }
                 };

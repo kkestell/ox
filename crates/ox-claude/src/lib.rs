@@ -13,7 +13,7 @@ use ox_harness::{
     ToolStatus, Usage, UsageLimit,
 };
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 /// Ox's ID for Claude Code, also the name of its directory.
 pub const ID: &str = "claude";
@@ -278,11 +278,11 @@ pub fn listed(line: &str) -> Result<Option<Vec<Model>>> {
     models(reply).map(Some)
 }
 
-/// The ID of the call that Claude makes with the MCP request `params`, if Claude made them.
+/// The ID of the call that Claude makes with an MCP request with the metadata `meta`, if
+/// Claude made it.
 #[must_use]
-pub fn call_id(params: &Value) -> Option<String> {
-    let id = params["_meta"]["claudecode/toolUseId"].as_str();
-    id.map(Into::into)
+pub fn call_id(meta: &Map<String, Value>) -> Option<String> {
+    Some(meta.get("claudecode/toolUseId")?.as_str()?.into())
 }
 
 fn record(line: &str) -> Result<Value> {

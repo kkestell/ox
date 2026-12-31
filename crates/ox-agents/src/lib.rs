@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use ox_claude::Claude;
 use ox_harness::{Change, ImageData, Item, Launch, Model, Phase, Provider, ToolServer};
 use ox_native::Native;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 /// Every sign-in this build offers, with the harness that owns it.
 pub fn providers() -> impl Iterator<Item = (Harness, Provider)> {
@@ -45,14 +45,14 @@ fn provider_ids_are_unique_across_harnesses() {
     }
 }
 
-/// The ID of the tool call that an agent program makes with the MCP request `params`, which the
-/// call's [`Item::Tool`] has too.
+/// The ID of the tool call that an agent program makes with an MCP request, by the
+/// request's metadata. The call's [`Item::Tool`] has it too.
 ///
 /// # Errors
 /// If no harness gave the ID.
-pub fn call_id(params: &Value) -> Result<String> {
-    ox_native::call_id(params)
-        .or_else(|| ox_claude::call_id(params))
+pub fn call_id(meta: &Map<String, Value>) -> Result<String> {
+    ox_native::call_id(meta)
+        .or_else(|| ox_claude::call_id(meta))
         .context("the agent program didn’t say which call this is")
 }
 

@@ -15,12 +15,14 @@ base64 = { workspace = true, features = ["std"] }
 graviola.workspace = true
 jiff = { workspace = true, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 percent-encoding = { workspace = true, features = ["std"] }
+rmcp = { workspace = true, features = ["client", "transport-async-rw"] }
 rustix = { workspace = true, features = ["std", "termios"] }
 rustls-graviola.workspace = true
 rustls-native-certs.workspace = true
 serde = { workspace = true, features = ["derive", "std"] }
 serde_json = { workspace = true, features = ["std"] }
 ox-harness.workspace = true
+tokio = { workspace = true, features = ["process", "rt-multi-thread"] }
 ureq = { workspace = true, features = ["rustls-no-provider"] }
 uuid = { workspace = true, features = ["v4"] }
 

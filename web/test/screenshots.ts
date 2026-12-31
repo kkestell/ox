@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { type Browser, chromium, type Locator, type Page } from "playwright";
 import { startServer } from "../src/server";
 import page from "../src/web/index.html";
+import { askTools, type ToolServer } from "./tools";
 
 const fixtures = resolve(import.meta.dir, "../../crates/oxd/tests/fixtures");
 
@@ -54,9 +55,6 @@ async function prepareTranscript(directory: string) {
   ]);
 }
 
-/** How an agent runs the tool server that oxd gave it. */
-type ToolServer = { command: string; args: string[] };
-
 /**
  * The tool server of the scripted agent in `directory`. Read it before a child
  * starts there, whose own then takes its place.
@@ -72,22 +70,8 @@ async function callTool(
   input: object,
   id = `call_${name}`,
 ) {
-  const request = {
-    id: 1,
-    method: "tools/call",
-    params: {
-      name,
-      arguments: input,
-      _meta: { "ox/callId": id },
-    },
-  };
-  const tool = Bun.spawn([server.command, ...server.args], {
-    stdin: new Blob([`${JSON.stringify(request)}\n`]),
-    stdout: "inherit",
-    stderr: "inherit",
-    timeout: 10_000,
-  });
-  if ((await tool.exited) !== 0) throw new Error(`Couldn't invoke ${name}`);
+  const _meta = { "ox/callId": id };
+  await askTools(server, "tools/call", { name, arguments: input, _meta });
 }
 
 /** Drive the real page; wait for rendered states rather than elapsed time. */
