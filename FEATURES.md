@@ -322,8 +322,8 @@ cannot message each other.
 ## Transcript and navigation
 
 - Read streaming, selectable Markdown replies with links and highlighted code.
-- See the first line of reasoning and thinking summaries, where the agent provides
-  them, and expand the rest.
+- Read reasoning and thinking summaries, where the agent provides them, in quieter
+  text.
 - See the images of your prompts, and those an agent shows you with `show_image`,
   whole and with a caption. Open one full size in its own tab. Ox keeps a copy, so
   an image stays when its file changes or goes.

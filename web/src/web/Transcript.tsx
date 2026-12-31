@@ -2,7 +2,6 @@ import {
   Archive,
   ArrowDown,
   Bell,
-  Brain,
   ChevronRight,
   CircleAlert,
   CircleStop,
@@ -73,13 +72,10 @@ import { useTranscriptFollow } from "./useTranscriptFollow";
  * transcript can hold the reader's place across it.
  */
 function Disclosure({
-  label,
   summary,
   onToggle,
   children,
 }: {
-  /** Its name, if not what `summary` says. */
-  label?: string;
   summary: (open: boolean) => ReactNode;
   onToggle: () => void;
   children: ReactNode;
@@ -91,7 +87,6 @@ function Disclosure({
       <button
         type="button"
         className={styles.summary}
-        aria-label={label}
         aria-expanded={open}
         aria-controls={body}
         onClick={() => {
@@ -227,45 +222,6 @@ function Call({ entry, onToggle }: { entry: ToolEntry; onToggle: () => void }) {
   );
 }
 
-/** The agent's thinking, which shows its first line until opened. */
-function Thought({
-  text,
-  streaming,
-  onToggle,
-}: {
-  text: string;
-  streaming: boolean;
-  onToggle: () => void;
-}) {
-  const { first, rest } = useMemo(() => excerptOf(text), [text]);
-  if (rest === "") {
-    return (
-      <div className={styles.plain}>
-        <span className={styles.slot} />
-        <Brain aria-hidden />
-        <Markdown text={text} streaming={streaming} className={styles.quiet} />
-      </div>
-    );
-  }
-  return (
-    <Disclosure
-      label="Reasoning"
-      summary={(open) => (
-        <>
-          <Brain aria-hidden />
-          <span
-            className={open ? styles.line : styles.cut}
-            dangerouslySetInnerHTML={first}
-          />
-        </>
-      )}
-      onToggle={onToggle}
-    >
-      <Markdown text={rest} streaming={streaming} className={styles.quiet} />
-    </Disclosure>
-  );
-}
-
 /** Another session's message, which shows its first line until opened. */
 function Received({
   from,
@@ -377,10 +333,10 @@ const Row = memo(function Row({
       return <Reply session={session} entry={entry} streaming={streaming} />;
     case "thought":
       return (
-        <Thought
+        <Markdown
           text={entry.text}
           streaming={streaming}
-          onToggle={onDisclosure}
+          className={styles.quiet}
         />
       );
     case "notice":

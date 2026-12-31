@@ -1,6 +1,6 @@
 import XCTest
 
-// The transcript across the background and Processes, and opening reasoning and processes.
+// The transcript across the background and Processes, and opening calls and processes.
 final class PhoneTranscriptTests: OxUITestCase {
     // Output that arrives while Ox is in the background, with its connection
     // closed, shows when it returns: the reloaded transcript rests at its
@@ -156,24 +156,26 @@ final class PhoneTranscriptTests: OxUITestCase {
 
     // Opening a row holds the view still, so its content opens below its
     // header and the bottom leaves the view.
-    func testReasoningOpensOnATap() throws {
+    func testACallOpensOnATap() throws {
         try launch(Spec(
             workspaces: [WorkspaceSpec(name: "alpha")],
             sessions: [SessionSpec(workspace: "alpha", prompt: "long")]), selecting: 0)
         expectExists(app.staticTexts["Line 80."])
-        send("reason deeply")
-        let reasoning = app.buttons["Reasoning"]
-        expectExists(reasoning)
+        send("shell Print greeting: echo hi")
+        expectExists(app.buttons["Allow"])
+        app.buttons["Allow"].tap()
         waitForTurn()
         expectAtNewest()
-        XCTAssertEqual(reasoning.value as? String, "Collapsed")
-        XCTAssertFalse(app.text("Weighing deeply.").exists, "reasoning starts closed")
-        reasoning.tap()
-        expect(reasoning, "value == 'Expanded'")
-        expectExists(app.text("Weighing deeply."))
+        let call = app.buttons["Done, Print greeting"]
+        let command = app.staticTexts.matching(named("echo hi")).firstMatch
+        XCTAssertEqual(call.value as? String, "Collapsed")
+        XCTAssertFalse(command.exists, "a call starts closed")
+        call.tap()
+        expect(call, "value == 'Expanded'")
+        expectExists(command)
         expectExists(app.buttons["Scroll to Bottom"], "opening the row holds the view still")
-        reasoning.tap()
-        expect(reasoning, "value == 'Collapsed'")
-        expectGone(app.text("Weighing deeply."))
+        call.tap()
+        expect(call, "value == 'Collapsed'")
+        expectGone(command)
     }
 }

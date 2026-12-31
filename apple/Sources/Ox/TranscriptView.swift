@@ -506,7 +506,7 @@ struct TranscriptView: View {
 #else
     @State private var window = Window(minimum: 40)
 #endif
-    // expanded holds the ids of the reasoning, shell call, and message rows
+    // expanded holds the ids of the tool and message rows
     // the user opened, which stay open while their rows are outside the window.
     @State private var expanded: Set<Row.ID> = []
 
@@ -641,7 +641,7 @@ struct TranscriptView: View {
         position.scrollTo(edge: .bottom)
     }
 
-    // setExpanded opens or closes a reasoning, tool, or message row. Opening
+    // setExpanded opens or closes a tool or message row. Opening
     // one holds the view still in the same update, so its content opens
     // below its header.
     private func setExpanded(_ id: Row.ID, _ open: Bool) {
@@ -810,7 +810,7 @@ struct RowView: View, Equatable {
     // awaiting holds the tool calls whose approvals wait on the user. It is a
     // value, so == sees an approval arrive or end and a tool row re-renders.
     let awaiting: Set<String>
-    // expanded is whether a reasoning, tool, or message row is open, and
+    // expanded is whether a tool or message row is open, and
     // setExpanded opens or closes it. Other rows ignore both. expanded is a
     // value, so == sees a toggle and the row re-renders.
     let expanded: Bool
@@ -853,18 +853,7 @@ private struct RowContent: View {
                 MarkdownView(blocks: parseMarkdown(text))
             }
         case .reasoning(let text):
-            // Reasoning of one line shows it whole, with nothing to open.
-            let reasoning = Excerpt(text)
-            let opens = !reasoning.rest.isEmpty
-            DisclosureRow(opens: opens, expanded: expanded, setExpanded: setExpanded, spoken: "Reasoning") {
-                RowIcon(symbol: "brain")
-                LinkedText(reasoning.first)
-                    .lineLimit(opens && !expanded ? 1 : nil)
-                    .truncationMode(.tail)
-            } content: {
-                MarkdownView(blocks: parseMarkdown(reasoning.rest))
-            }
-            .foregroundStyle(.secondary)
+            MarkdownView(blocks: parseMarkdown(text)).foregroundStyle(.secondary)
         case .tool(let call):
             if let (image, caption) = call.shown {
                 ShownImageView(id: image, caption: caption)
