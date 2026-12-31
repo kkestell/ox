@@ -266,8 +266,7 @@ fn cron_tool() -> Value {
         &json!({
             "action":{"type":"string", "enum":["create", "list", "delete"]},
             "schedule":text("For create: the five fields of cron in local time, such as \
-                */5 * * * * for every five minutes or 0 9 * * 1-5 for 9:00 on weekdays. Numbers \
-                only, no names."),
+                */5 * * * * for every five minutes or 0 9 * * 1-5 for 9:00 on weekdays."),
             "command":text("For create: what bash runs."),
             "description":text("For create: a short label the user sees, naming what it watches, \
                 such as “Watch the server log for errors”."),

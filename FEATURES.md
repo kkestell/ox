@@ -236,8 +236,8 @@ close the browser without stopping the work.
     reaches one at work during its turn. A run that prints nothing, or only blank
     lines, tells the agent nothing, whatever its exit code.
   - A schedule has the five fields of cron, in the computer's local time, so a job
-    runs once a minute at most. Fields take numbers, `*`, lists, ranges and steps,
-    but no names.
+    runs once a minute at most. Days and months can go by name, such as `MON`. A
+    daily job due in the hour the clocks skip in spring runs right after it.
   - A job runs in the directory the agent was in when it created it. If that is
     gone when the job next comes, Ox deletes the job and tells the agent.
 - A job holds, without running its command, while you have its session stopped or

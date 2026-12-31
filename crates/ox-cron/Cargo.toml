@@ -6,6 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+croner = { workspace = true, features = ["std", "jiff"] }
 jiff = { workspace = true, features = ["std"] }
 serde = { workspace = true, features = ["derive", "std"] }
 
