@@ -60,6 +60,9 @@ impl Provider {
     }
 }
 
+/// The efforts that models run at, from the least.
+pub const EFFORTS: [&str; 7] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+
 /// The effort to run a model that takes `efforts` at unless told another: its provider's
 /// `default`, or one in the middle.
 pub fn effort(efforts: &[String], default: Option<String>) -> String {

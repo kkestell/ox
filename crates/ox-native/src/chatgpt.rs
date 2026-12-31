@@ -17,7 +17,7 @@ use ureq::Agent;
 
 use crate::accounts::{ChatGpt, Vault};
 use crate::http;
-use crate::provider::effort;
+use crate::provider::{EFFORTS, effort};
 use crate::wire::Model;
 
 /// The Codex CLI's OAuth client, whose tokens run models on a `ChatGPT` subscription.
@@ -32,10 +32,6 @@ pub const CODEX: &str = "/codex";
 
 /// The version of the Codex CLI to list models for, above any there is so that none is left out.
 pub const MODELS: &str = "/codex/models?client_version=99.0.0";
-
-/// The efforts that models run at. The list of models also has modes of `OpenAI`'s own agent among
-/// them, such as `ultra`, which models refuse.
-const EFFORTS: [&str; 7] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 /// Seconds before a token expires to renew it, so none expires during a request.
 const MARGIN: u64 = 60;
@@ -223,6 +219,7 @@ pub fn models(answer: Value) -> Result<Vec<Model>> {
     let models = shown.map(|model| {
         let levels = model.supported_reasoning_levels.into_iter();
         let efforts = levels.map(|level| level.effort);
+        // The list also has modes of `OpenAI`'s own agent, such as `ultra`, which models refuse.
         let efforts: Vec<_> = efforts
             .filter(|effort| EFFORTS.contains(&&**effort))
             .collect();
