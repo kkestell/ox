@@ -16,7 +16,6 @@ import type {
   Model,
   Output,
   Prompt,
-  PullRequests,
   Purpose,
   Setting,
   Skill,
@@ -150,8 +149,6 @@ export type Snapshot = {
   sessions: SessionSummary[];
   /** How much of each subscription is used, where an agent has told. */
   usage: readonly Usage[];
-  /** Null until oxd has looked at GitHub. */
-  pullRequests: PullRequests | null;
 };
 
 export type SessionEvent =
@@ -163,8 +160,6 @@ export type SessionEvent =
   | { type: "sessions.deleted"; sessions: readonly SessionId[] }
   /** The usage of a subscription changed; this is the whole new list. */
   | { type: "usage"; usage: readonly Usage[] }
-  /** The pull requests changed; these are all of them. */
-  | { type: "pullRequests"; pullRequests: PullRequests }
   /** oxd looked at a repository again. One without checkouts is gone. */
   | { type: "repository"; repository: Seen }
   // The rest come only for the session the connection watches.
@@ -208,8 +203,6 @@ export type Command =
   | { type: "skills.list"; cwd: string }
   /** Has oxd look again at the repositories that `directories` are in. */
   | { type: "repositories.refresh"; directories: readonly string[] }
-  /** Has oxd look at GitHub for the pull requests now. */
-  | { type: "pullRequests.refresh" }
   /** Asks which files differ in the checkout that `cwd` is in. */
   | { type: "changes.list"; cwd: string; comparison: Comparison }
   /** Asks how one of them does. */
@@ -263,8 +256,6 @@ export type Command =
       text: string;
       /** Files in base64. */
       images: readonly string[];
-      /** The address of the pull request it is for, if any. */
-      pull?: string;
     }
   /**
    * Watches a session, or stops watching with `null`. A watch starts with a

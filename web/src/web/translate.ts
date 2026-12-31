@@ -134,9 +134,6 @@ function messageOf(id: number, message: Message, prompt?: number): Entry {
   if ("Session" in from) {
     return { ...identity, kind: "message", from: from.Session, text };
   }
-  if ("PullRequest" in from) {
-    return { ...identity, kind: "news", url: from.PullRequest.url, text };
-  }
   if ("Job" in from) {
     const { description, exit } = from.Job;
     return { ...identity, kind: "job", description, exit, text };

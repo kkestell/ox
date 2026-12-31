@@ -6,27 +6,25 @@ import {
   SquarePen,
   Trash2,
 } from "lucide-react";
-import { type RefObject, useRef, useState } from "react";
+import { type RefObject, useRef } from "react";
 import type { SessionId } from "./session";
-import { UnmergedMark } from "./Changes";
-import { classNames } from "./classNames";
+import { CheckoutMarks } from "./Changes";
 import {
   type Draft,
   draftTitle,
   type Group,
   type Section,
+  type SessionNode,
   sessionTitle,
   type ShownGroup,
   shownGroups,
-  type ShownSession,
-  shownSessions,
 } from "./groups";
 import { Menu, type MenuHandle, menuTrigger } from "./Menu";
 import { JobsMark, ProcessesMark } from "./Processes";
-import { needing } from "./pulls";
+import { unfinished } from "./repositories";
 import { Row } from "./Row";
 import { sessionActions } from "./sessionActions";
-import { DraftIcon, PullRequestIcon, StatusIcon } from "./SessionMarks";
+import { DraftSpace, StatusDot } from "./SessionMarks";
 import styles from "./Sidebar.module.css";
 import { store, useGroups, usePlace, useStore } from "./store";
 
@@ -73,24 +71,17 @@ function WorkspaceMenu({
 function GroupHeading({
   shown: { key, group },
   open,
-  startsSessions,
 }: {
   shown: ShownGroup;
   /** Null if nothing is in it. */
   open: boolean | null;
-  /** Whether it has the button that starts a session. */
-  startsSessions: boolean;
 }) {
   const menu = useRef<MenuHandle>(null);
   const place = usePlace(group.path);
-  const changed = place?.checkout.changed === true;
   return (
     <>
       <div {...menuTrigger(menu)} className={styles.headingRow}>
-        <h2
-          className={classNames(styles.heading, changed && styles.changed)}
-          title={changed ? `${group.path}\nUncommitted changes` : group.path}
-        >
+        <h2 className={styles.heading} title={group.path}>
           {open === null ? (
             <span>
               <span className={styles.name}>{group.name}</span>
@@ -106,18 +97,7 @@ function GroupHeading({
             </button>
           )}
         </h2>
-        {place && <UnmergedMark place={place} />}
-        {startsSessions && (
-          <button
-            type="button"
-            className={styles.newSession}
-            aria-label={`New Session in ${group.name}`}
-            title="New Session"
-            onClick={() => store.newDraft(group.path)}
-          >
-            <SquarePen aria-hidden />
-          </button>
-        )}
+        {place && <CheckoutMarks place={place} />}
       </div>
       <WorkspaceMenu ref={menu} group={group} />
     </>
@@ -136,7 +116,7 @@ function DraftRow({ draft, selected }: { draft: Draft; selected: boolean }) {
         title={draftTitle(draft)}
         selected={selected}
         look="dim"
-        lead={<DraftIcon />}
+        lead={<DraftSpace />}
         onClick={() => store.navigate({ kind: "draft", id: draft.id })}
         menu={menu}
       />
@@ -159,24 +139,18 @@ function DraftRow({ draft, selected }: { draft: Draft; selected: boolean }) {
 }
 
 /**
- * A session's row, with the children that show listed beneath it, a step in.
- * One that works in another checkout than its `group` shows the state of that.
+ * A session's row, with its children listed beneath it, a step in. One that
+ * works in another checkout than its `group` shows the state of that.
  */
 function SessionItem({
-  shown: { session, parent, children },
+  node: { session, children },
   group,
   selected,
-  families,
-  onToggle,
 }: {
-  shown: ShownSession;
+  node: SessionNode;
   /** The path of the group it lists in. */
   group: string;
   selected: SessionId | null;
-  /** The sessions whose children all show. */
-  families: ReadonlySet<SessionId>;
-  /** Shows or hides the children of one. */
-  onToggle: (id: SessionId) => void;
 }) {
   const menu = useRef<MenuHandle>(null);
   const linked = useStore((state) => state.link === "open");
@@ -189,37 +163,18 @@ function SessionItem({
   const { id, processStarts, jobs, unread, archived } = session;
   const scheduled = jobs.length > 0 && !archived;
   const marked =
-    processStarts.length > 0 || scheduled || (own && own.checkout.unmerged > 0);
-  const open = families.has(id);
-  const label = open ? "Hide Child Sessions" : "Show Child Sessions";
+    processStarts.length > 0 || scheduled || (own && unfinished(own.checkout));
   return (
     <li>
       <Row
         title={sessionTitle(session)}
         selected={id === selected}
         look={unread !== null ? "unread" : session.asking ? "plain" : "dim"}
-        changed={own?.checkout.changed === true}
-        lead={<StatusIcon session={session} />}
-        toggle={
-          parent && (
-            <button
-              type="button"
-              className={styles.family}
-              aria-label={label}
-              title={label}
-              onClick={(event) => {
-                event.stopPropagation();
-                onToggle(id);
-              }}
-            >
-              <Chevron open={open} />
-            </button>
-          )
-        }
+        lead={<StatusDot session={session} />}
         trail={
           marked && (
             <>
-              {own && <UnmergedMark place={own} />}
+              {own && <CheckoutMarks place={own} />}
               {processStarts.length > 0 && (
                 <ProcessesMark starts={processStarts} />
               )}
@@ -240,33 +195,14 @@ function SessionItem({
           {children.map((child) => (
             <SessionItem
               key={child.session.id}
-              shown={child}
+              node={child}
               group={group}
               selected={selected}
-              families={families}
-              onToggle={onToggle}
             />
           ))}
         </ul>
       )}
     </li>
-  );
-}
-
-/** The row that shows the pull requests, with how many need the user. */
-function PullRequestsRow() {
-  const selected = useStore(({ route }) => route.kind === "pulls");
-  const count = useStore(({ server }) =>
-    needing(server?.pullRequests?.pulls ?? []),
-  );
-  return (
-    <Row
-      title="Pull Requests"
-      selected={selected}
-      lead={<PullRequestIcon />}
-      trail={count > 0 && <span className={styles.count}>{count}</span>}
-      onClick={() => store.navigate({ kind: "pulls" })}
-    />
   );
 }
 
@@ -283,20 +219,10 @@ export function Sidebar({ section }: { section: Section }) {
   const all = useGroups();
   const route = useStore((state) => state.route);
   const collapsed = useStore((state) => state.collapsed);
-  /** The sessions whose children all show. */
-  const [families, setFamilies] = useState<ReadonlySet<SessionId>>(new Set());
   if (!all) return null;
-  const toggleFamily = (id: SessionId) => {
-    const next = new Set(families);
-    if (!next.delete(id)) next.add(id);
-    setFamilies(next);
-  };
   const shown = shownGroups(all, section);
   return (
     <div className={styles.groups}>
-      <div className={styles.pullRequests}>
-        <PullRequestsRow />
-      </div>
       {shown.length === 0 && (
         <p className={styles.empty}>{emptyTexts[section]}</p>
       )}
@@ -306,11 +232,7 @@ export function Sidebar({ section }: { section: Section }) {
         const open = rows > 0 && !collapsed.has(key);
         return (
           <section key={key} aria-label={group.name}>
-            <GroupHeading
-              shown={each}
-              open={rows > 0 ? open : null}
-              startsSessions={section !== "archived"}
-            />
+            <GroupHeading shown={each} open={rows > 0 ? open : null} />
             {open && (
               <ul className={styles.list}>
                 {drafts.map((draft) => (
@@ -321,14 +243,12 @@ export function Sidebar({ section }: { section: Section }) {
                     />
                   </li>
                 ))}
-                {shownSessions(sessions, families).map((session) => (
+                {sessions.map((node) => (
                   <SessionItem
-                    key={session.session.id}
-                    shown={session}
+                    key={node.session.id}
+                    node={node}
                     group={group.path}
                     selected={route.kind === "session" ? route.id : null}
-                    families={families}
-                    onToggle={toggleFamily}
                   />
                 ))}
               </ul>

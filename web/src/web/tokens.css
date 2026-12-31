@@ -20,6 +20,8 @@
   /* Text */
   --color-label: light-dark(#000, #fff);
   --color-label-secondary: light-dark(#737373, #a1a1a1);
+  /* A workspace's name, over the sessions in it. */
+  --color-label-heading: light-dark(#8a8a8a, #7d7d7d);
   --color-label-tertiary: light-dark(rgb(0 0 0 / 26%), rgb(255 255 255 / 25%));
 
   /* Lines and fills */
@@ -89,7 +91,9 @@
   --text-xl: 17px;
   --text-body: var(--text-md);
   --text-subheading: var(--text-sm);
+  --weight-medium: 500;
   --weight-semibold: 600;
+  --tracking-caps: 0.05em;
   --leading-body: 1.5;
   --leading-code: 1.4;
 
@@ -170,6 +174,7 @@
   --phone-back-icon-size: 32px;
   --phone-back-icon-stroke: 2;
   --icon-sm: 14px;
+  --session-dot-icon-size: 16px;
   --segment-height: 24px;
   --segment-min-width: 28px;
   --comparisons-max-width: 480px;

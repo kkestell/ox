@@ -2,8 +2,8 @@ import XCTest
 
 // The session list's workspaces.
 final class SidebarTests: OxUITestCase {
-    // A heading's name and its New Session button take separate clicks: one
-    // closes the workspace, the other starts a draft in it.
+    // A click on a heading closes its workspace, and its menu starts a draft
+    // in it.
     func testAHeadingTogglesItsWorkspaceAndStartsSessionsInIt() throws {
         let fixture = try launch(Spec(
             workspaces: [WorkspaceSpec(name: "alpha"), WorkspaceSpec(name: "beta")],
@@ -20,7 +20,7 @@ final class SidebarTests: OxUITestCase {
         activate(beta)
         expectExists(session, "the heading opens its workspace again")
 
-        activate(app.buttons["New Session in beta"])
+        choose("New Session", fromMenuOf: beta)
         // The menu that names the workspace is one element on iPhone, and one
         // for each part of its label on the Mac.
         let choice = NSPredicate(

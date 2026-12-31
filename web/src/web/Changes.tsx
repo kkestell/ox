@@ -1,5 +1,6 @@
 import {
   ChevronRight,
+  Diff as PlusMinus,
   Split,
   LoaderCircle,
   SquareDot,
@@ -22,19 +23,32 @@ import { Diff } from "./ToolBodies";
 import { useAnswer } from "./useAnswer";
 import type { ChangedFile, Comparison } from "../shared/oxd";
 
-/** The mark of a checkout with commits its base branch lacks: how many. */
-export function UnmergedMark({ place }: { place: Place }) {
-  const { unmerged } = place.checkout;
-  if (unmerged === 0) return null;
+/** The marks of a checkout with unfinished work: uncommitted changes, and commits. */
+export function CheckoutMarks({ place }: { place: Place }) {
+  const { changed, unmerged } = place.checkout;
   return (
-    <span
-      role="img"
-      aria-label={unmergedText(place)}
-      title={unmergedText(place)}
-      className={styles.unmerged}
-    >
-      ↑{unmerged}
-    </span>
+    <>
+      {changed && (
+        <span
+          role="img"
+          aria-label="Uncommitted changes"
+          title="Uncommitted changes"
+          className={styles.changed}
+        >
+          <PlusMinus aria-hidden />
+        </span>
+      )}
+      {unmerged > 0 && (
+        <span
+          role="img"
+          aria-label={unmergedText(place)}
+          title={unmergedText(place)}
+          className={styles.unmerged}
+        >
+          ↑{unmerged}
+        </span>
+      )}
+    </>
   );
 }
 

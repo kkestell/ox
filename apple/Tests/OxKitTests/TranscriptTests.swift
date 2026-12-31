@@ -44,14 +44,12 @@ private func printed(_ call: ToolCall?) -> String? {
 @MainActor
 @Suite struct TranscriptTests {
     @Test func messagesShowByWhoSentThem() {
-        let pull = "https://github.com/o/r/pull/7"
         let ended: [String: Any] = ["Command": ["description": "Build", "exit": ["code": 2], "stopped": false]]
         func job(_ exit: Any) -> [String: Any] { ["Job": ["job": 1, "description": "Watch", "exit": exit]] }
         let transcript = live([
             ["Message": message("Go.")], ["Message": message("Done.", from: ["Session": "review"])],
             ["Message": message("Restarted.", from: "Ox")], ["Message": message("make: error", from: ended)],
             ["Message": message("See.", images: ["i1", "i2"])], ["Message": message(" \n", images: ["i3"])],
-            ["Message": message("It was merged.", from: ["PullRequest": ["url": pull, "account": "me"]])],
             ["Message": message("red", from: job(["code": 1]))], ["Message": message("It is gone.", from: job(NSNull()))],
         ])
         #expect(transcript.rows.map(\.kind) == [
@@ -62,7 +60,6 @@ private func printed(_ call: ToolCall?) -> String? {
             .input("See."),
             .inputImages(["i1", "i2"], first: false),
             .inputImages(["i3"], first: true),
-            .news(url: pull, "It was merged."),
             .job(JobMessage(description: "Watch", exit: .code(1), text: "red")),
             .job(JobMessage(description: "Watch", exit: nil, text: "It is gone.")),
         ])

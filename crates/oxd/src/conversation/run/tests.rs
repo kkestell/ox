@@ -60,7 +60,6 @@ impl Oxd {
             mode: ApprovalMode::Yolo,
             text: "begin".into(),
             images: Attachments::default(),
-            pull: None,
         });
         let id = started.unwrap();
         until("the agent answering", || {

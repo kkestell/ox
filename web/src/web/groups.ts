@@ -25,8 +25,6 @@ export type Draft = {
   images: readonly File[];
   /** The approval mode the session will start in. */
   mode: ApprovalMode;
-  /** The address of the pull request it is for, if any. */
-  pull?: string;
   /**
    * Set while a command for it is in flight: adding the workspace it chose,
    * or starting its session. It cannot change or be sent meanwhile, so what
@@ -154,7 +152,7 @@ export function shownGroups(
       case "active":
         return { key, group, drafts, sessions: activeSessions(sessions) };
       case "workspaces":
-        return { key, group, drafts, sessions };
+        return { key, group, drafts, sessions: currentSessions(sessions) };
       case "archived":
         return {
           key: `archived:${key}`,
@@ -200,6 +198,18 @@ function needsAttention({ session, children }: SessionNode): boolean {
   );
 }
 
+/** Every family, each without the archived children that need no attention. */
+function currentSessions(nodes: readonly SessionNode[]): SessionNode[] {
+  return nodes.map(({ session, children }) => ({
+    session,
+    children: currentSessions(
+      children.filter(
+        (child) => !child.session.archived || needsAttention(child),
+      ),
+    ),
+  }));
+}
+
 /** The active families, each with only the children that are or need attention. */
 function activeSessions(nodes: readonly SessionNode[]): SessionNode[] {
   const shown = ({ session, children }: SessionNode): SessionNode => ({
@@ -209,33 +219,6 @@ function activeSessions(nodes: readonly SessionNode[]): SessionNode[] {
       .map(shown),
   });
   return nodes.filter(active).map(shown);
-}
-
-/** A session as the sidebar shows it, with the children that show beneath it. */
-export type ShownSession = {
-  session: SessionSummary;
-  /** Whether it has any children, shown or not. */
-  parent: boolean;
-  children: ShownSession[];
-};
-
-/**
- * What the sidebar shows of `nodes`. A family is closed until the user opens
- * it, by adding its ID to `open`. A closed one still shows each session beneath
- * it that needs attention, and those between.
- */
-export function shownSessions(
-  nodes: readonly SessionNode[],
-  open: ReadonlySet<SessionId>,
-): ShownSession[] {
-  return nodes.map(({ session, children }) => ({
-    session,
-    parent: children.length > 0,
-    children: shownSessions(
-      open.has(session.id) ? children : children.filter(needsAttention),
-      open,
-    ),
-  }));
 }
 
 /**
@@ -251,7 +234,7 @@ export function draftTitle(draft: Draft) {
   return draft.text.trim().split("\n")[0]?.trim() || "New Session";
 }
 
-/** What a session row's status icon says. */
+/** What a session row's status dot says. */
 export const phaseLabels: Record<SessionPhase, string> = {
   stored: "Parked",
   opening: "Opening",

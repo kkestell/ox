@@ -17,7 +17,6 @@ import {
   type HarnessModel,
   type Output,
   type Prompt,
-  type PullRequests,
   type RequestBody,
   type Response,
   type SessionInfo,
@@ -72,7 +71,6 @@ export class Connection implements Socket {
   private readonly sessions = new Map<SessionId, SessionInfo>();
   /** The latest usage of each subscription. */
   private usage: readonly Usage[] = [];
-  private pullRequests: PullRequests | null = null;
   private workspaces: readonly Workspace[] = [];
   /** The ID of the request that watches the sessions. */
   private list = 0;
@@ -129,9 +127,6 @@ export class Connection implements Socket {
         await this.request({ type: "workspace", request: "remove", path });
         return null;
       }
-      case "pullRequests.refresh":
-        await this.request({ type: "refresh_pull_requests" });
-        return null;
       case "agent.models": {
         const harness = command.agent;
         const reply = await this.request({ type: "list_models", harness });
@@ -259,7 +254,6 @@ export class Connection implements Socket {
           mode: command.mode,
           text: command.text,
           images: command.images,
-          ...(command.pull && { pull: command.pull }),
         });
         if (reply.type !== "session_started") throw new Error(reply.type);
         return { session: String(reply.session) };
@@ -458,7 +452,6 @@ export class Connection implements Socket {
       this.watch = null;
       this.sessions.clear();
       this.usage = [];
-      this.pullRequests = null;
       for (const { reject } of lost) {
         reject(new Error("The connection to oxd closed."));
       }
@@ -530,12 +523,6 @@ export class Connection implements Socket {
       this.usage = [...others, usage];
       if (!this.ready) return;
       this.events.onMessage({ type: "usage", usage: this.usage });
-    } else if (response.type === "pull_requests") {
-      const { pulls, problems } = response;
-      this.pullRequests = { pulls, problems };
-      if (!this.ready) return;
-      const { pullRequests } = this;
-      this.events.onMessage({ type: "pullRequests", pullRequests });
     } else if (response.type === "snapshot_end") {
       this.ready = true;
       this.retryMs = firstRetryMs;
@@ -547,7 +534,6 @@ export class Connection implements Socket {
         workspaces: this.workspaces,
         sessions: [...this.sessions.values()].map(summaryOf),
         usage: this.usage,
-        pullRequests: this.pullRequests,
       });
     }
   }
@@ -659,7 +645,6 @@ export class Connection implements Socket {
       case "workspaces":
       case "workspace":
       case "usage":
-      case "pull_requests":
       case "repository":
       case "changes":
       case "diff":

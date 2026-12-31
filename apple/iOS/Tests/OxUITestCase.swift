@@ -137,6 +137,11 @@ class OxUITestCase: XCTestCase {
         entry.tap()
     }
 
+    // startSession opens a new-session draft in a workspace, from its menu.
+    func startSession(in workspace: String) {
+        contextMenu(app.workspace(fixture.workspaces[workspace]!.id), "New Session")
+    }
+
     // chooseModel picks model in the composer's picker, and closes the picker.
     func chooseModel(_ model: String) {
         let button = app.buttons["composer-model"]

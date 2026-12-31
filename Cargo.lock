@@ -553,17 +553,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ox-github"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "ox-protocol",
- "serde",
- "serde_json",
- "tempfile",
-]
-
-[[package]]
 name = "ox-harness"
 version = "0.1.0"
 dependencies = [
@@ -676,7 +665,6 @@ dependencies = [
  "mimalloc",
  "ox-agents",
  "ox-git",
- "ox-github",
  "ox-harness",
  "ox-pairing",
  "ox-protocol",

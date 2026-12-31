@@ -9,12 +9,7 @@ import type {
   SessionSummary,
   Snapshot,
 } from "./session";
-import type {
-  HarnessModel,
-  PullRequests,
-  Usage,
-  Workspace,
-} from "../shared/oxd";
+import type { HarnessModel, Usage, Workspace } from "../shared/oxd";
 import { applyChange } from "./entries";
 import type { Repositories } from "./repositories";
 
@@ -27,8 +22,6 @@ export type ServerState = {
   sessions: ReadonlyMap<SessionId, SessionSummary>;
   /** How much of each subscription is used, where an agent has told. */
   usage: readonly Usage[];
-  /** Null until oxd has looked at GitHub. */
-  pullRequests: PullRequests | null;
   /** The Git repositories oxd has looked at, by ID. */
   repositories: Repositories;
   /** Whether oxd has looked at all those the page shows directories of. */
@@ -84,7 +77,6 @@ export function receive(
         message.sessions.map((session) => [session.id, session]),
       ),
       usage: message.usage,
-      pullRequests: message.pullRequests,
       repositories: new Map(),
       surveyed: false,
       watched: last && listed ? { ...last, ...listed } : null,
@@ -98,8 +90,6 @@ export function receive(
       return { ...state, workspaces: message.workspaces };
     case "usage":
       return { ...state, usage: message.usage };
-    case "pullRequests":
-      return { ...state, pullRequests: message.pullRequests };
     case "repository": {
       const { repository } = message;
       const repositories = new Map(state.repositories);

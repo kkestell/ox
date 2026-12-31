@@ -26,8 +26,6 @@ public struct NewSessionForm: Sendable, Equatable, Codable {
     public internal(set) var harness: String
     public internal(set) var picks = Picks()
     public var mode = ApprovalMode.yolo
-    // pull is the address of the pull request the session is for, if any.
-    public internal(set) var pull: String?
 }
 
 // draftLabel is a listed draft's title in the sidebar: the first line of its

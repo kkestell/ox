@@ -145,20 +145,6 @@ impl Git {
         Ok(Some(Path::new(found.trim_end()).canonicalize()?))
     }
 
-    /// The addresses of the remotes of the repository that `directory` is in, if it has any.
-    ///
-    /// # Errors
-    /// If Git can't be run or refuses to read the repository.
-    pub fn remotes(&self, directory: &Path) -> Result<Vec<String>> {
-        if !directory.is_dir() {
-            return Ok(Vec::new());
-        }
-        let listed = self.ask(directory, &["config", "--get-regexp", r"^remote\..*\.url$"])?;
-        let listed = listed.unwrap_or_default();
-        let addresses = listed.lines().filter_map(|line| line.split_once(".url "));
-        Ok(addresses.map(|(_, address)| address.into()).collect())
-    }
-
     /// The repository with the Git directory `id`, unless it is gone.
     ///
     /// # Errors

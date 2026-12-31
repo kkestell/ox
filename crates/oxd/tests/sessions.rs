@@ -1071,7 +1071,6 @@ impl<'a> Agent<'a> {
             mode: ApprovalMode::Yolo,
             text: "Say hello.".into(),
             images: Attachments::default(),
-            pull: None,
         });
         let agent = Self {
             paths,

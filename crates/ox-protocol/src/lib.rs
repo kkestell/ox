@@ -104,7 +104,6 @@ mod mcp;
 mod message;
 mod name;
 mod paths;
-mod pull_request;
 mod repository;
 
 #[doc(inline)]
@@ -135,8 +134,6 @@ pub use ox_harness::{
 };
 #[doc(inline)]
 pub use paths::Paths;
-#[doc(inline)]
-pub use pull_request::{PullRequest, PullRequestGroup, PullRequestUrl};
 #[doc(inline)]
 pub use repository::{
     Change, ChangedFile, Checkout, Comparison, Diff, GitRequest, Hunk, LineCounts, Repository,

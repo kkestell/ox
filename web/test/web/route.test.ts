@@ -5,7 +5,6 @@ test("each route has an address of its own, which leads back to it", () => {
   const id = "a/b c";
   const routes: Route[] = [
     { kind: "none" },
-    { kind: "pulls" },
     { kind: "session", id },
     { kind: "session", id, panel: "files" },
     { kind: "session", id, panel: "files", file: "/work/a b/c%.ts" },

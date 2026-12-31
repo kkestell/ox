@@ -560,73 +560,6 @@ private final class ShownFiles {
         try await waitUntil { h.store.limits("1").map(\.seconds) == [7200] }
     }
 
-    // MARK: Pull requests
-
-    @Test func thePullRequestsShowByGroupAndAreLookedForWhenSelected() async throws {
-        let h = try Harness()
-        try await h.connect()
-        #expect(h.store.pullRequests == nil, "oxd has yet to look")
-        h.store.select(row: .pullRequests)
-        try await h.next("refresh_pull_requests")
-        #expect(h.store.selectedRow == .pullRequests)
-
-        func pull(_ number: Int, _ group: String, as account: String = "me", session: Int? = nil) -> [String: Any] {
-            [
-                "url": "https://github.com/o/r/pull/\(number)",
-                "title": "Change \(number)", "author": "me", "account": account, "group": group,
-                "reason": NSNull(), "session": session as Any? ?? NSNull(), "workspace": NSNull(),
-            ]
-        }
-        let pulls = [
-            pull(3, "fix", session: 1), pull(2, "review"), pull(2, "review", as: "work"), pull(1, "waiting"),
-        ]
-        try await h.peer.write(answer(h.watch, "pull_requests", ["pulls": pulls, "problems": ["work: offline"]]))
-        try await waitUntil { h.store.pullRequests != nil }
-        let known = try #require(h.store.pullRequests)
-        #expect(known.groups.map(\.group) == [.fix, .review, .waiting])
-        #expect(known.groups.map { $0.pulls.map(\.title) } == [["Change 3"], ["Change 2", "Change 2"], ["Change 1"]])
-        #expect(known.pulls.map(\.session) == ["1", nil, nil, nil])
-        #expect(known.problems == ["work: offline"])
-        #expect(known.needing == 2, "one of two accounts counts once, and one that waits not at all")
-        #expect(pullName(known.pulls[0].url) == "o/r#3")
-        #expect(known.pulls.map(h.store.target) == [.session(h.store.listing!.sessions["1"]!), .gitHub, .gitHub, .gitHub])
-    }
-
-    @Test func aPullRequestWithoutASessionOpensADraftOfOne() async throws {
-        let folder = TemporaryFolder()
-        let h = try Harness(folder: folder)
-        try await h.connect()
-        func pull(_ number: Int, by author: String, reason: Any = NSNull()) -> [String: Any] {
-            [
-                "url": "https://github.com/o/r/pull/\(number)", "title": "Change \(number)", "author": author,
-                "account": "me", "group": "review", "reason": reason, "session": NSNull(), "workspace": "/w",
-            ]
-        }
-        let pulls = [pull(1, by: "bob"), pull(2, by: "me", reason: "Draft")]
-        try await h.peer.write(answer(h.watch, "pull_requests", ["pulls": pulls, "problems": []]))
-        try await waitUntil { h.store.pullRequests != nil }
-        let known = try #require(h.store.pullRequests)
-        let (review, own) = (known.pulls[0], known.pulls[1])
-        #expect(known.detail(of: review) == "o/r#1 · bob" && known.detail(of: own) == "o/r#2 · Draft")
-        #expect(own.prompt == "\(own.url) as me")
-        #expect(h.store.target(of: review) == .new(workspace: "/w"))
-
-        h.store.open(review)
-        let id = try #require(h.store.shownNewSession).id
-        #expect(h.store.draft(id) == "Review \(review.url) as me")
-        #expect(h.store.shownNewSession?.form.workspaceID == "/w")
-        h.store.select(row: .pullRequests)
-        #expect(h.store.target(of: review) == .draft(id))
-        #expect(try Harness(folder: folder).store.newSessions.map(\.form.pull) == [review.url], "a saved draft keeps it")
-
-        // An emptied one is not taken for another session.
-        h.store.open(review)
-        h.store.setDraft(id, "")
-        h.store.openNewSession()
-        #expect(h.store.shownNewSession?.id != id && h.store.shownNewSession?.form.pull == nil)
-        #expect(h.store.newSession(id) == nil)
-    }
-
     // MARK: Approvals
 
     @Test func anAnswerHidesItsApprovalUnlessOxdRefuses() async throws {
@@ -1208,7 +1141,6 @@ private final class ShownFiles {
             sessionFields(1), sessionFields(2), sessionFields(3, parent: 2), sessionFields(4, archived: true),
         ])
         let rows = ["2", "3", "1"].map { SidebarRow(group: .workspace("/w"), session: $0) }
-        h.store.toggleFamily(rows[0])
         h.store.selectNext()
         #expect(h.store.selectedRow == rows[0], "no selection starts at the top")
         #expect(h.store.sidebarNeighbors.previous == nil)

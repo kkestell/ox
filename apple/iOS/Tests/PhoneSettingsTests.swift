@@ -15,7 +15,7 @@ final class PhoneSettingsTests: OxUITestCase {
         app.navigationBars["Models"].buttons.firstMatch.tap()
         app.buttons["Close"].tap()
 
-        app.buttons["New Session in alpha"].tap()
+        startSession(in: "alpha")
         modelShows("Other Model", "a draft starts on the model turned on")
     }
 }

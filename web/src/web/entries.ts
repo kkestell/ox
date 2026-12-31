@@ -75,15 +75,6 @@ export type JobEntry = {
   text: string;
 };
 
-/** News of a pull request that the agent opened. */
-export type NewsEntry = {
-  id: EntryId;
-  kind: "news";
-  /** The pull request's address. */
-  url: string;
-  text: string;
-};
-
 /**
  * Whether the last turn in `entries` failed, which holds the queue and the
  * scheduled jobs until a later one goes well.
@@ -103,7 +94,6 @@ export type Entry = (
   | ToolEntry
   | EndedEntry
   | JobEntry
-  | NewsEntry
   | EndEntry
 ) & {
   /** A live message keeps its waiting prompt's identity when the agent takes it. */
