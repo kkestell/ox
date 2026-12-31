@@ -29,6 +29,7 @@ import { placeOf } from "../src/web/repositories";
 import { rowsOf } from "../src/web/settings";
 import { toolNames } from "../src/web/toolView";
 import page from "../src/web/index.html";
+import { askTools, type ToolServer } from "./tools";
 
 const crates = resolve(import.meta.dir, "../../crates");
 // Short, since a socket's path is.
@@ -456,22 +457,15 @@ test("a queued prompt can change, with its images, until its turn begins", async
 });
 
 /** Asks the tool server oxd gave the scripted agent in `folder`. */
-async function askTools(folder: string, method: string, params: object) {
-  const tools = (await Bun.file(join(folder, "tools")).json()) as {
-    command: string;
-    args: string[];
-  };
-  const request = { id: 1, method, params };
-  const server = Bun.spawn([tools.command, ...tools.args], {
-    stdin: new Blob([`${JSON.stringify(request)}\n`]),
-  });
-  return (await new globalThis.Response(server.stdout).json()) as unknown;
+async function ask(folder: string, method: string, params: object) {
+  const tools = (await Bun.file(join(folder, "tools")).json()) as ToolServer;
+  return askTools(tools, method, params);
 }
 
 /** Calls the tool `name`, as the call `call_<name>`, and returns its result. */
 function callTool(folder: string, name: string, input: object) {
   const _meta = { "ox/callId": `call_${name}` };
-  return askTools(folder, "tools/call", { name, arguments: input, _meta });
+  return ask(folder, "tools/call", { name, arguments: input, _meta });
 }
 
 test("the page knows how to show every tool agents have, and no other", async () => {
@@ -479,7 +473,7 @@ test("the page knows how to show every tool agents have, and no other", async ()
   await page.until(({ link }) => link === "open");
   const { id, folder } = await page.start("tools", "Hello");
   await page.until(settled(id));
-  const { result } = (await askTools(folder, "tools/list", {})) as {
+  const { result } = (await ask(folder, "tools/list", {})) as {
     result: { tools: { name: string }[] };
   };
   expect(result.tools.map(({ name }) => name)).toEqual(toolNames);

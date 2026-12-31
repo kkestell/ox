@@ -15,26 +15,30 @@ use crate::agent;
 
 /// A server of the tools `look` and `see`, of which it answers two at once, the last first,
 /// `change` and `hang`, which it never answers. Each returns its call's ID, and `see` an image too,
-/// whose contents are that ID. It keeps the last cancellation it hears of in `cancelled`, in the
-/// directory it is given.
+/// whose contents are that ID. In the directory it is given, it makes `hanging` once it has a call
+/// of `hang`, and `cancelled` once it hears that the call is cancelled.
 const TOOLS: &str = r#"
-answer() {
+reply() {
     id=${1#*\"id\":}; id=${id%%,*}
+    printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$2"
+}
+answer() {
     call=${1#*\"ox/callId\":\"}; call=${call%%\"*}
     image=
     [ $# = 1 ] || image=',{"type":"image","data":"'$call'","mimeType":"image/png"}'
-    printf '{"id":%s,"result":{"content":[{"type":"text","text":"%s"}%s]}}\n' "$id" "$call" "$image"
+    reply "$1" '{"content":[{"type":"text","text":"'$call'"}'"$image"']}'
 }
 while read -r line; do
     case $line in
-    *'"notifications/cancelled"'*) printf '%s' "$line" > "$0/new"; mv "$0/new" "$0/cancelled" ;;
-    *'"initialize"'*) echo '{"id":1,"result":{"instructions":"Know this."}}' ;;
-    *'"tools/list"'*) echo '{"id":2,"result":{"tools":[
+    *'"notifications/cancelled"'*) [ "${line#*\"requestId\":"$hanging"[,\}]}" = "$line" ] || : > "$0/cancelled" ;;
+    *'"initialize"'*) reply "$line" '{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"tools","version":"1"},"instructions":"Know this."}' ;;
+    *'"tools/list"'*) reply "$line" "$(echo '{"tools":[
         {"name":"look","inputSchema":{},"annotations":{"readOnlyHint":true}},
         {"name":"change","inputSchema":{}},{"name":"see","inputSchema":{},"annotations":{"readOnlyHint":true}},
-        {"name":"hang","inputSchema":{}}]}}' | tr -d '\n'; echo ;;
+        {"name":"hang","inputSchema":{}}]}' | tr -d '\n')" ;;
     *'"look"'*) read -r other; answer "$other"; answer "$line" ;;
     *'"change"'*) answer "$line" ;;
+    *'"hang"'*) hanging=${line#*\"id\":}; hanging=${hanging%%,*}; : > "$0/hanging" ;;
     *'"see"'*) read -r other; answer "$other" image; answer "$line" image ;;
     esac
 done

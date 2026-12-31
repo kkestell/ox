@@ -8,7 +8,7 @@ use anyhow::{Context, Result, bail, ensure};
 use ox_harness::{
     Change, Choice, ImageData, Item, Launch, MODEL, Phase, Setting, ToolServer, ToolStatus,
 };
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::PROGRAM;
 use crate::tools::CALL_ID;
@@ -64,10 +64,11 @@ pub fn listed(line: &str) -> Result<Option<Vec<ox_harness::Model>>> {
     }
 }
 
-/// The ID of the call that the agent makes with the MCP request `params`, if it made them.
+/// The ID of the call that the agent makes with an MCP request with the metadata `meta`, if it
+/// made it.
 #[must_use]
-pub fn call_id(params: &Value) -> Option<String> {
-    params["_meta"][CALL_ID].as_str().map(Into::into)
+pub fn call_id(meta: &Map<String, Value>) -> Option<String> {
+    Some(meta.get(CALL_ID)?.as_str()?.into())
 }
 
 fn event(line: &[u8]) -> Result<Event> {

@@ -4,11 +4,11 @@
 mod servers;
 mod transcript;
 
-use std::collections::{BTreeMap, HashMap};
+use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::env;
-use std::io::{BufRead, Write};
-use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::future;
+use std::path::{Path, PathBuf};
 use std::thread;
 
 use anyhow::{Context, Result, bail};
@@ -16,15 +16,25 @@ use ox_protocol::{
     Caller, ChildName, Connection, Image, McpCall, McpServersRequest, Output, Request, RequestBody,
     ResponseBody, SessionInfo, SessionTitle, Span,
 };
+use rmcp::model::{
+    self, CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ErrorData,
+    Implementation, JsonObject, ListToolsResult, PaginatedRequestParams, RequestMetaObject,
+    ServerCapabilities, ServerConfig, Tool, ToolAnnotations,
+};
+use rmcp::service::RequestContext;
+use rmcp::transport::stdio;
+use rmcp::{RoleServer, ServerHandler, ServiceExt};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use signal_hook::consts::{SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
+use tokio::runtime::{Builder, Runtime};
+use tokio::task::spawn_blocking;
 
 use crate::told;
 
+use servers::Servers;
 pub(crate) use servers::check;
-use servers::{Call, Called, Servers, answered};
 
 /// What the agent of session `session` must know to use the tools.
 pub fn instructions(session: &str) -> String {
@@ -86,19 +96,24 @@ struct RenameSession {
 }
 
 /// A tool that takes `properties`, of which those `required` must be given.
-fn tool(name: &str, description: &str, properties: &Value, required: &[&str]) -> Value {
-    json!({"name":name, "description":description, "inputSchema":{"type":"object",
-        "properties":properties, "required":required, "additionalProperties":false}})
+fn tool(
+    name: &'static str,
+    description: impl Into<Cow<'static, str>>,
+    properties: &Value,
+    required: &[&str],
+) -> Tool {
+    let schema = json!({"type":"object", "properties":properties, "required":required,
+        "additionalProperties":false});
+    Tool::new(name, description, model::object(schema))
 }
 
 /// `tool`, which changes nothing, so an agent program can run it beside other calls.
-fn reading(mut tool: Value) -> Value {
-    tool["annotations"] = json!({"readOnlyHint":true});
-    tool
+fn reading(tool: Tool) -> Tool {
+    tool.with_annotations(ToolAnnotations::new().read_only(true))
 }
 
 /// The tools for files.
-fn file_tools() -> Vec<Value> {
+fn file_tools() -> Vec<Tool> {
     let text = |description: &str| json!({"type":"string", "description":description});
     let count =
         |description: &str| json!({"type":"integer", "minimum":1, "description":description});
@@ -162,7 +177,7 @@ fn file_tools() -> Vec<Value> {
 }
 
 /// The tools for the web.
-fn web_tools() -> Vec<Value> {
+fn web_tools() -> Vec<Tool> {
     let text = |description: &str| json!({"type":"string", "description":description});
     vec![
         reading(tool(
@@ -197,14 +212,14 @@ fn web_tools() -> Vec<Value> {
 }
 
 /// The tools for shell commands.
-fn shell_tools() -> Vec<Value> {
+fn shell_tools() -> Vec<Tool> {
     let text = |description: &str| json!({"type":"string", "description":description});
     let flag = |description: &str| json!({"type":"boolean", "description":description});
     let shown = ox_shell::SHOWN / 1024;
     vec![
         tool(
             "shell",
-            &format!(
+            format!(
                 "Run a command with a fresh bash -c in your working directory. Returns its \
                     output, both streams together, and how it ended. Of an output over {} KiB \
                     you get the first and last {shown} KiB, around a note naming the file that \
@@ -247,7 +262,7 @@ fn shell_tools() -> Vec<Value> {
 }
 
 /// The tool for scheduled jobs.
-fn cron_tool() -> Value {
+fn cron_tool() -> Tool {
     let text = |description: &str| json!({"type":"string", "description":description});
     tool(
         "cron",
@@ -278,7 +293,7 @@ fn cron_tool() -> Value {
 }
 
 /// The tool that moves the agent.
-fn directory_tool() -> Value {
+fn directory_tool() -> Tool {
     tool(
         "set_directory",
         "Move to another existing directory, such as a Git worktree or jj workspace you made. It \
@@ -294,7 +309,7 @@ fn directory_tool() -> Value {
 }
 
 /// The tools that act on the agent's parent and children.
-fn family_tools() -> Vec<Value> {
+fn family_tools() -> Vec<Tool> {
     let text = |description: &str| json!({"type":"string", "description":description});
     vec![
         tool(
@@ -370,7 +385,7 @@ fn family_tools() -> Vec<Value> {
 }
 
 /// The tools that read what other sessions do.
-fn session_tools() -> Vec<Value> {
+fn session_tools() -> Vec<Tool> {
     let number = |description: &str| json!({"type":"integer", "description":description});
     vec![
         tool(
@@ -408,7 +423,7 @@ fn session_tools() -> Vec<Value> {
 }
 
 /// The tool that shows the user an image.
-fn image_tool() -> Value {
+fn image_tool() -> Tool {
     let text = |description: &str| json!({"type":"string", "description":description});
     reading(tool(
         "show_image",
@@ -426,7 +441,7 @@ fn image_tool() -> Value {
 }
 
 /// The tool that titles the agent's session.
-fn title_tool() -> Value {
+fn title_tool() -> Tool {
     let longest = SessionTitle::LONGEST;
     tool(
         "rename_session",
@@ -442,7 +457,7 @@ fn title_tool() -> Value {
 }
 
 /// The tool that reaches the user.
-fn user_tool() -> Value {
+fn user_tool() -> Tool {
     tool(
         "notify_user",
         "Have the user notified when your turn ends. They are anyway if they prompted it, if it \
@@ -453,6 +468,21 @@ fn user_tool() -> Value {
         &json!({}),
         &[],
     )
+}
+
+/// Ox's tools.
+fn tools() -> Vec<Tool> {
+    [
+        file_tools(),
+        web_tools(),
+        shell_tools(),
+        vec![cron_tool()],
+        vec![directory_tool()],
+        family_tools(),
+        session_tools(),
+        vec![image_tool(), title_tool(), user_tool()],
+    ]
+    .concat()
 }
 
 /// The snapshot that `oxd` answers `body` with, after any updates to an earlier one.
@@ -522,93 +552,46 @@ fn read(oxd: &mut Connection, session: i64, before: Option<usize>) -> Result<Str
 }
 
 /// The content of a result that says `text`.
-fn said(text: &str) -> Vec<Value> {
-    vec![json!({"type":"text", "text":text})]
+fn said(text: impl Into<String>) -> Vec<ContentBlock> {
+    vec![ContentBlock::text(text)]
 }
 
 /// The part of a result that has the agent see `image`.
-fn view(oxd: &mut Connection, Image { id, media_type }: Image) -> Result<Value> {
+fn view(oxd: &mut Connection, Image { id, media_type }: Image) -> Result<ContentBlock> {
     let body = RequestBody::ReadImage { image: id };
     oxd.send(&Request { id: 2, body })?;
     match oxd.receive()?.context("Ox stopped")?.body {
         ResponseBody::Image { data } => {
-            Ok(json!({"type":"image", "data":data, "mimeType":media_type}))
+            let image = json!({"type":"image", "data":data, "mimeType":media_type});
+            Ok(serde_json::from_value(image)?)
         }
         ResponseBody::Error { message } => bail!(message),
         body => bail!("unexpected reply: {body:?}"),
     }
 }
 
-/// The calls of the servers' tools that the agent waits for, by the agent's number, once their
-/// server has them.
-#[derive(Default)]
-struct Passed<'a>(Mutex<HashMap<String, Option<Called<'a>>>>);
-
-impl<'a> Passed<'a> {
-    fn expect(&self, id: &Value) {
-        self.0.lock().unwrap().insert(id.to_string(), None);
-    }
-
-    fn forget(&self, id: &Value) {
-        self.0.lock().unwrap().remove(&id.to_string());
-    }
-
-    fn cancel(&self, id: &Value) {
-        let called = self.0.lock().unwrap().remove(&id.to_string());
-        if let Some(Some(called)) = called {
-            called.cancel();
-        }
-    }
-
-    /// Have `call`, which the agent numbers `id`, carried out with the arguments in `params` once
-    /// `oxd` gives leave.
-    fn run(
-        &self,
-        socket: &Path,
-        token: &str,
-        (id, call): (&Value, &Call<'a>),
-        mut params: Value,
-    ) -> Result<Vec<Value>> {
-        let caller = Caller {
-            token: token.into(),
-            call: ox_agents::call_id(&params)?,
-        };
-        let arguments = params["arguments"].take();
-        let mut oxd = Connection::connect(socket).context("connecting to Ox")?;
-        let body = RequestBody::PermitCall {
-            caller,
-            call: McpCall {
-                name: params["name"].as_str().context("a call has a name")?.into(),
-                arguments: arguments.clone(),
-            },
-        };
-        oxd.send(&Request { id: 1, body })?;
-        if let ResponseBody::Error { message } = oxd.receive()?.context("Ox stopped")?.body {
-            bail!(message);
-        }
-        let answer = {
-            let mut passed = self.0.lock().unwrap();
-            // Under the lock, so a call cancelled meanwhile never reaches its server.
-            let sent = passed.get_mut(&id.to_string());
-            let sent = sent.context("your turn ended before this call could run")?;
-            let (running, answer) = call.send(&arguments)?;
-            *sent = Some(running);
-            answer
-        };
-        answered(&answer)
+/// Have `oxd` say whether `caller` may make `call`, once it knows.
+fn permit(socket: &Path, caller: Caller, call: McpCall) -> Result<()> {
+    let mut oxd = Connection::connect(socket).context("connecting to Ox")?;
+    let body = RequestBody::PermitCall { caller, call };
+    oxd.send(&Request { id: 1, body })?;
+    match oxd.receive()?.context("Ox stopped")?.body {
+        ResponseBody::Error { message } => bail!(message),
+        _ => Ok(()),
     }
 }
 
-/// Have `oxd` carry out one tool call for the agent that holds `token`, and describe the result.
-fn call(socket: &Path, token: &str, mut params: Value) -> Result<Vec<Value>> {
-    let caller = Caller {
-        token: token.into(),
-        call: ox_agents::call_id(&params)?,
-    };
-    let arguments = params["arguments"].take();
+/// Have `oxd` carry out `caller`'s call of the tool `name`, and describe the result.
+fn call(
+    socket: &Path,
+    caller: Caller,
+    name: &str,
+    arguments: JsonObject,
+) -> Result<Vec<ContentBlock>> {
+    let arguments = Value::Object(arguments);
     let mut oxd = Connection::connect(socket).context("connecting to Ox")?;
-    let body = match params["name"].as_str() {
-        Some("create_session") => {
+    let body = match name {
+        "create_session" => {
             let CreateSession {
                 name,
                 message,
@@ -625,7 +608,7 @@ fn call(socket: &Path, token: &str, mut params: Value) -> Result<Vec<Value>> {
                 settings,
             }
         }
-        Some("send_message") => {
+        "send_message" => {
             let SendMessage { to, message: text } = serde_json::from_value(arguments)?;
             RequestBody::SendMessage {
                 token: caller.token,
@@ -633,7 +616,7 @@ fn call(socket: &Path, token: &str, mut params: Value) -> Result<Vec<Value>> {
                 text,
             }
         }
-        Some("interrupt_session") => {
+        "interrupt_session" => {
             let InterruptSession { name, message } = serde_json::from_value(arguments)?;
             RequestBody::InterruptChild {
                 token: caller.token,
@@ -641,7 +624,7 @@ fn call(socket: &Path, token: &str, mut params: Value) -> Result<Vec<Value>> {
                 message,
             }
         }
-        Some(tool @ ("archive_session" | "unarchive_session")) => {
+        tool @ ("archive_session" | "unarchive_session") => {
             let ArchiveSession { name } = serde_json::from_value(arguments)?;
             RequestBody::ArchiveChild {
                 token: caller.token,
@@ -649,67 +632,72 @@ fn call(socket: &Path, token: &str, mut params: Value) -> Result<Vec<Value>> {
                 archived: tool == "archive_session",
             }
         }
-        Some("list_models") => RequestBody::ListChildModels {
+        "list_models" => RequestBody::ListChildModels {
             token: caller.token,
         },
-        Some("list_sessions") => return Ok(said(&list(&mut oxd)?)),
-        Some("read_session") => {
+        "list_sessions" => return Ok(said(list(&mut oxd)?)),
+        "read_session" => {
             let ReadSession { session, before } = serde_json::from_value(arguments)?;
-            return Ok(said(&read(&mut oxd, session, before)?));
+            return Ok(said(read(&mut oxd, session, before)?));
         }
-        Some("set_directory") => {
+        "set_directory" => {
             let SetDirectory { directory } = serde_json::from_value(arguments)?;
             RequestBody::SetDirectory { caller, directory }
         }
-        Some("rename_session") => {
+        "rename_session" => {
             let RenameSession { title } = serde_json::from_value(arguments)?;
             RequestBody::RenameSession {
                 token: caller.token,
                 title,
             }
         }
-        Some("notify_user") => RequestBody::NotifyUser {
+        "notify_user" => RequestBody::NotifyUser {
             token: caller.token,
         },
-        Some("web_search" | "web_fetch") => RequestBody::CallWeb {
+        "web_search" | "web_fetch" => RequestBody::CallWeb {
             caller,
-            call: serde_json::from_value(json!({"name":params["name"], "arguments":arguments}))?,
+            call: serde_json::from_value(json!({"name":name, "arguments":arguments}))?,
         },
-        Some("shell") => RequestBody::RunShell {
-            caller,
-            call: serde_json::from_value(arguments)?,
-        },
-        Some("shell_process") => RequestBody::ManageProcess {
+        "shell" => RequestBody::RunShell {
             caller,
             call: serde_json::from_value(arguments)?,
         },
-        Some("cron") => RequestBody::Cron {
+        "shell_process" => RequestBody::ManageProcess {
+            caller,
+            call: serde_json::from_value(arguments)?,
+        },
+        "cron" => RequestBody::Cron {
             caller,
             call: serde_json::from_value(arguments)?,
         },
         _ => RequestBody::CallTool {
             caller,
-            call: serde_json::from_value(json!({"name":params["name"], "arguments":arguments}))?,
+            call: serde_json::from_value(json!({"name":name, "arguments":arguments}))?,
         },
     };
     result(&mut oxd, body)
 }
 
 /// Have `oxd` carry out `body`, a tool call, and describe the result.
-fn result(oxd: &mut Connection, body: RequestBody) -> Result<Vec<Value>> {
+fn result(oxd: &mut Connection, body: RequestBody) -> Result<Vec<ContentBlock>> {
     oxd.send(&Request { id: 1, body })?;
     match oxd.receive()?.context("Ox stopped")?.body {
         ResponseBody::Error { message } => bail!(message),
         ResponseBody::ToolResult { output } => {
-            let mut content = said(&told::output(&output)?);
+            let mut content = said(told::output(&output)?);
             if let Output::Viewed { image, .. } = output {
                 content.push(view(oxd, image)?);
             }
             Ok(content)
         }
-        ResponseBody::HarnessModels { models } => Ok(said(&told::models(&models))),
+        ResponseBody::HarnessModels { models } => Ok(said(told::models(&models))),
         _ => Ok(said("Done.")),
     }
+}
+
+/// What runs the MCP connections of this process.
+fn runtime() -> std::io::Result<Runtime> {
+    Builder::new_current_thread().enable_all().build()
 }
 
 /// Serve the agent of session `session`, which holds `token`, on the standard streams, with Ox's
@@ -726,138 +714,106 @@ pub fn run(socket: &Path, session: &str, token: &str) -> Result<()> {
     // Claude Code ends its tool server by a signal. Caught from before the servers start.
     let mut signals = Signals::new([SIGTERM, SIGINT])?;
     let path = env::var_os("PATH").unwrap_or_default();
-    let servers = Arc::new(Servers::start(&servers, &path, Path::new(".")));
-    let running = Arc::clone(&servers);
+    let servers = Servers::start(&servers, &path, Path::new("."));
+    let running = servers.clone();
     thread::spawn(move || {
         if signals.forever().next().is_some() {
             running.stop();
             std::process::exit(0);
         }
     });
-    let (input, output) = (std::io::stdin().lock(), std::io::stdout());
-    serve(socket, (session, token), &servers, input, output)
+    let runtime = runtime()?;
+    let served = runtime.block_on(async {
+        let (said, passed) = servers.list().await;
+        let agent = Agent {
+            socket: socket.into(),
+            token: token.into(),
+            instructions: instructions(session) + &said,
+            passed,
+        };
+        agent.serve(stdio()).await?.waiting().await?;
+        anyhow::Ok(())
+    });
+    servers.stop();
+    // A call can wait for the user, who no longer matters to it.
+    runtime.shutdown_background();
+    served
 }
 
-/// Answer the MCP requests in `input`, one JSON line each, for the agent of session `session`,
-/// which holds `token`, and stop `servers` at its end. A tool call delays no other request, as it
-/// can wait for the user.
-fn serve(
-    socket: &Path,
-    (session, token): (&str, &str),
-    servers: &Servers,
-    input: impl BufRead,
-    output: impl Write + Send,
-) -> Result<()> {
-    let output = Mutex::new(output);
-    let answer = |id: &Value, outcome: &str, value: &Value| {
-        let answer = json!({"jsonrpc":"2.0", "id":id, outcome:value});
-        writeln!(output.lock().unwrap(), "{answer}")
-    };
-    let passed = Passed::default();
-    let run = |id: &Value, params: Value| {
-        let name = params["name"].as_str().unwrap_or_default();
-        match servers.call(name) {
-            Some(passing) => passed.run(socket, token, (id, &passing?), params),
-            None => call(socket, token, params),
-        }
-    };
-    thread::scope(|scope| {
-        let (answer, passed, run) = (&answer, &passed, &run);
-        let read = || {
-            for line in input.lines() {
-                let message: Value = serde_json::from_str(&line?)?;
-                let params = message["params"].clone();
-                let Some(id) = message.get("id").cloned() else {
-                    // Other notifications need nothing done.
-                    if message["method"] == "notifications/cancelled" {
-                        passed.cancel(&params["requestId"]);
-                    }
-                    continue;
-                };
-                match message["method"].as_str() {
-                    Some("initialize") => {
-                        let result = json!({
-                            "protocolVersion":params["protocolVersion"],
-                            "capabilities":{"tools":{}},
-                            "serverInfo":{"name":"ox", "version":"dev"},
-                            "instructions":instructions(session) + &servers.instructions(),
-                        });
-                        answer(&id, "result", &result)?;
-                    }
-                    Some("tools/list") => {
-                        let tools = [
-                            file_tools(),
-                            web_tools(),
-                            shell_tools(),
-                            vec![cron_tool()],
-                            vec![directory_tool()],
-                            family_tools(),
-                            session_tools(),
-                            vec![image_tool(), title_tool(), user_tool()],
-                            servers.tools(),
-                        ]
-                        .concat();
-                        answer(&id, "result", &json!({"tools":tools}))?;
-                    }
-                    Some("tools/call") => {
-                        passed.expect(&id);
-                        scope.spawn(move || {
-                            let (content, failed) = match run(&id, params) {
-                                Ok(content) => (content, false),
-                                Err(error) => (said(&format!("{error:#}")), true),
-                            };
-                            passed.forget(&id);
-                            let result = json!({"content":content, "isError":failed});
-                            // Fails only once the agent is gone, which the input's end also tells.
-                            let _ = answer(&id, "result", &result);
-                        });
-                    }
-                    _ => {
-                        let error = json!({"code":-32601, "message":"Method not found"});
-                        answer(&id, "error", &error)?;
-                    }
-                }
-            }
-            Ok(())
+/// The agent that the tools are served to.
+struct Agent {
+    socket: PathBuf,
+    token: String,
+    /// What it must know to use the tools.
+    instructions: String,
+    /// The tools of the user's servers.
+    passed: Vec<servers::Tool>,
+}
+
+impl Agent {
+    /// Carry out `request`, or have the server do so whose tool it calls, once `oxd` gives leave.
+    async fn call(
+        &self,
+        request: CallToolRequestParams,
+        meta: RequestMetaObject,
+    ) -> Result<Vec<ContentBlock>> {
+        let caller = Caller {
+            token: self.token.clone(),
+            call: ox_agents::call_id(&meta)?,
         };
-        let read = read();
-        // Ends the calls they have, which the scope waits for.
-        servers.stop();
-        read
-    })
+        let socket = self.socket.clone();
+        let name = request.name.into_owned();
+        let arguments = request.arguments.unwrap_or_default();
+        let mut passed = self.passed.iter();
+        let Some(tool) = passed.find(|tool| tool.offered.name == name) else {
+            return spawn_blocking(move || call(&socket, caller, &name, arguments)).await?;
+        };
+        let call = McpCall {
+            name,
+            arguments: arguments.clone().into(),
+        };
+        spawn_blocking(move || permit(&socket, caller, call)).await??;
+        tool.call(arguments).await
+    }
+}
+
+impl ServerHandler for Agent {
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new("ox", "dev"))
+            .with_instructions(&self.instructions)
+    }
+
+    fn list_tools(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> impl Future<Output = Result<ListToolsResult, ErrorData>> {
+        let passed = self.passed.iter().map(|tool| tool.offered.clone());
+        let tools = tools().into_iter().chain(passed).collect();
+        future::ready(Ok(ListToolsResult::with_all_items(tools)))
+    }
+
+    /// Carry out a call, until the agent cancels it.
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        let call = self.call(request, context.meta);
+        // The answer to a cancelled call goes nowhere.
+        let result = match context.ct.run_until_cancelled(call).await {
+            Some(Ok(parts)) => CallToolResult::success(parts),
+            Some(Err(error)) => CallToolResult::error(said(format!("{error:#}"))),
+            None => CallToolResult::error(said("cancelled")),
+        };
+        Ok(result.into())
+    }
 }
 
 #[test]
-fn requests_get_one_answer_each_and_notifications_none() {
-    let input = [
-        json!({"id":0, "method":"server/discover"}),
-        json!({"id":1, "method":"initialize", "params":{"protocolVersion":"2025-11-25"}}),
-        json!({"method":"notifications/initialized"}),
-        json!({"id":2, "method":"tools/list"}),
-    ]
-    .map(|message| format!("{message}\n"));
-    let mut output = Vec::new();
-    serve(
-        Path::new("/none"),
-        ("7", ""),
-        &Servers::default(),
-        input.concat().as_bytes(),
-        &mut output,
-    )
-    .unwrap();
-    let replies: Vec<Value> = serde_json::Deserializer::from_slice(&output)
-        .into_iter()
-        .map(Result::unwrap)
-        .collect();
-    let [discover, initialize, list] = &*replies else {
-        panic!("{replies:?}")
-    };
-    assert_eq!(discover["error"]["code"], -32601);
-    assert_eq!(initialize["result"]["protocolVersion"], "2025-11-25");
-    let instructions = initialize["result"]["instructions"].as_str().unwrap();
-    assert!(instructions.starts_with("You are session 7."));
-    let tools = list["result"]["tools"].as_array().unwrap();
-    let names: Vec<_> = tools.iter().map(|tool| &tool["name"]).collect();
+fn every_tool_is_offered() {
+    let names: Vec<_> = tools().into_iter().map(|tool| tool.name).collect();
     let expected = [
         "read",
         "write",
@@ -943,9 +899,12 @@ fn a_transcript_comes_with_the_state_it_shows() {
                 }
             }
         });
-        let params = json!({"name":"read_session", "arguments":{"session":7},
-            "_meta":{"claudecode/toolUseId":"t"}});
-        let read = call(&socket, "", params).unwrap();
+        let caller = Caller {
+            token: String::new(),
+            call: "t".into(),
+        };
+        let arguments = model::object(json!({"session":7}));
+        let read = call(&socket, caller, "read_session", arguments).unwrap();
         assert_eq!(read, said("Turn completed.\n\nState: idle"));
     });
 }

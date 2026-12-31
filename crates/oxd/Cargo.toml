@@ -7,7 +7,9 @@ publish.workspace = true
 
 [dependencies]
 anyhow = { workspace = true, features = ["std"] }
+futures-util = { workspace = true, features = ["alloc"] }
 jiff = { workspace = true, features = ["std", "tz-system", "tzdb-zoneinfo"] }
+rmcp = { workspace = true, features = ["client", "server", "transport-io"] }
 rusqlite.workspace = true
 rustix = { workspace = true, features = ["std", "process"] }
 serde = { workspace = true, features = ["derive", "std"] }
@@ -22,6 +24,7 @@ ox-shell.workspace = true
 ox-skills.workspace = true
 ox-tools.workspace = true
 ox-web.workspace = true
+tokio = { workspace = true, features = ["process", "rt", "time"] }
 uuid = { workspace = true, features = ["v4"] }
 
 # Both mimalloc and bundled SQLite need a C compiler the Linux lint on macOS lacks.

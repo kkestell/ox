@@ -19,7 +19,7 @@ while IFS= read -r line; do
             # A request of the server's own, which its client must answer.
             echo '{"jsonrpc":"2.0","id":"p","method":"ping"}'
             IFS= read -r pong
-            [ "$pong" = '{"id":"p","jsonrpc":"2.0","result":{}}' ]
+            [ "$pong" = '{"jsonrpc":"2.0","id":"p","result":{}}' ]
             reply '{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"probe","version":"1"},"instructions":"Say it softly."}' ;;
         *'"cursor":"more"'*)
             reply '{"tools":[{"name":"wait","description":"Wait","inputSchema":{"type":"object"}}]}' ;;

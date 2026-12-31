@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{BufReader, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -293,13 +293,19 @@ pub fn call(paths: &Paths, folder: &str, tool: &str, arguments: &Value) -> Resul
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    let call = json!({"jsonrpc":"2.0", "id":1, "method":"tools/call",
-        "params":{"name":tool, "arguments":arguments,
-            "_meta":{"ox/callId":format!("call_{tool}")}}});
-    writeln!(oxd.stdin.take().unwrap(), "{call}").unwrap();
-    let output = oxd.wait_with_output().unwrap();
-    assert!(output.status.success());
-    let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let mut answers = BufReader::new(oxd.stdout.take().unwrap()).lines();
+    let mut ask = |id: u8, method: &str, params: Value| -> Value {
+        let request = json!({"jsonrpc":"2.0", "id":id, "method":method, "params":params});
+        writeln!(oxd.stdin.as_ref().unwrap(), "{request}").unwrap();
+        serde_json::from_str(&answers.next().unwrap().unwrap()).unwrap()
+    };
+    let hello = json!({"protocolVersion":"2025-11-25", "capabilities":{},
+        "clientInfo":{"name":"agent", "version":"1"}});
+    ask(1, "initialize", hello);
+    let call = json!({"name":tool, "arguments":arguments,
+        "_meta":{"ox/callId":format!("call_{tool}")}});
+    let reply = ask(2, "tools/call", call);
+    assert!(oxd.wait().unwrap().success());
     let text = reply["result"]["content"][0]["text"].as_str().unwrap();
     let text = text.to_owned();
     if reply["result"]["isError"] == true {
