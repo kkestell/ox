@@ -127,22 +127,45 @@ extension Approval {
     }
 }
 
-/// What a replacement changed: the lines `before` and `after` start and end with alike stay, and the
-/// rest of one gave way to the rest of the other. `line` is the number of the first, if known. A
-/// final newline that only one of them has shows as a blank line.
+/// What a replacement changed, each run of lines that went away ahead of what took its place. `line`
+/// is the number of the first, if known. A final newline that only one of the sides has shows as a
+/// blank line.
 func diff(_ before: String, _ after: String, line: Int?) -> [DiffLine] {
     let ended = before.hasSuffix("\n") && after.hasSuffix("\n")
     func split(_ side: String) -> [Substring] {
         (ended ? side.dropLast() : side[...]).split(separator: "\n", omittingEmptySubsequences: false)
     }
     let (old, new) = (split(before), split(after))
-    let start = zip(old, new).prefix { $0 == $1 }.count
-    let end = zip(old.dropFirst(start).reversed(), new.dropFirst(start).reversed()).prefix { $0 == $1 }.count
-    func part(_ kind: DiffLine.Kind, _ lines: [Substring], _ range: Range<Int>) -> [DiffLine] {
-        range.map { index in DiffLine(kind: kind, number: line.map { first in first + index }, text: String(lines[index])) }
+    let changes = new.difference(from: old)
+    let removed = Set(changes.removals.map(\.offset))
+    let added = Set(changes.insertions.map(\.offset))
+    var lines: [DiffLine] = []
+    func show(_ kind: DiffLine.Kind, _ side: [Substring], _ index: Int) {
+        lines.append(DiffLine(kind: kind, number: line.map { $0 + index }, text: String(side[index])))
     }
-    return part(.same, new, 0..<start) + part(.removed, old, start..<(old.count - end))
-        + part(.added, new, start..<(new.count - end)) + part(.same, new, (new.count - end)..<new.count)
+    var (from, to) = (0, 0)
+    while from < old.count || to < new.count {
+        if removed.contains(from) {
+            show(.removed, old, from)
+            from += 1
+        } else if added.contains(to) {
+            show(.added, new, to)
+            to += 1
+        } else {
+            show(.same, new, to)
+            from += 1
+            to += 1
+        }
+    }
+    return lines
+}
+
+private extension CollectionDifference.Change {
+    var offset: Int {
+        switch self {
+        case .insert(let offset, _, _), .remove(let offset, _, _): offset
+        }
+    }
 }
 
 /// What a tool's display is made from.

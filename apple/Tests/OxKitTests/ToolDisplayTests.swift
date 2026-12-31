@@ -40,12 +40,17 @@ private func call(
         #expect(subjects("/other/a.ts") == ["/other/a.ts", "/other/a.ts"])
     }
 
-    @Test func aDiffKeepsTheLinesAlikeAtBothEndsAndNumbersTheRest() {
-        #expect(diff("a\nold\nz\n", "a\nnew\nmore\nz\n", line: 5) == [
-            DiffLine(kind: .same, number: 5, text: "a"), DiffLine(kind: .removed, number: 6, text: "old"),
-            DiffLine(kind: .added, number: 6, text: "new"), DiffLine(kind: .added, number: 7, text: "more"),
-            DiffLine(kind: .same, number: 8, text: "z"),
+    @Test func aDiffKeepsTheLinesAlikeAndNumbersEachByItsSide() {
+        let before = "color=red\nkeep=yes\nport=80\nz\n"
+        #expect(diff(before, "color=blue\nsize=2\nkeep=yes\nport=81\nz\n", line: 5) == [
+            DiffLine(kind: .removed, number: 5, text: "color=red"),
+            DiffLine(kind: .added, number: 5, text: "color=blue"),
+            DiffLine(kind: .added, number: 6, text: "size=2"), DiffLine(kind: .same, number: 7, text: "keep=yes"),
+            DiffLine(kind: .removed, number: 7, text: "port=80"), DiffLine(kind: .added, number: 8, text: "port=81"),
+            DiffLine(kind: .same, number: 9, text: "z"),
         ])
+        // The lines that went away come first, even with none kept between them.
+        #expect(diff("a\nb", "c\nd", line: nil).map(\.text) == ["a", "b", "c", "d"])
         #expect(diff("a", "a\n", line: 1) == [
             DiffLine(kind: .same, number: 1, text: "a"), DiffLine(kind: .added, number: 2, text: ""),
         ])

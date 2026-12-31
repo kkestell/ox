@@ -68,14 +68,27 @@ test("a finished write or edit names the file it changed", () => {
   expect(subjects("/other/a.ts")).toEqual(["/other/a.ts", "/other/a.ts"]);
 });
 
-test("a diff keeps the lines alike at both ends and numbers the rest", () => {
-  const lines = diffOf("a\nold\nz\n", "a\nnew\nmore\nz\n", 5);
+test("a diff keeps the lines alike and numbers each by its side", () => {
+  const lines = diffOf(
+    "color=red\nkeep=yes\nport=80\nz\n",
+    "color=blue\nsize=2\nkeep=yes\nport=81\nz\n",
+    5,
+  );
   expect(lines).toEqual([
-    { kind: "same", number: 5, text: "a" },
-    { kind: "removed", number: 6, text: "old" },
-    { kind: "added", number: 6, text: "new" },
-    { kind: "added", number: 7, text: "more" },
-    { kind: "same", number: 8, text: "z" },
+    { kind: "removed", number: 5, text: "color=red" },
+    { kind: "added", number: 5, text: "color=blue" },
+    { kind: "added", number: 6, text: "size=2" },
+    { kind: "same", number: 7, text: "keep=yes" },
+    { kind: "removed", number: 7, text: "port=80" },
+    { kind: "added", number: 8, text: "port=81" },
+    { kind: "same", number: 9, text: "z" },
+  ]);
+  // The lines that went away come first, even with none kept between them.
+  expect(diffOf("a\nb", "c\nd", null).map(({ text }) => text)).toEqual([
+    "a",
+    "b",
+    "c",
+    "d",
   ]);
   // A blank line added after "a", and the last line made blank.
   expect(diffOf("a", "a\n", 1)).toEqual([

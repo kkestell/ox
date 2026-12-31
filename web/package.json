@@ -4,6 +4,7 @@
   "type": "module",
   "packageManager": "bun@1.5.0",
   "dependencies": {
+    "diff": "10.0.1",
     "highlight.js": "11.13.0",
     "lucide-react": "1.94.0",
     "markdown-it": "15.2.0",

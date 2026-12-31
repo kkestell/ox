@@ -1,6 +1,7 @@
 // How the page shows a call of one of Ox's tools: its name, what it is about,
 // how it went and what opening it shows. Also of an MCP server's. No DOM here.
 
+import { diffArrays } from "diff";
 import type { Exit, Image, Match, Output, ProcessInfo } from "../shared/oxd";
 import type { EndedEntry, JobEntry, ToolEntry } from "./entries";
 import { languageOf, relative } from "./files";
@@ -96,10 +97,9 @@ function markdown(content: string): Body[] {
 }
 
 /**
- * What one replacement changed: the lines `before` and `after` start and end
- * with alike stay, and the rest of one gave way to the rest of the other.
- * `line` is the number of the first, if known. A final newline that only one
- * of them has shows as a blank line.
+ * What one replacement changed, each run of lines that went away ahead of what
+ * took its place. `line` is the number of the first, if known. A final newline
+ * that only one of the sides has shows as a blank line.
  */
 export function diffOf(
   before: string,
@@ -109,29 +109,18 @@ export function diffOf(
   const ended = before.endsWith("\n") && after.endsWith("\n");
   const split = (side: string) =>
     (ended ? side.slice(0, -1) : side).split("\n");
-  const [old, now] = [split(before), split(after)];
-  const most = Math.min(old.length, now.length);
-  let start = 0;
-  while (start < most && old[start] === now[start]) start += 1;
-  let end = 0;
-  while (end < most - start && old.at(-1 - end) === now.at(-1 - end)) end += 1;
-  const part = (
-    kind: DiffLine["kind"],
-    lines: readonly string[],
-    from: number,
-    to: number,
-  ) =>
-    lines.slice(from, to).map((content, index) => ({
+  let [old, now] = [0, 0];
+  return diffArrays(split(before), split(after)).flatMap((change) => {
+    const kind = change.added ? "added" : change.removed ? "removed" : "same";
+    const from = change.removed ? old : now;
+    if (!change.added) old += change.count;
+    if (!change.removed) now += change.count;
+    return change.value.map((content, index) => ({
       kind,
       number: line === null ? null : line + from + index,
       text: content,
     }));
-  return [
-    ...part("same", now, 0, start),
-    ...part("removed", old, start, old.length - end),
-    ...part("added", now, start, now.length - end),
-    ...part("same", now, now.length - end, now.length),
-  ];
+  });
 }
 
 function exitOf(exit: Exit, stopped: boolean) {
