@@ -237,7 +237,8 @@ close the browser without stopping the work.
     lines, tells the agent nothing, whatever its exit code.
   - A schedule has the five fields of cron, in the computer's local time, so a job
     runs once a minute at most. Days and months can go by name, such as `MON`. A
-    daily job due in the hour the clocks skip in spring runs right after it.
+    daily job due in the hour the clocks skip in spring runs right after it, and
+    one due in the hour they repeat in autumn runs once.
   - A job runs in the directory the agent was in when it created it. If that is
     gone when the job next comes, Ox deletes the job and tells the agent.
 - A job holds, without running its command, while you have its session stopped or

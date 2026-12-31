@@ -11,14 +11,14 @@ use serde::{Deserialize, Serialize};
 ///
 /// It comes at least once.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
+#[serde(try_from = "String")]
 pub struct Schedule(
     /// Boxed, as it is large.
     Box<Cron>,
 );
 
 impl Schedule {
-    /// The schedule as it was written.
+    /// The schedule, with names as numbers.
     #[must_use]
     pub fn as_str(&self) -> &str {
         self.0.as_str()
@@ -51,12 +51,6 @@ impl TryFrom<String> for Schedule {
             return Err(format!("“{text}” never comes"));
         }
         Ok(Self(schedule.into()))
-    }
-}
-
-impl From<Schedule> for String {
-    fn from(schedule: Schedule) -> Self {
-        schedule.as_str().into()
     }
 }
 
