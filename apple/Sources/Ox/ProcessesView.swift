@@ -155,8 +155,10 @@ private struct JobRow: View {
 }
 
 // ProcessCount gives content the number of process starts a badge counts,
-// updating as each start crosses the badge's delay. An explicit timeline
-// needs a date to come, so with none the count shows as it is.
+// updating as each start crosses the badge's delay. A timeline shows its first
+// date at once, even one to come, and never updates at its last, so the
+// crossings go between now and a date that never comes. Most rows of the
+// sidebar have none to come, and do without a timeline.
 struct ProcessCount<Content: View>: View {
     let starts: [Date]
     @ViewBuilder let content: (Int) -> Content
@@ -166,7 +168,7 @@ struct ProcessCount<Content: View>: View {
         if badge.upcoming.isEmpty {
             content(badge.count)
         } else {
-            TimelineView(.explicit(badge.upcoming)) { context in
+            TimelineView(.explicit([.now] + badge.upcoming + [.distantFuture])) { context in
                 content(processBadge(starts, now: context.date).count)
             }
         }
