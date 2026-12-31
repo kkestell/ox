@@ -562,8 +562,8 @@ fn view(oxd: &mut Connection, Image { id, media_type }: Image) -> Result<Content
     oxd.send(&Request { id: 2, body })?;
     match oxd.receive()?.context("Ox stopped")?.body {
         ResponseBody::Image { data } => {
-            let image = json!({"type":"image", "data":data, "mimeType":media_type});
-            Ok(serde_json::from_value(image)?)
+            let kind: String = serde_json::from_value(json!(media_type))?;
+            Ok(ContentBlock::image(data, kind))
         }
         ResponseBody::Error { message } => bail!(message),
         body => bail!("unexpected reply: {body:?}"),

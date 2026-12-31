@@ -324,7 +324,10 @@ fn each_image_a_tool_returns_comes_with_what_its_call_said() {
     let [.., first, second, one, two] = &**input else {
         panic!("{input:?}")
     };
-    assert_ne!(first["call_id"], second["call_id"]);
+    // The calls end in either order.
+    let mut ids = [first, second].map(|output| output["call_id"].as_str().unwrap());
+    ids.sort_unstable();
+    assert_eq!(ids, ["a", "b"]);
     for (output, message) in [(first, one), (second, two)] {
         let said = output["output"].as_str().unwrap();
         let url = format!("data:image/png;base64,{said}");
