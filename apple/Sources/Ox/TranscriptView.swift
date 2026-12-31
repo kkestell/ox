@@ -654,12 +654,14 @@ struct TranscriptView: View {
     }
 }
 
-// WorkingRow is a spinner while the turn runs with no tool call unfinished.
+// WorkingRow is a spinner and “Working…” while the turn runs with no tool call unfinished.
 private struct WorkingRow: View {
     var body: some View {
-        ProgressView().controlSize(.small)
-            .accessibilityLabel("Working")
-            .accessibilityIdentifier("row-working")
+        HStack(spacing: 6) {
+            ProgressView().controlSize(.small).accessibilityHidden(true)
+            Text("Working…").foregroundStyle(.secondary)
+        }
+        .accessibilityIdentifier("row-working")
     }
 }
 

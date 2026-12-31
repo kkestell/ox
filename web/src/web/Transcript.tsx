@@ -524,7 +524,8 @@ export function Transcript({ session }: { session: SessionId }) {
           ))}
           {working && (
             <li className={styles.working}>
-              <LoaderCircle role="img" aria-label="Working" className="spin" />
+              <LoaderCircle aria-hidden className="spin" />
+              Working…
             </li>
           )}
         </ol>
