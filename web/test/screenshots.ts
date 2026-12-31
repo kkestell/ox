@@ -260,7 +260,6 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
     "06-streaming",
     transcript.getByRole("heading", { name: "Build checks" }),
   );
-  await button("Reasoning").click();
   await transcript.getByRole("button", { name: "Read Makefile" }).click();
   await capture(
     "07-transcript-details",

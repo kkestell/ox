@@ -8,8 +8,6 @@ struct DisclosureRow<Header: View, Content: View>: View {
     let opens: Bool
     let expanded: Bool
     let setExpanded: (Bool) -> Void
-    // spoken is the header to VoiceOver, if not what it says.
-    var spoken: String?
     // indented is whether the content lines up with the text after the
     // header's icon, rather than taking the row's whole width.
     var indented = true
@@ -30,7 +28,6 @@ struct DisclosureRow<Header: View, Content: View>: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.disclosure)
-                .accessibilityLabel(Text(spoken ?? ""), isEnabled: spoken != nil)
                 .accessibilityValue(expanded ? "Expanded" : "Collapsed")
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -405,7 +402,7 @@ struct ToolStatusIcon: View {
 #endif
 }
 
-// RowIcon is the symbol that leads a tool or reasoning row. Every symbol
+// RowIcon is the symbol that leads a row. Every symbol
 // takes the box of the widest, so the names beside them line up.
 struct RowIcon: View {
     let symbol: String

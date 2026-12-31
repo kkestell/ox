@@ -174,8 +174,7 @@
 /* A row's text, after its icon. A tool's title and how the call went wrap as
    one. */
 .line,
-.toolLine,
-.plain > .quiet {
+.toolLine {
   flex: 1;
   min-width: 0;
 }
@@ -183,8 +182,6 @@
 /* The first line of what a row opens to. */
 .cut {
   display: block;
-  flex: 1;
-  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;

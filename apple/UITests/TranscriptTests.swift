@@ -132,12 +132,13 @@ final class TranscriptTests: OxUITestCase {
             workspaces: [WorkspaceSpec(name: "alpha")],
             sessions: [SessionSpec(workspace: "alpha", prompt: "long")]), selecting: 0)
         expectExists(app.staticTexts["Line 80."])
-        send("reason deeply")
-        let reasoning = app.buttons["Reasoning"]
-        expectExists(reasoning)
+        send("shell Print greeting: echo hi")
+        expectExists(app.buttons["Allow"], timeout: 20)
+        activate(app.buttons["Allow"])
         waitForTurn()
-        activate(reasoning)
-        expect(reasoning, "value == 'Expanded'")
+        let call = app.buttons["Done, Print greeting"]
+        activate(call)
+        expect(call, "value == 'Expanded'")
         // With a draft, Send is enabled only while the transcript is live, and
         // it stays in the composer scrolled up.
         type("draft")
@@ -155,7 +156,7 @@ final class TranscriptTests: OxUITestCase {
         activate(jump)
         expectGone(jump)
         // The opened row stays open.
-        expect(reasoning, "value == 'Expanded'")
+        expect(call, "value == 'Expanded'")
     }
 
     func testSendingReturnsToTheBottom() throws {
@@ -183,14 +184,16 @@ final class TranscriptTests: OxUITestCase {
         expectGone(app.buttons["Scroll to Bottom"], "answering returns to the bottom")
     }
 
-    func testOpeningReasoningInAShortTranscriptKeepsFollowing() throws {
+    func testOpeningACallInAShortTranscriptKeepsFollowing() throws {
         try launch(Spec(
             workspaces: [WorkspaceSpec(name: "alpha")],
-            sessions: [SessionSpec(workspace: "alpha", prompt: "reason deeply")]), selecting: 0)
-        let reasoning = app.buttons["Reasoning"]
-        expectExists(reasoning)
-        activate(reasoning)
-        expectExists(app.text("Weighing deeply."))
+            sessions: [SessionSpec(workspace: "alpha", prompt: "shell Print greeting: echo hi")]), selecting: 0)
+        expectExists(app.buttons["Allow"], timeout: 20)
+        activate(app.buttons["Allow"])
+        waitForTurn()
+        let call = app.buttons["Done, Print greeting"]
+        activate(call)
+        expect(call, "value == 'Expanded'")
         XCTAssertFalse(app.buttons["Scroll to Bottom"].waitForExistence(timeout: 2),
                        "nothing lies below, so no way back shows")
     }
