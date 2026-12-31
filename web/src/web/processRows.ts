@@ -1,7 +1,7 @@
 // How the page shows a session's shell commands. No DOM here, so tests run
 // it under Bun.
 
-import type { ProcessRow } from "./session";
+import type { ProcessInfo } from "../shared/oxd";
 
 /**
  * Keeps short commands out of the badges: a command counts once it has run
@@ -22,24 +22,28 @@ export function processBadge(starts: readonly number[], now: number) {
   };
 }
 
+/** How a command ended, or null while it runs, stopping included. */
+export function endOf({ state }: ProcessInfo) {
+  return typeof state === "string" ? null : state.ended;
+}
+
 /**
  * The commands still running, stopping included, in the server's order,
  * and those finished, the latest to finish first.
  */
-export function processGroups(processes: readonly ProcessRow[]) {
-  const running = processes.filter((row) => row.finishedAt === undefined);
+export function processGroups(processes: readonly ProcessInfo[]) {
+  const running = processes.filter((process) => endOf(process) === null);
   const finished = processes
-    .filter((row) => row.finishedAt !== undefined)
-    .sort(
-      (a, b) => Date.parse(b.finishedAt ?? "") - Date.parse(a.finishedAt ?? ""),
-    );
+    .filter((process) => endOf(process) !== null)
+    .sort((a, b) => (endOf(b)?.at ?? 0) - (endOf(a)?.at ?? 0));
   return { running, finished };
 }
 
 /** Whether a command ended badly: by a signal or a nonzero exit, unasked. */
-export function processFailed(row: ProcessRow) {
-  if (row.finishedAt === undefined || row.stopped) return false;
-  return row.state === "signaled" || row.exitCode !== 0;
+export function processFailed(process: ProcessInfo) {
+  const end = endOf(process);
+  if (end === null || end.stopped) return false;
+  return "signal" in end.exit || end.exit.code !== 0;
 }
 
 /** Whole seconds as "7s", "3m 7s", or "1h 3m 7s". */
@@ -53,28 +57,25 @@ export function formatElapsed(ms: number) {
 }
 
 /** A command's state and how long it ran, or has run by `now`. */
-export function processDetail(row: ProcessRow, now: number) {
-  const end = row.finishedAt === undefined ? now : Date.parse(row.finishedAt);
-  const elapsed = end - Date.parse(row.startedAt);
+export function processDetail(process: ProcessInfo, now: number) {
+  const elapsed = (endOf(process)?.at ?? now) - process.started;
   const duration = elapsed < 1000 ? "<1s" : formatElapsed(elapsed);
-  return `${processState(row)} · ${duration}`;
+  return `${stateLabel(process)} · ${duration}`;
 }
 
-function processState(row: ProcessRow) {
-  switch (row.state) {
+function stateLabel({ state }: ProcessInfo) {
+  switch (state) {
     case "waiting":
       return "Running";
     case "background":
       return "Background";
     case "stopping":
       return "Stopping";
-    case "exited":
-    case "signaled": {
+    default: {
+      const { exit, stopped } = state.ended;
       const result =
-        row.state === "exited"
-          ? `Exit ${row.exitCode ?? 0}`
-          : `Signal ${row.signal ?? 0}`;
-      return row.stopped ? `Stopped · ${result}` : result;
+        "code" in exit ? `Exit ${exit.code}` : `Signal ${exit.signal}`;
+      return stopped ? `Stopped · ${result}` : result;
     }
   }
 }

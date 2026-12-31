@@ -15,6 +15,7 @@ import type {
   McpServerDraft,
   Model,
   Output,
+  ProcessInfo,
   Prompt,
   Purpose,
   Setting,
@@ -60,22 +61,6 @@ export type Approval = {
   input: Readonly<Record<string, unknown>>;
 };
 
-/**
- * A session's shell command: running, or finished. Times are ISO 8601.
- * `stopped` marks one that ended after a stop was asked for.
- */
-export type ProcessRow = {
-  processId: string;
-  command: string;
-  description: string;
-  startedAt: string;
-  state: "waiting" | "background" | "stopping" | "exited" | "signaled";
-  finishedAt?: string;
-  exitCode?: number;
-  signal?: number;
-  stopped?: true;
-};
-
 /** What a session listing holds for each session. */
 export type SessionSummary = {
   id: SessionId;
@@ -108,6 +93,8 @@ export type SessionSummary = {
    * since the Unix epoch, so the page can tell long ones from short.
    */
   processStarts: number[];
+  /** Its shell commands, oldest first. */
+  processes: readonly ProcessInfo[];
   /** Its scheduled jobs, oldest first. */
   jobs: readonly JobInfo[];
   /** Whether the user stopped it and has not prompted it since, which holds its jobs. */
@@ -133,8 +120,6 @@ export type SessionSnapshot = SessionSummary & {
   approvals: readonly Approval[];
   /** The messages its agent has yet to take, oldest first. */
   waiting: readonly Prompt[];
-  /** Its shell commands, oldest first. */
-  processes: readonly ProcessRow[];
 };
 
 /** The first message on every connection. */
@@ -180,12 +165,6 @@ export type SessionEvent =
     }
   /** The messages waiting changed; this is the whole new list. */
   | { type: "session.waiting"; session: SessionId; waiting: readonly Prompt[] }
-  /** The session's shell commands changed; this is the whole new list. */
-  | {
-      type: "session.processes";
-      session: SessionId;
-      processes: readonly ProcessRow[];
-    }
   /** A tool call did something. */
   | { type: "session.output"; session: SessionId; key: string; output: Output }
   | { type: "transcript"; session: SessionId; change: TranscriptChange };

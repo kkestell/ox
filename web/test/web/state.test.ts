@@ -26,6 +26,7 @@ const summary = (id: string): SessionSummary => ({
   asking: false,
   unread: null,
   processStarts: [],
+  processes: [],
   jobs: [],
   paused: false,
   settings: [],
@@ -48,7 +49,6 @@ const watched: SessionSnapshot = {
   outputs: new Map(),
   approvals: [],
   waiting: [],
-  processes: [],
 };
 
 /** The state after each message in turn, watching `watching`. */
@@ -217,29 +217,6 @@ test("earlier entries go before those of the watched session, in the same histor
   expect(state?.watched?.entries).toEqual([said(0), said(1), said(2)]);
   expect([...(state?.watched?.outputs.keys() ?? [])]).toEqual(["1:a", "2:a"]);
   expect(state?.resets).toBe(1);
-});
-
-test("only the watched session's processes reach it", () => {
-  const row = {
-    processId: "p1",
-    command: "sleep 30",
-    description: "Sleep",
-    startedAt: "2026-01-01T00:00:00.000Z",
-    state: "background",
-  } as const;
-  const state = after([
-    snapshot,
-    { type: "session.reset", session: watched },
-    { type: "session.processes", session: "s2", processes: [row] },
-  ]);
-  expect(state?.watched?.processes).toEqual([]);
-  expect(
-    receive(
-      state,
-      { type: "session.processes", session: "s1", processes: [row] },
-      "s1",
-    )?.watched?.processes,
-  ).toEqual([row]);
 });
 
 test("an event that changes nothing keeps the state's identity", () => {

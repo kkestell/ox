@@ -922,16 +922,14 @@ test("a page shows a session's commands, stops one and shows its end", async () 
     ({ server }) => server?.watched?.processes[0]?.state === "background",
   );
   expect(page.watched?.processStarts).toHaveLength(1);
-  const process = page.watched?.processes[0]?.processId ?? "";
+  const process = page.watched?.processes[0]?.id ?? "";
   await page.model.stopProcess(id, process);
   await page.until(
-    ({ server }) => server?.watched?.processes[0]?.finishedAt !== undefined,
+    ({ server }) => typeof server?.watched?.processes[0]?.state === "object",
   );
   expect(page.watched?.processes[0]).toMatchObject({
     description: "Serve",
-    state: "signaled",
-    signal: 15,
-    stopped: true,
+    state: { ended: { exit: { signal: 15 }, stopped: true } },
   });
   expect(page.watched?.processStarts).toEqual([]);
   await page.until(

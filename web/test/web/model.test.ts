@@ -66,6 +66,7 @@ function summary(id: string, phase: SessionPhase = "stored"): SessionSummary {
     asking: false,
     unread: null,
     processStarts: [],
+    processes: [],
     jobs: [],
     paused: false,
     settings: defaults,
@@ -997,7 +998,6 @@ function queueing() {
       outputs: new Map(),
       approvals: [],
       waiting: [queued],
-      processes: [],
     },
   });
   return page;
@@ -1139,7 +1139,6 @@ test("a call waiting for approval shows until answered, takes one answer at a ti
       outputs: new Map(),
       approvals: [],
       waiting: [],
-      processes: [],
     },
   });
   page.emit({ type: "session.approvals", session: "a", approvals: [waiting] });
@@ -1222,7 +1221,6 @@ const reset = (session: SessionSummary): SessionEvent => ({
     outputs: new Map(),
     approvals: [],
     waiting: [],
-    processes: [],
   },
 });
 

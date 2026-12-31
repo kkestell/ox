@@ -138,10 +138,6 @@ export function receive(
       return watched?.id === message.session
         ? { ...state, watched: { ...watched, approvals: message.approvals } }
         : state;
-    case "session.processes":
-      return watched?.id === message.session
-        ? { ...state, watched: { ...watched, processes: message.processes } }
-        : state;
     case "session.waiting":
       return watched?.id === message.session
         ? { ...state, watched: { ...watched, waiting: message.waiting } }

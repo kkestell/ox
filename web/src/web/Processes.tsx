@@ -15,14 +15,15 @@ import {
   useRef,
   useState,
 } from "react";
-import type { JobInfo } from "../shared/oxd";
+import type { JobInfo, ProcessInfo } from "../shared/oxd";
 import { lastTurnFailed } from "./entries";
 import { type Hold, jobDetails } from "./jobRows";
-import type { ProcessRow, SessionId } from "./session";
+import type { SessionId } from "./session";
 import { classNames } from "./classNames";
 import { EmptyState } from "./EmptyState";
 import { Menu, type MenuHandle, menuTrigger } from "./Menu";
 import {
+  endOf,
   processBadge,
   processDetail,
   processFailed,
@@ -147,12 +148,12 @@ function ProcessItem({
   onToggle,
 }: {
   session: SessionId;
-  row: ProcessRow;
+  row: ProcessInfo;
   open: boolean;
   onToggle: () => void;
 }) {
   const linked = useStore((state) => state.link === "open");
-  const running = row.finishedAt === undefined;
+  const running = endOf(row) === null;
   const now = useNow(open && running);
   return (
     <Item
@@ -163,7 +164,7 @@ function ProcessItem({
       )}
       // The shell tool requires a description, so every command has one.
       title={row.description}
-      hint={`Started ${new Date(row.startedAt).toLocaleString()}`}
+      hint={`Started ${new Date(row.started).toLocaleString()}`}
       actions={[
         {
           id: "stop",
@@ -171,7 +172,7 @@ function ProcessItem({
           icon: OctagonX,
           onSelect:
             running && row.state !== "stopping" && linked
-              ? () => void store.stopProcess(session, row.processId)
+              ? () => void store.stopProcess(session, row.id)
               : undefined,
         },
       ]}
@@ -252,12 +253,11 @@ const noJobs: readonly JobInfo[] = [];
 /**
  * Session `id`'s scheduled jobs, in the order they were created, and its shell
  * commands: those running, in the order they started, then those finished, the
- * latest first. Nothing shows until the session's state arrives. A row stays
- * open as it moves under Finished.
+ * latest first. A row stays open as it moves under Finished.
  */
 export function ProcessesPanel({ id }: { id: SessionId }) {
-  const processes = useStore((state) =>
-    state.server?.watched?.id === id ? state.server.watched.processes : null,
+  const processes = useStore(
+    (state) => state.server?.sessions.get(id)?.processes,
   );
   const jobs = useStore(
     (state) => state.server?.sessions.get(id)?.jobs ?? noJobs,
@@ -270,7 +270,7 @@ export function ProcessesPanel({ id }: { id: SessionId }) {
     return session?.paused || failed ? "stopped" : null;
   });
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-  if (processes === null) return null;
+  if (processes === undefined) return null;
   if (processes.length === 0 && jobs.length === 0) {
     return <EmptyState icon={SquareTerminal} title="No Processes" />;
   }
@@ -283,13 +283,8 @@ export function ProcessesPanel({ id }: { id: SessionId }) {
       setExpanded(next);
     },
   });
-  const process = (row: ProcessRow) => (
-    <ProcessItem
-      key={row.processId}
-      session={id}
-      row={row}
-      {...toggling(row.processId)}
-    />
+  const process = (row: ProcessInfo) => (
+    <ProcessItem key={row.id} session={id} row={row} {...toggling(row.id)} />
   );
   return (
     <div className={styles.groups}>

@@ -1,18 +1,12 @@
 // oxd's sessions and items as the page shows them.
 
-import type {
-  Approval,
-  ProcessRow,
-  SessionPhase,
-  SessionSummary,
-} from "./session";
+import type { Approval, SessionPhase, SessionSummary } from "./session";
 import type { Entry, ToolStatus } from "./entries";
 import type {
   Approval as Asked,
   Item,
   Message,
   Prompt,
-  ProcessInfo,
   Response,
   SessionInfo,
   SessionState,
@@ -55,31 +49,12 @@ export function summaryOf(info: SessionInfo): SessionSummary {
     processStarts: info.processes
       .filter(({ state }) => typeof state === "string")
       .map(({ started }) => started),
+    processes: info.processes,
     jobs: info.jobs,
     paused: info.paused,
     settings: info.settings,
     pending: info.pending,
     refused: info.refused,
-  };
-}
-
-export function processOf(info: ProcessInfo): ProcessRow {
-  const { id, command, description, started, state } = info;
-  const row = {
-    processId: id,
-    command,
-    description,
-    startedAt: new Date(started).toISOString(),
-  };
-  if (typeof state === "string") return { ...row, state };
-  const { at, exit, stopped } = state.ended;
-  return {
-    ...row,
-    finishedAt: new Date(at).toISOString(),
-    ...(stopped && { stopped }),
-    ...("code" in exit
-      ? { state: "exited", exitCode: exit.code }
-      : { state: "signaled", signal: exit.signal }),
   };
 }
 

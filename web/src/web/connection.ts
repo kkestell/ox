@@ -3,16 +3,9 @@
 // oxd's requests.
 
 import type { ConnectionEvents, Socket } from "./model";
-import type {
-  Agent,
-  Approval,
-  Command,
-  Result,
-  SessionEvent,
-  SessionId,
-} from "./session";
+import type { Agent, Approval, Command, Result, SessionId } from "./session";
 import { callKey, type Entry } from "./entries";
-import { approvalOf, entryOf, processOf, summaryOf } from "./translate";
+import { approvalOf, entryOf, summaryOf } from "./translate";
 import {
   type HarnessModel,
   type Output,
@@ -499,12 +492,7 @@ export class Connection implements Socket {
       const id = String(info.id);
       this.sessions.set(id, info);
       if (!this.ready) return;
-      const processes = info.processes.map(processOf);
-      const events: SessionEvent[] = [
-        { type: "session", session: summaryOf(info) },
-        { type: "session.processes", session: id, processes },
-      ];
-      for (const event of events) this.events.onMessage(event);
+      this.events.onMessage({ type: "session", session: summaryOf(info) });
     } else if (response.type === "sessions_deleted") {
       const sessions = response.sessions.map(String);
       for (const id of sessions) this.sessions.delete(id);
@@ -619,9 +607,7 @@ export class Connection implements Socket {
         const info = this.sessions.get(session);
         if (history === null || info === undefined) break;
         watch.history = null;
-        const processes = info.processes.map(processOf);
-        const summary = summaryOf(info);
-        const snapshot = { ...summary, ...history, processes };
+        const snapshot = { ...summaryOf(info), ...history };
         this.events.onMessage({ type: "session.reset", session: snapshot });
         watch.resolve(null);
         break;

@@ -32,6 +32,7 @@ const session = (
   asking: false,
   unread: null,
   processStarts: [],
+  processes: [],
   jobs: [],
   paused: false,
   settings: [],
