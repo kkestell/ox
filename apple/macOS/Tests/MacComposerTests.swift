@@ -26,6 +26,19 @@ final class MacComposerTests: OxUITestCase {
         XCTAssertTrue(card.exists, "the call still waits")
     }
 
+    // Send takes an accent still waiting for its letter, and the prompt doesn't
+    // come back with the next key.
+    func testSendTakesAnUnfinishedAccent() throws {
+        try launchSession()
+        type("caf")
+        app.typeKey("e", modifierFlags: .option)
+        activate(app.action)
+        expectExists(app.text("You said: caf´"))
+        expect(app.prompt, "value == ''")
+        type("x")
+        expect(app.prompt, "value == 'x'")
+    }
+
     // The picker's search has the keyboard from the start. Return picks what
     // is highlighted, which starts on the current model.
     func testModelPickerTakesTheKeyboard() throws {

@@ -186,6 +186,20 @@ public struct Deletion: Sendable, Equatable {
     public let children: Int
 }
 
+// PromptEditing is the text view the prompt of a session or draft is typed in,
+// which tells the store of each change. It shows the store's changes only when
+// SwiftUI next updates it, and until then a key adds to what it showed before.
+@MainActor
+public protocol PromptEditing: AnyObject {
+    // chat is the ID of the session or draft.
+    var chat: String { get }
+    // commit ends the composition of a character, such as an accented letter,
+    // and tells the store of the text with it.
+    func commit()
+    // clear empties the text view at once.
+    func clear()
+}
+
 // Notifier shows a Notice outside the app, and takes it back.
 @MainActor
 public protocol Notifier {
@@ -326,6 +340,8 @@ public final class Store {
     private static let pace: Duration = .milliseconds(50)
     @ObservationIgnored private let retryDelay: Duration
     @ObservationIgnored private let notifier: (any Notifier)?
+    // editor is the text view of the composer that shows.
+    @ObservationIgnored public weak var editor: (any PromptEditing)?
     // notified holds each notice posted and not yet withdrawn.
     @ObservationIgnored private var notified: Set<NoticeKey> = []
     @ObservationIgnored private let collapsedFile: CollapsedFile
@@ -1092,9 +1108,22 @@ public final class Store {
         return session(id)?.failure
     }
 
+    private func editor(_ id: String) -> (any PromptEditing)? {
+        editor?.chat == id ? editor : nil
+    }
+
+    // take takes the prompt out of the composer, and out of its text view
+    // before another key can add to it and make it the draft again.
+    private func take(_ id: String) -> Outgoing {
+        let prompt = chats[id, default: Chat()].take(&texts[id, default: ""])
+        editor(id)?.clear()
+        return prompt
+    }
+
     // submit takes the draft out of the composer and sends it as submit
     // says. A new-session draft's send creates its session.
     public func submit(_ id: String, _ submit: Submit) {
+        editor(id)?.commit()
         if newSession(id) != nil {
             if submit == .send { create(id) }
             return
@@ -1105,7 +1134,7 @@ public final class Store {
         if submit == .stopAndSend, let work = session(id)?.work {
             connection?.send(.interrupt(session: id, work: work))
         }
-        let prompt = chats[id, default: Chat()].take(&texts[id, default: ""])
+        let prompt = take(id)
         draftChanged(id)
         dispatch(
             id, .send(prompt, submit),
@@ -1396,6 +1425,7 @@ public final class Store {
     // replies. oxd hangs up on images that are too large together, so those
     // aren't sent.
     public func saveFollowUp(_ id: String) {
+        editor(id)?.commit()
         guard canSaveFollowUp(id), let editor = followUpEditor(id), let images = images(of: editor) else { return }
         guard fits(images) else {
             chats[id]!.error = AttachError.tooLarge.message
@@ -1796,7 +1826,7 @@ public final class Store {
     // create takes the draft's prompt and starts a session with it.
     public func create(_ id: String) {
         guard canCreate(id), let form = newSession(id)?.form else { return }
-        let prompt = chats[id, default: Chat()].take(&texts[id, default: ""])
+        let prompt = take(id)
         let start = SessionStart(
             directory: form.workspaceID, harness: form.harness, settings: form.picks.settings, mode: form.mode,
             text: prompt.text, images: prompt.images.map(\.data))
