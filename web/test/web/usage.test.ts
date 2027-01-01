@@ -1,6 +1,12 @@
 import { expect, test } from "bun:test";
 import type { Setting } from "../../src/shared/oxd";
-import { limitAt, limitName, limitsOf, shortest } from "../../src/web/usage";
+import {
+  contextOf,
+  limitAt,
+  limitName,
+  limitsOf,
+  shortest,
+} from "../../src/web/usage";
 
 const minute = 60;
 const hour = 60 * minute;
@@ -28,6 +34,14 @@ test("a session shows the subscription that pays for its model", () => {
   expect(used("ox", on("openai/gpt"), { model: "opencode-go/glm" })).toBe(3);
   expect(used("ox", on("openrouter/openai/gpt"))).toBeUndefined();
   expect(used("ox", [])).toBeUndefined();
+});
+
+test("the share of the context used is hidden while another model is chosen", () => {
+  const used = (pending: Record<string, string>) =>
+    contextOf({ context: 42, pending });
+  expect(used({})).toBe(42);
+  expect(used({ effort: "high" })).toBe(42);
+  expect(used({ model: "opus" })).toBeNull();
 });
 
 test("a limit is named for its length", () => {

@@ -84,7 +84,7 @@ INSERT INTO sqlite_sequence VALUES ('sessions', 0);";
 /// What changed the format of `SCHEMA` since, in order, each with the `user_version` of a database
 /// that has it. Add to the end, and change none that was installed: each runs once in every
 /// database, new ones too. A database from before the first has a lower version or none.
-const MIGRATIONS: [(i64, &str); 5] = [
+const MIGRATIONS: [(i64, &str); 6] = [
     (
         25,
         "
@@ -147,6 +147,12 @@ UPDATE inbox SET message = json_set(message,
             || json_extract(message, '$.from.PullRequest.url'))
     WHERE json_type(message, '$.from.PullRequest') IS NOT NULL;",
     ),
+    (
+        30,
+        "
+-- The percentage of its context window that each session's conversation takes up, if its agent told.
+ALTER TABLE sessions ADD COLUMN context INTEGER;",
+    ),
 ];
 
 /// Bring the format of the database up to date.
@@ -189,6 +195,7 @@ pub(super) struct Stopped {
     pub setup: Setup,
     pub conversation: Option<String>,
     pub title: String,
+    pub context: Option<u32>,
     pub items: Vec<Item>,
     pub outputs: Outputs,
     pub waiting: Vec<Prompt>,
@@ -525,7 +532,7 @@ impl Store {
         let db = self.db.lock().unwrap();
         let mut query = db.prepare(
             "SELECT id, directory, harness, state, settings, origin, archived, parent, name, paused,
-                mode, pending, unread, title FROM sessions",
+                mode, pending, unread, title, context FROM sessions",
         )?;
         let mut rows = query.query([])?;
         let mut result = BTreeMap::new();
@@ -544,6 +551,7 @@ impl Store {
                 settings,
                 pending: serde_json::from_str(&row.get::<_, String>(11)?)?,
                 refused: None,
+                context: row.get(14)?,
                 archived: row.get(6)?,
                 paused: row.get(9)?,
                 mode: serde_json::from_str(&row.get::<_, String>(10)?)?,
@@ -802,13 +810,14 @@ impl Store {
     pub fn load(&self, id: i64) -> Result<Stopped> {
         let mut db = Connection::open(&self.path)?;
         let db = db.transaction()?;
-        let sql = "SELECT conversation, title FROM sessions WHERE id=?";
-        let (conversation, title) =
-            db.query_row(sql, [id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let sql = "SELECT conversation, title, context FROM sessions WHERE id=?";
+        let (conversation, title, context) =
+            db.query_row(sql, [id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
         Ok(Stopped {
             setup: setup(&db, id)?,
             conversation,
             title,
+            context,
             items: items(&db, id)?,
             outputs: outputs(&db, id)?,
             waiting: waiting(&db, id)?,
@@ -1143,7 +1152,7 @@ impl Store {
         let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
         tx.execute(
-            "UPDATE sessions SET state=?, settings=?, pending=?, unread=?, title=?,
+            "UPDATE sessions SET state=?, settings=?, pending=?, unread=?, title=?, context=?,
                 conversation=COALESCE(?, conversation) WHERE id=?",
             params![
                 serde_json::to_string(&session.state)?,
@@ -1151,6 +1160,7 @@ impl Store {
                 serde_json::to_string(session.pending.values())?,
                 session.unread(),
                 session.title,
+                session.context,
                 session.conversation,
                 id
             ],

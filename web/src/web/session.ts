@@ -125,6 +125,11 @@ export type SessionSummary = {
   pending: Readonly<Record<string, string>>;
   /** Why its agent didn't apply a choice, until the user's next. */
   refused: string | null;
+  /**
+   * The percentage of its context window that the conversation takes up on the
+   * model in `settings`, if its agent has told.
+   */
+  context: number | null;
 };
 
 /** Everything the page needs to show one session. */

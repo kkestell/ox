@@ -1048,6 +1048,7 @@ impl Sessions {
             settings: new.settings.to_vec(),
             pending: BTreeMap::new(),
             refused: None,
+            context: None,
             archived: false,
             paused: false,
             mode: new.mode,
@@ -1243,6 +1244,7 @@ impl Sessions {
             setup,
             conversation,
             title,
+            context,
             items,
             outputs,
             waiting,
@@ -1280,6 +1282,7 @@ impl Sessions {
         };
         *slot = Some(tx.clone());
         conversation.session.title = title;
+        conversation.session.context = context;
         conversation.session.outputs = outputs;
         conversation.session.watchers =
             self.stopped.lock().unwrap().remove(&id).unwrap_or_default();

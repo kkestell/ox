@@ -104,6 +104,8 @@ pub enum Event {
     },
     /// The work ended. Steers not taken are dropped.
     Finish(Outcome),
+    /// The percentage of the model's context window that the conversation takes up as of its answer.
+    Context(u32),
     /// How much of the model's subscription is used, or why that is unknown.
     Usage(Result<Usage, String>),
 }

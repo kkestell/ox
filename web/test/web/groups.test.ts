@@ -40,6 +40,7 @@ const session = (
   settings: [],
   pending: {},
   refused: null,
+  context: null,
 });
 
 const draft = (cwd: string, text = ""): Draft => ({

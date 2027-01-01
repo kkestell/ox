@@ -267,6 +267,10 @@ public struct Session: Sendable, Equatable, Identifiable {
     public let pending: [String: String]
     /// Why its agent didn't apply a choice, until the next one.
     public let refused: String?
+    /// The percentage of its context window that the conversation takes up, as of the latest
+    /// response of the model in `settings`. The window is the one its agent works to, past which it
+    /// summarizes the conversation. None before the agent tells.
+    public let context: Int?
     public let archived: Bool
     /// Whether the user stopped it and has not prompted it since, which holds its jobs.
     public let paused: Bool
@@ -295,6 +299,7 @@ extension Session: Decodable {
         settings = try fields.get("settings")
         pending = try fields.get("pending")
         refused = try fields.find("refused")
+        context = try fields.find("context")
         archived = try fields.get("archived")
         paused = try fields.get("paused")
         mode = try fields.get("mode")

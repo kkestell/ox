@@ -78,6 +78,14 @@
   min-width: 0;
 }
 
+.context {
+  flex: none;
+  align-self: center;
+  color: var(--color-label-secondary);
+  font-size: var(--text-body);
+  font-variant-numeric: tabular-nums;
+}
+
 .picker {
   display: inline-flex;
   align-items: center;

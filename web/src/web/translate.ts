@@ -55,6 +55,7 @@ export function summaryOf(info: SessionInfo): SessionSummary {
     settings: info.settings,
     pending: info.pending,
     refused: info.refused,
+    context: info.context,
   };
 }
 

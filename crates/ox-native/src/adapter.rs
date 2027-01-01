@@ -214,6 +214,7 @@ impl Native {
                 changes.push(Change::Configured(Ok(())));
             }
             Event::Usage(usage) => changes.push(Change::Usage(usage)),
+            Event::Context(percent) => changes.push(Change::Context(Some(percent))),
             event => {
                 ensure!(phase == Phase::Busy, "the agent worked without a prompt");
                 self.worked(event, next, changes)?;

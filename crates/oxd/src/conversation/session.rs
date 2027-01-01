@@ -8,7 +8,7 @@ use anyhow::{Context, Result, anyhow, ensure};
 pub(super) use ox_harness::{
     Author, Image, ImageData, Item, Message, Outcome, Setting, ToolStatus,
 };
-use ox_harness::{Change, Usage};
+use ox_harness::{Change, MODEL, Usage};
 use ox_protocol::{
     Approval, Decision, Output, ResponseBody, SessionInfo, SessionState, SessionTitle, Span,
 };
@@ -368,6 +368,9 @@ pub(super) struct Session {
     /// The title the agent gave it, or else one from the user's first prompt with text. Empty
     /// before either.
     pub title: String,
+    /// The percentage of its context window that the conversation takes up on the model in
+    /// `settings`, if its agent has told.
+    pub context: Option<u32>,
     pub items: Vec<Item>,
     pub outputs: Outputs,
     /// The outputs watchers have yet to hear of.
@@ -420,6 +423,7 @@ impl Session {
             refused: None,
             unread,
             title: String::new(),
+            context: None,
             items,
             outputs: Outputs::new(),
             fresh: Outputs::new(),
@@ -447,6 +451,7 @@ impl Session {
             self.paused,
             self.asking(),
             self.unread.clone(),
+            self.context,
         )
     }
 
@@ -470,6 +475,7 @@ impl Session {
         info.settings.clone_from(&self.settings);
         self.pending.summarize(info);
         info.title.clone_from(&self.title);
+        info.context = self.context;
     }
 
     /// Send `watch` the items in `span`, and every change from then on if it has the newest.
@@ -755,7 +761,7 @@ impl Session {
             Change::Settings(settings) if self.state == State::Starting => {
                 self.reported = settings;
             }
-            Change::Settings(settings) => self.settings = settings,
+            Change::Settings(settings) => drop(self.adopt(settings)),
             // A stored value the agent refuses at startup is dropped, unless it was chosen.
             Change::Configured(result) if self.state == State::Starting => {
                 self.refused = result.err().or(self.refused.take());
@@ -763,6 +769,7 @@ impl Session {
             }
             Change::Configured(result) => self.pending.answered(&self.settings, result),
             Change::Usage(usage) => self.usage.push(usage),
+            Change::Context(context) => self.context = context,
             Change::Begin => {
                 if self.state == State::Ready {
                     self.begin();
@@ -845,6 +852,20 @@ impl Session {
         Ok(())
     }
 
+    /// Replace the settings by those the agent runs on now. Returns the old ones.
+    fn adopt(&mut self, settings: Vec<Setting>) -> Vec<Setting> {
+        let old = std::mem::replace(&mut self.settings, settings);
+        let model = |settings: &[Setting]| {
+            let model = settings.iter().find(|setting| setting.id == MODEL);
+            model.map(|model| model.value.clone())
+        };
+        // Another model has another window.
+        if model(&old) != model(&self.settings) {
+            self.context = None;
+        }
+        old
+    }
+
     /// Ask the started agent for the next stored value it offers and lacks, or end startup.
     fn apply_stored(&mut self) -> Result<()> {
         // In the agent's order, as one setting's choices can depend on those before it.
@@ -863,7 +884,7 @@ impl Session {
             }
         }
         let reported = std::mem::take(&mut self.reported);
-        let stored = std::mem::replace(&mut self.settings, reported);
+        let stored = self.adopt(reported);
         for Setting { id, value, .. } in stored.iter().filter(|s| s.choices.is_empty()) {
             let actual = self.settings.iter().find(|s| s.id == *id);
             let actual = actual.with_context(|| format!("the agent has no setting {id}"))?;

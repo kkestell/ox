@@ -29,7 +29,7 @@ import { useUnarchive } from "./sessionActions";
 import { store, useGroups, useStore } from "./store";
 import { StartingTranscript, Transcript } from "./Transcript";
 import type { Composed } from "./unsent";
-import { limitsOf } from "./usage";
+import { contextOf, limitsOf } from "./usage";
 import { UsageBars } from "./UsageBars";
 
 /**
@@ -62,6 +62,21 @@ function ComposerError({ children }: { children: string }) {
       <TriangleAlert aria-hidden />
       <span>{children}</span>
     </p>
+  );
+}
+
+/** After the model picker: how much of its context window a session uses. */
+function ContextUse({ percent }: { percent: number }) {
+  const label = `${percent}% of the context window used`;
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      className={styles.context}
+    >
+      {percent}%
+    </span>
   );
 }
 
@@ -116,6 +131,10 @@ export function SessionDetail({ id }: { id: SessionId }) {
     if (!state.server || !session || session.archived) return undefined;
     const { agent, settings, pending } = session;
     return limitsOf(state.server.usage, agent, settings, pending);
+  });
+  const context = useStore((state) => {
+    const session = state.server?.sessions.get(id);
+    return session ? contextOf(session) : null;
   });
   const on = useStore((state) => state.server?.sessions.get(id)?.agent);
   const cwd = useStore((state) => state.server?.sessions.get(id)?.cwd);
@@ -212,6 +231,7 @@ export function SessionDetail({ id }: { id: SessionId }) {
               onModel={(_, model) => void store.switchModel(id, model)}
               onEffort={(effort) => void store.configure(id, "effort", effort)}
             />
+            {context !== null && <ContextUse percent={context} />}
             {/* Any time: it decides the calls that come after. */}
             <ModePicker
               mode={mode}

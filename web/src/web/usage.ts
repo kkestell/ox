@@ -2,7 +2,7 @@
 // gone. No DOM here, so tests run it under Bun.
 
 import type { Setting, Usage, UsageLimit } from "../shared/oxd";
-import type { AgentId } from "./session";
+import type { AgentId, SessionSummary } from "./session";
 
 /**
  * How use compares with the time gone: `under` leaves some unused at the
@@ -22,6 +22,14 @@ export function limitsOf(
   return usage.find(
     ({ harness, models }) => harness === agent && model.startsWith(models),
   )?.limits;
+}
+
+/** The share of its context window that `session` uses, unless it is to change models. */
+export function contextOf({
+  context,
+  pending,
+}: Pick<SessionSummary, "context" | "pending">) {
+  return pending["model"] === undefined ? context : null;
 }
 
 /** The limit that lasts the shortest, if there are any. */
