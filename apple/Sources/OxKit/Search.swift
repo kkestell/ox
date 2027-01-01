@@ -6,6 +6,8 @@ import Foundation
 public struct Search: Sendable, Equatable {
     public internal(set) var text: String
     var answer: (text: String, passages: Loaded<[Passage]>)?
+    // entered is whether the first result opens once oxd answers.
+    var entered = false
 
     // words are what the user typed, by word.
     public var words: [String] { text.split(whereSeparator: \.isWhitespace).map(String.init) }
@@ -23,13 +25,13 @@ public struct Search: Sendable, Equatable {
 
     public static func == (a: Search, b: Search) -> Bool {
         a.text == b.text && a.answer?.text == b.answer?.text && a.answer?.passages == b.answer?.passages
+            && a.entered == b.entered
     }
 }
 
 // Found is the entry of a session's conversation that a search led to, and the
 // words to highlight in it.
 public struct Found: Sendable, Equatable {
-    let session: String
     let position: Int
     public let words: [String]
 }
@@ -96,7 +98,8 @@ func searchResults(_ search: Search, in groups: SessionGroups, labels: [String: 
         }
     }
     let titled = all.filter { matches($0.session.label) }.sorted { $0.session.number > $1.session.number }
-    let others = Dictionary(uniqueKeysWithValues: all.filter { !matches($0.session.label) }.map { ($0.session.id, $0) })
+    var others = Dictionary(uniqueKeysWithValues: all.map { ($0.session.id, $0) })
+    for (session, _) in titled { others[session.id] = nil }
     let passages = if case .value(let passages)? = search.answer?.passages { passages } else { [Passage]() }
     return SearchResults(
         titles: drafts + titled.map { result($0.session, $0.place) },

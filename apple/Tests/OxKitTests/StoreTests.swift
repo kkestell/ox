@@ -440,6 +440,23 @@ private final class ShownFiles {
         #expect(h.store.search == nil)
     }
 
+    @Test func returnOpensAConversationOnceTheAnswerIsForTheLatestText() async throws {
+        let h = try Harness()
+        try await h.connect()
+        func found(_ session: Int) -> [String: Any] {
+            ["passages": [["session": session, "position": 0, "user": false, "excerpt": "Found."]]]
+        }
+        h.store.searchFor("f")
+        let first = try await h.next("search")
+        h.store.searchFor("found")
+        h.store.openFirst()
+        try await h.peer.write(answer(first.id, "passages", found(1)))
+        let second = try await h.next("search")
+        #expect(h.store.selectedSession == nil)
+        try await h.peer.write(answer(second.id, "passages", found(2)))
+        try await waitUntil { h.store.selectedSession == "2" }
+    }
+
     @Test func aPassageReadsItsSessionBackToTheEntryUntilTheUserLeavesIt() async throws {
         let h = try Harness()
         try await h.connect()
@@ -455,7 +472,7 @@ private final class ShownFiles {
         #expect(page.fields["span"] as? [String: [String: Int]] == ["earlier": ["before": 300, "count": 360]])
         let items = (0..<300).map { answer(page.id, "item", item($0, said($0 == 40 ? "Found." : "Other."))) }
         try await h.peer.write(items + [answer(page.id, "snapshot_end")])
-        let found = Found(session: "1", position: 40, words: ["found"])
+        let found = Found(position: 40, words: ["found"])
         try await waitUntil { h.live?.row(of: found) == Row.ID(position: 40, part: 0) }
         #expect(h.store.found == found)
         h.store.select("2")

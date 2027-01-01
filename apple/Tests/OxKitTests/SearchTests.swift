@@ -46,7 +46,7 @@ private func passage(_ session: Int, at position: Int = 3) -> Passage {
             Entry(position: 5, work: 1, .text("words", thinking: false, complete: true)),
         ]))
         func part(_ position: Int, _ word: String) -> Row.ID? {
-            transcript.row(of: Found(session: "1", position: position, words: [word]))
+            transcript.row(of: Found(position: position, words: [word]))
         }
         #expect(part(4, "WORDS") == Row.ID(position: 4, part: 1))
         #expect(part(4, "https") == Row.ID(position: 4, part: 0))

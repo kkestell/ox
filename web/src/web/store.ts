@@ -16,7 +16,6 @@ import { placeOf, type Repositories } from "./repositories";
 import { Model, type State, type Stored } from "./model";
 import { openImages } from "./savedImages";
 import type { SessionId } from "./session";
-import { blank } from "./unsent";
 import type { Prompt } from "../shared/oxd";
 
 export type { Dialog, State } from "./model";
@@ -148,7 +147,6 @@ export function useWaiting(session: SessionId) {
 
 /**
  * The workspaces and what is in them, rebuilt only when a part of them changes.
- * A draft lists once it has something in it.
  */
 export function useGroups() {
   const workspaces = useStore((state) => state.server?.workspaces);
@@ -157,11 +155,7 @@ export function useGroups() {
   return useMemo(
     () =>
       workspaces && sessions
-        ? groups(
-            workspaces,
-            sessions.values(),
-            drafts.values().filter((draft) => !blank(draft)),
-          )
+        ? groups(workspaces, sessions.values(), drafts.values())
         : null,
     [workspaces, sessions, drafts],
   );

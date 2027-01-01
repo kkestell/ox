@@ -16,7 +16,13 @@ import {
   type SessionId,
   type Snapshot,
 } from "./session";
-import { type Draft, folderName, sessionTitle, workspaceName } from "./groups";
+import {
+  type Draft,
+  folderName,
+  groups,
+  sessionTitle,
+  workspaceName,
+} from "./groups";
 import {
   type Layout,
   panelWidths,
@@ -33,7 +39,13 @@ import {
   picksOf,
 } from "./offer";
 import { type Panel, pathOf, type Route, routeOf } from "./route";
-import { type Found, type Search, wordsOf } from "./search";
+import {
+  type Found,
+  isAnswered,
+  resultsOf,
+  type Search,
+  wordsOf,
+} from "./search";
 import {
   type Chosen,
   opened,
@@ -499,12 +511,35 @@ export class Model {
       return;
     }
     const answer = this.state.search?.answer ?? null;
-    this.set({ search: { text, answer } });
+    this.set({ search: { text, answer, entered: false } });
     void this.findPassages();
   }
 
   endSearch() {
     this.set({ search: null, found: null });
+  }
+
+  /**
+   * Opens the first result. Until oxd answers for what the user typed, which
+   * conversation is first isn't known, so it opens then.
+   */
+  openFirst() {
+    const { server, search, drafts } = this.state;
+    if (!server || !search) return;
+    const listed = groups(
+      server.workspaces,
+      server.sessions.values(),
+      drafts.values(),
+    );
+    const results = resultsOf(listed, search);
+    const [draft] = results.drafts;
+    const [title] = results.titles;
+    const [said] = results.conversations;
+    if (draft) this.navigate({ kind: "draft", id: draft.draft.id });
+    else if (title) this.navigate({ kind: "session", id: title.session.id });
+    else if (!isAnswered(search))
+      this.set({ search: { ...search, entered: true } });
+    else if (said) this.openPassage(said.passage);
   }
 
   /** Shows `passage` in its session's transcript. */
@@ -519,11 +554,14 @@ export class Model {
     if (this.searching) return;
     this.searching = true;
     for (;;) {
-      const text = this.state.search?.text.trim();
-      if (!text || text === this.state.search?.answer?.text) break;
+      const asked = this.state.search;
+      const text = asked?.text.trim();
+      if (!asked || !text || isAnswered(asked)) break;
       const answer = await this.passages(text);
       const { search } = this.state;
-      if (search) this.set({ search: { ...search, answer } });
+      if (!search) continue;
+      this.set({ search: { ...search, answer, entered: false } });
+      if (search.entered) this.openFirst();
     }
     this.searching = false;
   }

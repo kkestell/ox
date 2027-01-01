@@ -47,10 +47,7 @@ struct SidebarView: View {
             }
             .searchable(text: searchText, placement: .sidebar, prompt: "Search")
             .searchFocused($searchFocused)
-            .onSubmit(of: .search) {
-                let results = store.searchResults
-                if let first = results.titles.first ?? results.conversations.first { store.open(result: first.id) }
-            }
+            .onSubmit(of: .search) { store.openFirst() }
             .focusedSceneValue(\.searchSessions, SearchAction {
                 showSidebar()
                 searchFocused = true

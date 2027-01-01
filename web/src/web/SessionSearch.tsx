@@ -9,7 +9,7 @@ import {
 import { flushSync } from "react-dom";
 import { HeaderButtons, IconButton } from "./Button";
 import { draftTitle, sessionTitle } from "./groups";
-import { pieces, resultsOf, wordsOf } from "./search";
+import { isAnswered, pieces, resultsOf, wordsOf } from "./search";
 import type { SessionSummary } from "./session";
 import { DraftSpace, StatusDot } from "./SessionMarks";
 import styles from "./SessionSearch.module.css";
@@ -52,7 +52,7 @@ export function onSearchKey(event: KeyboardEvent<HTMLElement>) {
   else if (key === "Enter" && at === 0) {
     // There, the key only says the user is done typing.
     if (store.state.onePane) stops[0]?.blur();
-    else stops[1]?.click();
+    else store.openFirst();
   } else return;
   event.preventDefault();
 }
@@ -186,7 +186,7 @@ export function SearchResults() {
     !titled &&
     conversations.length === 0 &&
     answer?.error === null &&
-    answer.text === search.text.trim();
+    isAnswered(search);
   return (
     <div className={styles.results} data-results>
       {titled && (

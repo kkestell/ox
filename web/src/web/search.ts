@@ -20,6 +20,8 @@ export type Search = {
     /** Why it has none, if it could not search. */
     error: string | null;
   } | null;
+  /** Whether the first result opens once oxd answers. */
+  entered: boolean;
 };
 
 /** The entry a search led to, which its session's transcript shows. */
@@ -44,6 +46,11 @@ export type Results = {
     passage: Passage;
   }[];
 };
+
+/** Whether oxd has answered for what the user typed. */
+export function isAnswered({ text, answer }: Search) {
+  return answer?.text === text.trim();
+}
 
 /** The words in what the user typed. */
 export function wordsOf(text: string) {
@@ -75,7 +82,7 @@ export function places(text: string, words: readonly string[]) {
 /** What `search` finds in `groups`. */
 export function resultsOf(
   groups: readonly Group[],
-  { text, answer }: Search,
+  { text, answer }: Pick<Search, "text" | "answer">,
 ): Results {
   const words = wordsOf(text);
   const matches = (title: string) =>

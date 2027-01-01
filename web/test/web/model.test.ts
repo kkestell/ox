@@ -1627,6 +1627,21 @@ test("a search asks one question at a time, for the latest text", async () => {
   expect(page.state.search).toMatchObject({ text: "" });
 });
 
+test("Return opens a conversation once the answer is for the latest text", async () => {
+  const page = new Page();
+  page.connect(snapshot(summary("a"), summary("b")));
+  const before = page.path;
+  page.model.searchFor("f");
+  page.model.searchFor("found");
+  page.model.openFirst();
+  page.last("sessions.search").resolve({ passages: [passage("a", 0)] });
+  await Bun.sleep(0);
+  expect(page.path).toBe(before);
+  page.last("sessions.search").resolve({ passages: [passage("b", 0)] });
+  await Bun.sleep(0);
+  expect(page.path).toBe("/session/b");
+});
+
 test("a passage reads its session back to the entry, until the page leaves it", async () => {
   const page = new Page();
   page.connect(snapshot(summary("a"), summary("b")));

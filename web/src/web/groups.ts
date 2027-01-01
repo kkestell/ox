@@ -7,6 +7,7 @@ import type {
   SessionPhase,
   SessionSummary,
 } from "./session";
+import { blank } from "./unsent";
 import type { ApprovalMode, Workspace } from "../shared/oxd";
 
 /** A session this browser is composing, not yet started. */
@@ -88,7 +89,7 @@ export function placeName(
 /**
  * One group per workspace, by name and then path. A session lists beneath
  * its parent, wherever it works, and one without a parent where it started.
- * `drafts` are oldest first.
+ * `drafts` are oldest first, and each lists once it has something in it.
  */
 export function groups(
   workspaces: readonly Workspace[],
@@ -108,7 +109,10 @@ export function groups(
       .map(family),
     ({ session }) => session.origin,
   );
-  const composed = Map.groupBy(drafts, ({ cwd }) => cwd);
+  const composed = Map.groupBy(
+    [...drafts].filter((draft) => !blank(draft)),
+    ({ cwd }) => cwd,
+  );
   const named = Map.groupBy(workspaces, workspaceName);
   return workspaces
     .map((workspace): Group => {

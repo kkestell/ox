@@ -665,6 +665,10 @@ public final class Store {
         case .reply(.failure(let message)): search?.answer = (text, .failed(message))
         default: return
         }
+        if search?.entered == true {
+            search?.entered = false
+            openFirst()
+        }
         askPassages()
     }
 
@@ -678,14 +682,25 @@ public final class Store {
         selection.map { SearchResult.ID(item: $0, position: found?.position) }
     }
 
+    // openFirst opens the first result. Until oxd answers for what the user
+    // typed, which conversation is first isn't known, so it opens then.
+    public func openFirst() {
+        let results = searchResults
+        if let title = results.titles.first {
+            open(result: title.id)
+        } else if search?.isAnswered == false {
+            search?.entered = true
+        } else if let conversation = results.conversations.first {
+            open(result: conversation.id)
+        }
+    }
+
     // open(result) shows a search result: a passage where it was said, and a
     // session found for its title, or a draft, as the list does. None leaves
     // the session, as on iPhone.
     public func open(result: SearchResult.ID?) {
         select(item: result?.item)
-        found = result?.position.flatMap { position in
-            selectedSession.map { Found(session: $0, position: position, words: search?.words ?? []) }
-        }
+        found = result?.position.map { Found(position: $0, words: search?.words ?? []) }
         reachFound()
     }
 
