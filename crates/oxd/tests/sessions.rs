@@ -1494,6 +1494,8 @@ fn claude_resumes_its_context() {
     use_tool(&mut stream, "read", &json!({"path":path}));
     let (mut stream, body) = claude.accept();
     has_only_oxs_tools(&body);
+    // Claude's own memory, in its configuration directory, is off.
+    assert!(!tells(&body, "MEMORY.md"), "{body}");
     assert!(body["messages"].to_string().contains(contents), "{body}");
     claude.answer(&mut stream, "Red maple.");
     // The daemon's `CLAUDE_CODE_EFFORT_LEVEL=low` never reached Claude.
