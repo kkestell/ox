@@ -718,18 +718,18 @@ async function showFiles(capture: Capture, tab: Page) {
   await tab.getByText("# Knowing a blade is home").click();
   await tab.keyboard.press("ControlOrMeta+f");
   await tab.keyboard.type("blade");
-  await capture("47-find-file", tab.getByText(/^1 of /));
+  // The pane is too narrow for the count.
+  await capture("46b-find-file", tab.getByRole("textbox", { name: "Find" }));
   await tab.getByRole("button", { name: "Done" }).click();
-  await tab.getByRole("button", { name: "Word Wrap" }).click();
-  await capture(
-    "48-wrap",
-    tab.getByRole("button", { name: "Word Wrap", pressed: true }),
-  );
-  await tab.getByRole("button", { name: "Word Wrap" }).click();
+  // Each of the two files beside each other has one.
+  const wrap = tab.getByRole("button", { name: "Word Wrap" }).first();
+  await wrap.click();
+  await capture("46c-wrap", wrap.and(tab.locator("[aria-pressed=true]")));
+  await wrap.click();
   await tab.getByRole("textbox", { name: "Prompt" }).click();
   await tab.keyboard.press("ControlOrMeta+f");
-  await tab.keyboard.type("blade");
-  await capture("49-find", tab.getByText(/^1 of /));
+  await tab.keyboard.type("points");
+  await capture("46d-find", tab.getByText(/^1 of /));
   await tab.getByRole("button", { name: "Done" }).click();
   await tab.getByRole("button", { name: "Show Preview" }).click();
   await tab.getByRole("button", { name: "Files", exact: true }).click();

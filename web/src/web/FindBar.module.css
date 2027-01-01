@@ -11,6 +11,7 @@
 }
 
 .field {
+  container-type: inline-size;
   display: flex;
   flex: 1;
   gap: var(--space-3);
@@ -62,6 +63,14 @@
   border: 0;
   background: transparent;
   color: inherit;
+}
+
+/* A narrow pane has room only for the text. */
+@container (width < 150px) {
+  .count,
+  .clear {
+    display: none;
+  }
 }
 
 .steps {

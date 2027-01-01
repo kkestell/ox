@@ -135,6 +135,11 @@ private final class FindField: NSSearchField {
             needsLayout = true
         }
     }
+
+    // A search field has only its own parts.
+    override func accessibilityChildren() -> [Any]? {
+        (super.accessibilityChildren() ?? []) + NSAccessibility.unignoredChildren(from: [label])
+    }
 }
 
 private final class FindFieldCell: NSSearchFieldCell {
