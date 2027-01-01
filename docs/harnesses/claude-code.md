@@ -1183,6 +1183,11 @@ When no directory on that path has any of those three, Claude loads each
 one's `AGENTS.md` instead, root first; otherwise it loads no `AGENTS.md`.
 A Git repository changes nothing.
 
+Claude also keeps a memory of its own for each project, in
+`$CLAUDE_CONFIG_DIR/projects/<encoded-cwd>/memory/`, and its system prompt tells
+the model to write there. With `"autoMemoryEnabled": false` in `--settings`, no
+request named its `MEMORY.md` (2.1.356).
+
 ### Skills and commands
 
 - `--add-dir DIR` loads skills from `DIR/.claude/skills/`, not from

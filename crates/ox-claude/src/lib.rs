@@ -41,7 +41,7 @@ const ARGS: &[&str] = &[
     "--strict-mcp-config",
     "--disable-slash-commands",
     concat!(
-        r#"--settings={"crossSessionInbound":"refuse","env":{"#,
+        r#"--settings={"autoMemoryEnabled":false,"crossSessionInbound":"refuse","env":{"#,
         r#""CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS":"1","CLAUDE_CODE_DISABLE_BACKGROUND_TASKS":"1","ENABLE_TOOL_SEARCH":"false"}}"#,
     ),
 ];
