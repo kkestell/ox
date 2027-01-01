@@ -554,6 +554,30 @@ private final class ShownFiles {
         #expect(h.store.error("1") == nil && h.store.draft("1") == "")
     }
 
+    // A prompt leaves its text view as it is sent, not when SwiftUI next
+    // updates the view, so a key pressed meanwhile doesn't bring it back.
+    @Test func aSendFinishesAndClearsItsTextView() async throws {
+        let h = try Harness()
+        try await h.connect([sessionFields(1), sessionFields(2)])
+        try await h.open("1")
+        let editor = Editor(h.store, "1")
+        editor.type("Caf")
+        editor.composing = "é"
+        h.store.submit("1", .send)
+        editor.type(".")
+        let request = try await h.next("send")
+        #expect(request.fields["text"] as? String == "Café")
+        #expect(h.store.draft("1") == ".")
+        try await h.peer.write(answer(request.id, "accepted"))
+        try await waitUntil { h.store.chat("1").request == nil }
+
+        let other = Editor(h.store, "2")
+        other.type("Later.")
+        h.store.submit("1", .send)
+        #expect(try await h.next("send").fields["text"] as? String == ".")
+        #expect(other.text == "Later.", "another session's text view keeps its text")
+    }
+
     @Test func aLostSendReturnsThePrompt() async throws {
         let h = try Harness()
         try await h.connect()
@@ -1415,3 +1439,32 @@ private final class ShownFiles {
 // onePixel is a PNG of one pixel, in Base64.
 private let onePixel =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+
+// Editor is a text view as SwiftUI leaves it between updates: it tells the store
+// of what is typed, and shows none of the store's own changes.
+@MainActor
+private final class Editor: PromptEditing {
+    let chat: String
+    private let store: Store
+    private(set) var text = ""
+    // composing is the character being composed, which the store hasn't heard of.
+    var composing = ""
+
+    init(_ store: Store, _ chat: String) {
+        self.store = store
+        self.chat = chat
+        store.editor = self
+    }
+
+    func type(_ more: String) {
+        text += more
+        store.setDraft(chat, text)
+    }
+
+    func commit() {
+        type(composing)
+        composing = ""
+    }
+
+    func clear() { text = "" }
+}

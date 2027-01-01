@@ -16,9 +16,12 @@ enum MenuKey {
 // dropping images, or files, attaches them; text and web links paste and
 // drop as text. label and placeholder name the editor to accessibility. inset
 // is the space around the text, which belongs to the editor, so a press there
-// selects text.
+// selects text. chat is the ID of the session or draft the prompt is for, and
+// shown takes the text view once it is made.
 struct PromptEditor: NSViewRepresentable {
     @Binding var text: String
+    let chat: String
+    let shown: (any PromptEditing) -> Void
     let label: String
     let placeholder: String?
     let inset: CGSize
@@ -30,6 +33,7 @@ struct PromptEditor: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSScrollView {
         let view = PromptTextView()
+        view.chat = chat
         view.isRichText = false
         view.importsGraphics = false
         view.allowsUndo = true
@@ -52,6 +56,7 @@ struct PromptEditor: NSViewRepresentable {
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
+        shown(view)
         return scroll
     }
 
@@ -61,18 +66,7 @@ struct PromptEditor: NSViewRepresentable {
         view.isEditable = context.environment.isEnabled
         view.setAccessibilityLabel(label)
         view.setAccessibilityPlaceholderValue(placeholder)
-        // A change from outside, such as a send clearing the draft, goes
-        // through the text view's editing so its undo stays consistent, and
-        // leaves the caret at the end.
-        guard view.string != text, !view.hasMarkedText() else { return }
-        let all = NSRange(location: 0, length: (view.string as NSString).length)
-        if view.shouldChangeText(in: all, replacementString: text) {
-            view.replaceCharacters(in: all, with: text)
-            view.didChangeText()
-        } else {
-            view.string = text
-        }
-        view.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
+        if view.string != text, !view.hasMarkedText() { view.show(text) }
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
@@ -109,9 +103,31 @@ struct PromptEditor: NSViewRepresentable {
 
 // PromptTextView takes images from a paste or a drop before NSTextView sees
 // them and takes focus when it first appears.
-final class PromptTextView: NSTextView {
+final class PromptTextView: NSTextView, PromptEditing {
+    var chat = ""
     var beginAttachment: @MainActor () -> AttachmentCompletion = { { _ in } }
     private var focused = false
+
+    func commit() {
+        guard hasMarkedText() else { return }
+        unmarkText()
+        inputContext?.discardMarkedText()
+    }
+
+    func clear() { show("") }
+
+    // show replaces the text through the view's editing, so its undo stays
+    // consistent, and leaves the caret at the end.
+    func show(_ text: String) {
+        let all = NSRange(location: 0, length: (string as NSString).length)
+        if shouldChangeText(in: all, replacementString: text) {
+            replaceCharacters(in: all, with: text)
+            didChangeText()
+        } else {
+            string = text
+        }
+        setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
+    }
 
     // Image types make Paste available for a copied image.
     override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
@@ -176,9 +192,13 @@ import UIKit
 // PromptEditor is the plain-text editor of a prompt, named label to
 // accessibility. Pasting images without text attaches them to the prompt; any
 // other paste inserts text. Escape on a hardware keyboard calls escape. inset
-// is the space around the text, which belongs to the editor.
+// is the space around the text, which belongs to the editor. chat is the ID of
+// the session or draft the prompt is for, and shown takes the text view once it
+// is made.
 struct PromptEditor: UIViewRepresentable {
     @Binding var text: String
+    let chat: String
+    let shown: (any PromptEditing) -> Void
     let label: String
     let inset: CGSize
     let escape: () -> Void
@@ -188,6 +208,7 @@ struct PromptEditor: UIViewRepresentable {
 
     func makeUIView(context: Context) -> PromptTextView {
         let view = PromptTextView()
+        view.chat = chat
         view.backgroundColor = .clear
         view.accessibilityIdentifier = "prompt"
         view.font = .preferredFont(forTextStyle: .body)
@@ -196,6 +217,7 @@ struct PromptEditor: UIViewRepresentable {
             top: inset.height, left: inset.width, bottom: inset.height, right: inset.width)
         view.text = text
         view.delegate = context.coordinator
+        shown(view)
         return view
     }
 
@@ -205,11 +227,7 @@ struct PromptEditor: UIViewRepresentable {
         view.escape = escape
         view.accessibilityLabel = label
         view.isEditable = context.environment.isEnabled
-        // A change from outside leaves the caret at the end.
-        if view.text != text, view.markedTextRange == nil {
-            view.text = text
-            view.selectedRange = NSRange(location: (text as NSString).length, length: 0)
-        }
+        if view.text != text, view.markedTextRange == nil { view.show(text) }
     }
 
     final class Coordinator: NSObject, UITextViewDelegate {
@@ -225,9 +243,22 @@ struct PromptEditor: UIViewRepresentable {
     }
 }
 
-final class PromptTextView: UITextView {
+final class PromptTextView: UITextView, PromptEditing {
+    var chat = ""
     var beginAttachment: @MainActor () -> AttachmentCompletion = { { _ in } }
     var escape: () -> Void = {}
+
+    func commit() {
+        if markedTextRange != nil { unmarkText() }
+    }
+
+    func clear() { show("") }
+
+    // show replaces the text and leaves the caret at the end.
+    func show(_ text: String) {
+        self.text = text
+        selectedRange = NSRange(location: (text as NSString).length, length: 0)
+    }
 
     override var keyCommands: [UIKeyCommand]? {
         let command = UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(pressEscape))
