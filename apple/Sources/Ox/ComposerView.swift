@@ -382,7 +382,10 @@ struct StatusLine: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            ModelButton(store: store, session: session)
+            HStack(spacing: 6) {
+                ModelButton(store: store, session: session)
+                if let percent = store.contextUsed(session) { ContextUse(percent: percent) }
+            }
 #if os(macOS)
                 // The usage gives up its bars before the model's name is cut.
                 .layoutPriority(1)
@@ -399,6 +402,22 @@ struct StatusLine: View {
         .frame(maxWidth: 800)
         .frame(maxWidth: .infinity)
         .padding(12)
+    }
+}
+
+// ContextUse is how much of its context window a session uses. It keeps its
+// width, so a long model name before it is cut instead.
+private struct ContextUse: View {
+    let percent: Int
+
+    var body: some View {
+        let label = "\(percent)% of the context window used"
+        Text("\(percent)%")
+            .font(statusFont.monospacedDigit())
+            .fixedSize()
+            .help(label)
+            .accessibilityLabel(label)
+            .accessibilityIdentifier("composer-context")
     }
 }
 

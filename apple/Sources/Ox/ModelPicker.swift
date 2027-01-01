@@ -306,9 +306,9 @@ private extension ApprovalMode {
 }
 
 #if os(iOS)
-private let statusFont = Font.subheadline
+let statusFont = Font.subheadline
 #else
-private let statusFont = Font.callout
+let statusFont = Font.callout
 #endif
 
 extension View {

@@ -859,6 +859,7 @@ fn a_transcript_comes_with_the_state_it_shows() {
             settings: Vec::new(),
             pending: BTreeMap::new(),
             refused: None,
+            context: None,
             archived: false,
             paused: false,
             mode: ApprovalMode::Yolo,

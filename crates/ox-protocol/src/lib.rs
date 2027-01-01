@@ -54,7 +54,7 @@
 //! {"id":19,"type":"workspace","request":"rename","path":"/tmp/my project","name":"Mine"}
 //! {"id":19,"type":"accepted"}
 //! {"id":5,"type":"watch_sessions"}
-//! {"id":5,"type":"session","session":{"id":42,"parent":null,"name":"my-project-1","origin":"/tmp/my project","directory":"/tmp/my project","harness":"claude","title":"Read README.md","settings":[{"id":"model","name":"Model","value":"claude-opus-5-5","choices":[{"value":"claude-opus-5-5","name":"Opus"}]},{"id":"effort","name":"Effort","value":"low","choices":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}],"pending":{"effort":"high"},"refused":null,"archived":false,"paused":true,"mode":"yolo","asking":false,"unread":null,"processes":[],"jobs":[],"state":"Ready"}}
+//! {"id":5,"type":"session","session":{"id":42,"parent":null,"name":"my-project-1","origin":"/tmp/my project","directory":"/tmp/my project","harness":"claude","title":"Read README.md","settings":[{"id":"model","name":"Model","value":"claude-opus-5-5","choices":[{"value":"claude-opus-5-5","name":"Opus"}]},{"id":"effort","name":"Effort","value":"low","choices":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}],"pending":{"effort":"high"},"refused":null,"context":42,"archived":false,"paused":true,"mode":"yolo","asking":false,"unread":null,"processes":[],"jobs":[],"state":"Ready"}}
 //! {"id":5,"type":"workspaces","workspaces":[{"path":"/tmp/my project","name":"Mine"}]}
 //! {"id":5,"type":"snapshot_end"}
 //! {"id":6,"type":"open_conversation","session":42,"span":{"newest":2}}

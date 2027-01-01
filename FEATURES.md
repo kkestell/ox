@@ -379,6 +379,13 @@ cannot message each other.
   - Keep your reading position when expanding entries, revealing older history or
     reconnecting. Sending a prompt or answering an approval goes back to the end.
   - A steer waits at the end until the agent takes it.
+- See after the model picker how much of its context window a conversation
+  takes up, as a percentage that each response of the model updates.
+  - The window is the one the harness works to. Claude Code can summarize a
+    conversation well before the model's own limit, and its number is the one
+    its `/context` shows.
+  - It goes down once the conversation is summarized, and shows nothing until
+    the harness tells it, or after you change models until the next response.
 - See under the composer how much of the subscription behind the session's model
   is used: Claude Code's, OpenCode Go's, and ChatGPT's.
   - Each limit shows the share used, how that compares with the time gone, and

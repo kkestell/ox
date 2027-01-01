@@ -11,6 +11,25 @@ final class PhoneComposerTests: OxUITestCase {
         XCTAssertTrue(app.staticTexts["Weekly"].exists)
     }
 
+    // A long model name gives way to the share of the context used, and to
+    // the controls after it.
+    func testContextUsedFitsBesideALongModelName() throws {
+        try launch(Spec(workspaces: [WorkspaceSpec(name: "alpha")]))
+        startSession(in: "alpha")
+        chooseModel("Long Model Name That No Phone Has Room For")
+        XCTAssertFalse(app.element("composer-context").exists, "a draft has used none")
+        send("hello")
+        let used = app.element("composer-context")
+        expect(used, "label == '42% of the context window used'")
+        let (model, approvals) = (app.buttons["composer-model"].frame, app.buttons["composer-approvals"].frame)
+        XCTAssertLessThanOrEqual(model.maxX, used.frame.minX)
+        XCTAssertLessThanOrEqual(used.frame.maxX, approvals.minX)
+        XCTAssertLessThanOrEqual(approvals.maxX, app.buttons["Usage"].frame.minX)
+        XCTAssertLessThanOrEqual(app.buttons["Usage"].frame.maxX, app.windows.firstMatch.frame.maxX)
+        chooseModel("Test Model")
+        expectGone(used, "another model has another window")
+    }
+
     // Sending hides the keyboard, so the reply has the screen.
     func testSendingHidesTheKeyboard() throws {
         try launchSession()

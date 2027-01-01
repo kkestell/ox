@@ -251,13 +251,15 @@ fn a_long_conversation_goes_on_from_a_summary() {
     session.prompt("First");
     fake.request();
     fake.item(&said("Yes?"));
-    fake.complete(900);
+    fake.complete(896);
     assert_eq!(session.finish(), Outcome::Completed);
+    assert_eq!(session.context, Some(90));
 
     session.prompt("Second");
     let request = fake.request();
     assert_eq!(inputs(&request, "message").len(), 4);
-    fake.answer("They said First.");
+    fake.item(&said("They said First."));
+    fake.complete(990);
     let request = fake.request();
     let messages = inputs(&request, "message");
     let [prompt, summary] = &*messages else {
@@ -266,8 +268,11 @@ fn a_long_conversation_goes_on_from_a_summary() {
     let summary = summary["content"][0]["text"].as_str().unwrap();
     assert!(summary.contains("They said First."), "{summary}");
     assert_eq!(prompt["content"][0]["text"], "Second");
+    // The request for the summary doesn't count.
+    assert_eq!(session.context, Some(90));
     fake.answer("Done.");
     assert_eq!(session.finish(), Outcome::Completed);
+    assert_eq!(session.context, Some(1));
     // Nobody asked for the summary.
     assert_eq!(session.items.last(), Some(&text("Done.", true)));
     assert_eq!(session.items.len(), 3);

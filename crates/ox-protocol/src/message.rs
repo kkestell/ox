@@ -509,6 +509,10 @@ pub struct SessionInfo {
     /// Why the agent didn't apply a choice, until the user's next one, the agent's next start or
     /// `oxd`'s.
     pub refused: Option<String>,
+    /// The percentage of its context window that the conversation takes up, as of the latest
+    /// response of the model in `settings`. The window is the one its agent works to, past which
+    /// it summarizes the conversation. None before the agent tells.
+    pub context: Option<u32>,
     /// Hidden from the sidebar; readable, and refuses Send.
     pub archived: bool,
     /// The user stopped its work and has not prompted it since: it refuses other
@@ -2191,6 +2195,7 @@ mod tests {
                     }],
                     pending: BTreeMap::from([("model".into(), "reflect".into())]),
                     refused: Some("no".into()),
+                    context: Some(42),
                     archived: false,
                     paused: false,
                     mode: ApprovalMode::Yolo,
@@ -2201,7 +2206,7 @@ mod tests {
                     state: SessionState::Working { work: 2 },
                 },
             },
-            r#"{"id":1,"type":"session","session":{"id":42,"parent":7,"name":"tests","origin":"/tmp","directory":"/tmp/checkout","harness":"ox","title":"Read","settings":[{"id":"model","name":"Model","value":"fixture","choices":[{"value":"fixture","name":"Fixture"}]}],"pending":{"model":"reflect"},"refused":"no","archived":false,"paused":false,"mode":"yolo","asking":false,"unread":"<id>","processes":[],"jobs":[],"state":{"Working":{"work":2}}}}"#,
+            r#"{"id":1,"type":"session","session":{"id":42,"parent":7,"name":"tests","origin":"/tmp","directory":"/tmp/checkout","harness":"ox","title":"Read","settings":[{"id":"model","name":"Model","value":"fixture","choices":[{"value":"fixture","name":"Fixture"}]}],"pending":{"model":"reflect"},"refused":"no","context":42,"archived":false,"paused":false,"mode":"yolo","asking":false,"unread":"<id>","processes":[],"jobs":[],"state":{"Working":{"work":2}}}}"#,
         );
         response(
             ResponseBody::SnapshotEnd,

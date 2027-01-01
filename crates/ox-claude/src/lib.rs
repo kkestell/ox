@@ -64,6 +64,8 @@ pub struct Claude {
     configure: Option<String>,
     /// ID of the request for the settings a configuration left.
     reread: Option<String>,
+    /// ID of the latest request for how full the context is.
+    context: Option<String>,
     /// Messages to write after the entire read.
     deferred: Vec<u8>,
     interrupted: bool,
@@ -627,6 +629,11 @@ impl Claude {
             if !success {
                 out.changes.push(Change::InterruptFailed);
             }
+        } else if self.context.as_deref() == Some(id) {
+            self.context = None;
+            let percent = reply["response"]["percentage"].as_u64();
+            let percent = percent.and_then(|percent| u32::try_from(percent).ok());
+            out.changes.push(Change::Context(percent));
         }
         Ok(())
     }
@@ -706,6 +713,15 @@ impl Claude {
                     let index = event["index"].as_u64().context("missing Claude index")?;
                     self.text(out, usize::try_from(index)?, thinking, text, true)?;
                 }
+            }
+            // The window Claude works to, where it compacts, can change at any request, and only
+            // this tells it. The summary counts nothing anew, so it makes no request of its own.
+            Some("message_stop") => {
+                self.serial += 1;
+                let id = self.serial.to_string();
+                let request = json!({"subtype":"get_context_usage", "detail":"summary"});
+                self.deferred.extend(control(&id, &request));
+                self.context = Some(id);
             }
             _ => {}
         }

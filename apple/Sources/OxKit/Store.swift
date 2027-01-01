@@ -1104,6 +1104,14 @@ public final class Store {
         return usage.first { $0.harness == on.harness && (on.model ?? "").hasPrefix($0.models) }?.limits ?? []
     }
 
+    // contextUsed is the percentage of its context window that the session's
+    // conversation takes up, once its agent has told, unless it is to change
+    // models. A draft has none.
+    public func contextUsed(_ id: String) -> Int? {
+        guard let session = session(id), session.pending["model"] == nil else { return nil }
+        return session.context
+    }
+
     // error is what the composer says is wrong: with the last request, or with
     // a setting its agent refused.
     public func error(_ id: String) -> String? {

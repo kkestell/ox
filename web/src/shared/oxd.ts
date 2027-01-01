@@ -176,6 +176,13 @@ export type SessionInfo = {
    * next start or oxd's.
    */
   refused: string | null;
+  /**
+   * The percentage of its context window that the conversation takes up, as of
+   * the latest response of the model in `settings`. The window is the one its
+   * agent works to, past which it summarizes the conversation. Null before the
+   * agent tells.
+   */
+  context: number | null;
   archived: boolean;
   /** Whether the user stopped it and has not prompted it since. */
   paused: boolean;

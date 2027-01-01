@@ -321,6 +321,9 @@ pub enum Change {
     Saved(String),
     /// How much of the subscription the agent runs on is used, or why the agent couldn't tell.
     Usage(Result<Usage, String>),
+    /// The percentage that the conversation took up, at the model's latest response, of the context
+    /// window the agent works to on that model. None if the agent can't tell.
+    Context(Option<u32>),
 }
 
 /// The MCP server, on its standard streams, that gives one agent Ox's tools.

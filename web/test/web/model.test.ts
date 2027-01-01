@@ -72,6 +72,7 @@ function summary(id: string, phase: SessionPhase = "stored"): SessionSummary {
     settings: defaults,
     pending: {},
     refused: null,
+    context: null,
   };
 }
 

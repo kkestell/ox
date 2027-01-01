@@ -348,6 +348,11 @@ impl<W: Write> Agent<W> {
                 items: answer.items,
                 tokens: answer.tokens,
             })?;
+            if let Some(tokens) = answer.tokens
+                && self.model.context > 0
+            {
+                self.tell(&Event::Context(percent(tokens, self.model.context)))?;
+            }
             if answer.truncated {
                 return Err(Stop::Work(Outcome::Truncated));
             }
@@ -536,6 +541,12 @@ pub fn delete(home: &Path, session: i64) -> std::io::Result<()> {
 /// The file with the conversation of `session`.
 fn file(home: &Path, session: i64) -> std::path::PathBuf {
     home.join("sessions").join(format!("{session}.jsonl"))
+}
+
+/// `tokens` as a percentage of `window`, to the nearest whole one.
+fn percent(tokens: u64, window: u64) -> u32 {
+    let percent = tokens.saturating_mul(100).saturating_add(window / 2) / window;
+    u32::try_from(percent).unwrap_or(u32::MAX)
 }
 
 /// The tool call that `item` is, if it is one.

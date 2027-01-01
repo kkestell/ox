@@ -37,6 +37,7 @@ async function prepareTranscript(directory: string) {
   };
   await script(directory, "events", [
     { Usage: { Ok: usage } },
+    { Context: 42 },
     says(
       "Check which targets the project requires before suggesting a command.\n\nThe Makefile lists them.",
       true,

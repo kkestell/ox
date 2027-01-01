@@ -32,6 +32,8 @@ MODELS = [
     dict(id="stand-in/test-model", name="Test Model", efforts=[], effort="", context=0, images=True),
     dict(id="stand-in/other-model", name="Other Model", efforts=[], effort="", context=0, images=True),
     dict(id="stand-in/deep-model", name="Deep Model", efforts=["low", "high"], effort="low", context=0, images=True),
+    dict(id="stand-in/long-model", name="Long Model Name That No Phone Has Room For", efforts=["low", "high"],
+         effort="high", context=0, images=True),
     # Enough that a model picker scrolls.
     *(dict(id=f"stand-in/spare-model-{n}", name=f"Spare Model {n}", efforts=[], effort="", context=0, images=True)
       for n in range(1, 13)),
@@ -143,6 +145,7 @@ class Agent:
                 outcome = self.turn(steer["text"])
         except Interrupted:
             outcome = "Interrupted"
+        tell(dict(Context=42))
         tell(dict(Finish=outcome))
 
     def turn(self, prompt):

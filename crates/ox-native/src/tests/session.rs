@@ -99,6 +99,8 @@ pub struct Session {
     pub items: Vec<Item>,
     /// The IDs of the steers taken.
     pub taken: Vec<i64>,
+    /// How full the agent last told the context is, in percent.
+    pub context: Option<u32>,
 }
 
 impl Session {
@@ -139,6 +141,7 @@ impl Session {
             phase: Phase::Starting,
             items: Vec::new(),
             taken: Vec::new(),
+            context: None,
         };
         session.wanted.recv()?;
         session.commands.send(launch.first)?;
@@ -238,6 +241,7 @@ impl Session {
                 item => panic!("{item:?}"),
             },
             Change::Taken(id) => self.taken.push(*id),
+            Change::Context(context) => self.context = *context,
             Change::Usage(usage) => {
                 assert_eq!(usage.as_ref().map(|usage| usage.limits.len()), Ok(1));
             }

@@ -648,6 +648,16 @@ private final class ShownFiles {
         #expect(h.store.shownNewSession?.form.picks.model == "m2")
     }
 
+    @Test func theContextUsedIsHiddenWhileAnotherModelIsChosen() async throws {
+        let h = try Harness()
+        try await h.connect([
+            sessionFields(1, context: 42), sessionFields(2, pending: ["effort": "high"], context: 42),
+            sessionFields(3, pending: ["model": "m2"], context: 42), sessionFields(4),
+        ])
+        #expect(["1", "2", "3", "4"].map(h.store.contextUsed) == [42, 42, nil, nil])
+        #expect(h.store.contextUsed(try await h.draft()) == nil)
+    }
+
     @Test func limitsAreThoseOfTheSessionsModel() async throws {
         let h = try Harness()
         func usage(_ models: String, _ seconds: Int) -> [String: Any] {
