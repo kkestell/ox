@@ -88,8 +88,8 @@ struct DetailView: View {
                             .navigationTitle("Files")
                             .navigationSubtitle(session?.label ?? "")
                             .navigationBarTitleDisplayMode(.inline)
-                    case .file(let path):
-                        FilePage(store: store, path: path)
+                    case .file(let path, let lines):
+                        FilePage(store: store, path: path, lines: lines)
                             .navigationTitle(folderName(path))
                             .navigationSubtitle(folder(of: path))
                             .navigationBarTitleDisplayMode(.inline)
@@ -106,7 +106,12 @@ struct DetailView: View {
                 }
         }
         .onChange(of: store.selection) { pages = [] }
-        .onChange(of: pages) { store.chatCovered = pages.first == .files }
+        .onChange(of: pages) {
+            store.chatCovered = switch pages.first {
+            case .files, .file: true
+            case .changes, .processes, nil: false
+            }
+        }
 #endif
     }
 
@@ -119,7 +124,7 @@ struct DetailView: View {
         if let draft = store.shownNewSession, store.canNewSession {
             DraftView(store: store, draft: draft)
         } else {
-            SessionContent(store: store)
+            SessionContent(store: store) { pages.append(.file($0, $1)) }
                 .sessionTitle(session?.label ?? "Ox")
                 .navigationSubtitle(subtitle)
         }
@@ -229,7 +234,7 @@ struct ChatContent: View {
                 .environment(store)
                 .environment(\.addWorkspace, addWorkspace)
         } else {
-            SessionContent(store: store)
+            SessionContent(store: store) { path, lines in store.arrange { $0.open(path, at: lines) } }
         }
     }
 }
@@ -237,7 +242,8 @@ struct ChatContent: View {
 // Page is what the iPhone pushes over the session.
 enum Page: Hashable {
     case files
-    case file(String)
+    // file is the file at the path, at the lines if there are some.
+    case file(String, Lines?)
     case changes
     case processes
 }
@@ -246,6 +252,8 @@ enum Page: Hashable {
 // SessionContent is the selected session's transcript and composer.
 struct SessionContent: View {
     let store: Store
+    // openFile opens the file at a path, at the lines if there are some.
+    let openFile: (String, Lines?) -> Void
 
     var body: some View {
         let session = session
@@ -272,6 +280,11 @@ struct SessionContent: View {
         .droppingImages(beginAttachment: dropAttachment)
         .quickLookPreview(Binding(get: { store.shownImage }, set: { if $0 == nil { store.dismissImage() } }))
         .environment(store)
+        .environment(\.openURL, OpenURLAction { link in
+            guard let file = linkedFile(link) else { return .systemAction }
+            openFile(file.path, file.lines)
+            return .handled
+        })
     }
 
     private var session: Session? {
@@ -547,6 +560,7 @@ struct TranscriptView: View {
             }
             // So position can scroll to a row.
             .scrollTargetLayout()
+            .environment(\.agentDirectory, directory)
             .textSelection(.enabled)
             .padding(20)
             .frame(maxWidth: 800, alignment: .leading)
@@ -862,6 +876,8 @@ private struct RowContent: View {
         case .replyTail(let text):
             if !text.allSatisfy(\.isWhitespace) {
                 MarkdownView(blocks: parseMarkdown(text))
+                    // It changes too often to look for its files.
+                    .environment(\.agentDirectory, nil)
             }
         case .reasoning(let text):
             MarkdownView(blocks: parseMarkdown(text)).foregroundStyle(.secondary)

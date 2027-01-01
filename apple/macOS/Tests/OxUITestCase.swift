@@ -44,6 +44,11 @@ class OxUITestCase: XCTestCase {
         element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
     }
 
+    // at is from the element's top leading corner.
+    func activate(_ element: XCUIElement, at offset: CGVector) {
+        element.coordinate(withNormalizedOffset: .zero).withOffset(offset).click()
+    }
+
     // choose looks only in the window, as the menu bar can have an item of the
     // same title.
     func choose(_ title: String, fromMenuOf element: XCUIElement) {

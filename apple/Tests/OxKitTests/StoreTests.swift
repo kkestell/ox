@@ -323,6 +323,27 @@ private final class ShownFiles {
         await following.value
     }
 
+    // What is asked for at once goes in one request, and only what is yet to be
+    // found is asked for again.
+    @Test func theFilesAgentsNameAreFoundTogetherAndOnce() async throws {
+        let h = try Harness()
+        try await h.connect()
+        func answerFind(_ paths: [String], _ files: [Any]) async throws {
+            let request = try await h.next("files")
+            #expect(request.fields["request"] as? String == "find" && request.fields["directory"] as? String == "/w")
+            #expect(request.fields["paths"] as? [String] == paths)
+            try await h.peer.write(answer(request.id, "found_files", ["files": files]))
+        }
+        h.store.findFiles(["b", "a"], in: "/w")
+        h.store.findFiles(["a", "c"], in: "/w")
+        try await answerFind(["a", "b", "c"], ["/w/a", NSNull(), NSNull()])
+        try await waitUntil { h.store.files == ["/w": ["a": "/w/a"]] }
+        h.store.findFiles(["a"], in: "/w")
+        h.store.findFiles(["a", "b"], in: "/w")
+        try await answerFind(["b"], ["/w/src/b"])
+        try await waitUntil { h.store.files == ["/w": ["a": "/w/a", "b": "/w/src/b"]] }
+    }
+
     @Test func aSessionKeepsItsTabsAndFoldersUntilItIsDeleted() async throws {
         let h = try Harness()
         try await h.connect()

@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail, ensure};
 use grep_regex::RegexMatcher;
@@ -35,6 +35,25 @@ impl<T> Found<T> {
     }
 }
 
+/// What is under `root` but for what an ignore rule leaves out.
+fn entries(root: &Path) -> WalkBuilder {
+    let mut entries = WalkBuilder::new(root);
+    entries.add_custom_ignore_filename(".rgignore");
+    entries
+}
+
+/// Each file under `root` that no ignore rule leaves out, hidden or not, in no order. Passes over
+/// what can't be read.
+pub(crate) fn files(root: &Path) -> impl Iterator<Item = PathBuf> {
+    entries(root)
+        .hidden(false)
+        .filter_entry(|entry| entry.file_name() != ".git")
+        .build()
+        .flatten()
+        .filter(|entry| entry.file_type().is_some_and(|kind| kind.is_file()))
+        .map(ignore::DirEntry::into_path)
+}
+
 /// Give `visit` each file under `root` that matches `glob` and no ignore rule, in order, with
 /// its path as one that starts at `given`, until it returns false.
 fn walk<T>(
@@ -55,11 +74,7 @@ fn walk<T>(
         full: false,
         error: None,
     };
-    let walk = WalkBuilder::new(root)
-        .add_custom_ignore_filename(".rgignore")
-        .sort_by_file_path(Ord::cmp)
-        .build();
-    for entry in walk {
+    for entry in entries(root).sort_by_file_path(Ord::cmp).build() {
         if cancelled() {
             bail!("the search was cancelled");
         }

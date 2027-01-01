@@ -38,6 +38,7 @@ import {
   picksFrom,
   picksOf,
 } from "./offer";
+import type { Files, Lines } from "./references";
 import { type Panel, pathOf, type Route, routeOf } from "./route";
 import {
   type Found,
@@ -218,6 +219,8 @@ export type State = Layout &
     tabs: ReadonlyMap<SessionId, Tabs>;
     /** The folders open in each session's files, by absolute path. */
     openFolders: ReadonlyMap<SessionId, ReadonlySet<string>>;
+    /** What agents called the files they named, by the directory each was in. */
+    files: ReadonlyMap<string, Files>;
     /**
      * What the user searches the sessions for, in place of the session list.
      * It has text, except on a phone, which opens it first.
@@ -273,6 +276,8 @@ export class Model {
   private extending = false;
   /** Whether oxd is searching. */
   private searching = false;
+  /** The paths to ask oxd for next, by the directory of the agents' sessions. */
+  private readonly finding = new Map<string, Set<string>>();
   /** How often the settings have opened. */
   private openings = 0;
   private readonly notices: Notices;
@@ -286,6 +291,7 @@ export class Model {
       onePane: host.onePane(),
       tabs: new Map(),
       openFolders: new Map(),
+      files: new Map(),
       search: null,
       found: null,
       watching: null,
@@ -849,6 +855,42 @@ export class Model {
     });
   }
 
+  /**
+   * Finds the files that `paths`, which agents in `cwd` wrote, name, but for
+   * those found before. A file can come later, so each time asks for the rest.
+   * What is asked for at once goes in one request, as oxd may look through the
+   * whole directory for each.
+   */
+  findFiles(cwd: string, paths: readonly string[]) {
+    const found = this.state.files.get(cwd);
+    const missing = paths.filter((path) => !found?.has(path));
+    if (missing.length === 0) return;
+    const waiting = this.finding.get(cwd);
+    if (waiting) {
+      for (const path of missing) waiting.add(path);
+      return;
+    }
+    this.finding.set(cwd, new Set(missing));
+    queueMicrotask(() => void this.findWaiting(cwd));
+  }
+
+  private async findWaiting(cwd: string) {
+    const paths = [...(this.finding.get(cwd) ?? [])];
+    this.finding.delete(cwd);
+    const answer = await this.answered(() =>
+      this.request({ type: "files.find", cwd, paths }),
+    );
+    // Without an answer they stay text.
+    if ("error" in answer) return;
+    const found = paths.flatMap((path, index) => {
+      const file = answer.value.files[index];
+      return file ? [[path, file] as const] : [];
+    });
+    if (found.length === 0) return;
+    const files = new Map([...(this.state.files.get(cwd) ?? []), ...found]);
+    this.set({ files: new Map(this.state.files).set(cwd, files) });
+  }
+
   /** Opens or closes the folder at `path` in `session`'s files. */
   toggleFolder(session: SessionId, path: string) {
     const open = new Set(this.state.openFolders.get(session));
@@ -858,19 +900,20 @@ export class Model {
   }
 
   /**
-   * Shows the file at `path` in a tab of `session`'s. With room for one pane,
-   * it opens the file's page instead.
+   * Shows the file at `path` in a tab of `session`'s, at `lines` if there are
+   * some. With room for one pane, it opens the file's page instead.
    */
-  openFile(session: SessionId, path: string) {
+  openFile(session: SessionId, path: string, lines: Lines | null = null) {
     if (this.state.onePane) {
       this.navigate({
         kind: "session",
         id: session,
         panel: "files",
         file: path,
+        ...(lines && { lines }),
       });
     } else {
-      this.arrange(session, (tabs) => openFile(tabs, path));
+      this.arrange(session, (tabs) => openFile(tabs, path, lines));
     }
   }
 

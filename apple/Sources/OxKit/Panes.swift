@@ -12,6 +12,18 @@ public struct Pane: Sendable, Equatable, Identifiable {
     public fileprivate(set) var ephemeral: String?
 }
 
+/// A time that the user went to some lines of a file.
+public struct Visit: Sendable, Equatable {
+    public let lines: Lines
+    /// New for each, as the user can go to the same lines again.
+    public let id: Int
+
+    public init(lines: Lines, id: Int = 0) {
+        self.lines = lines
+        self.id = id
+    }
+}
+
 /// Where a dragged tab lands.
 public enum TabTarget: Sendable, Equatable {
     public enum Edge: Sendable, CaseIterable {
@@ -55,6 +67,9 @@ public struct Panes: Sendable, Equatable {
     private var chatShare = 0.5
     /// The open Markdown files that show their source, not a preview.
     public private(set) var asSource: Set<String> = []
+    /// The lines that the open files show, by path.
+    public private(set) var visits: [String: Visit] = [:]
+    private var nextVisit = 0
 
     public init() {}
 
@@ -99,12 +114,13 @@ public struct Panes: Sendable, Equatable {
         show(tabs[(place % tabs.count + tabs.count) % tabs.count])
     }
 
-    /// Shows the file. One without a tab gets an ephemeral one in the active pane, in place of the
-    /// ephemeral tab there or else after the tab shown.
-    public mutating func open(_ path: String) {
+    /// Shows the file, at the lines if there are some, for which Markdown shows its source. One without
+    /// a tab gets an ephemeral one in the active pane, in place of the ephemeral tab there or else after
+    /// the tab shown.
+    public mutating func open(_ path: String, at lines: Lines? = nil) {
         if let pane = activePane {
             if self.pane(of: path) == nil {
-                if let old = pane.ephemeral { asSource.remove(old) }
+                if let old = pane.ephemeral { forget(old) }
                 update(active) {
                     if let old = $0.ephemeral {
                         $0.tabs[$0.tabs.firstIndex(of: old)!] = path
@@ -120,6 +136,15 @@ public struct Panes: Sendable, Equatable {
             nextID += 1
         }
         show(path)
+        visits[path] = lines.map { Visit(lines: $0, id: nextVisit) }
+        nextVisit += 1
+        if lines != nil, isMarkdown(path) { asSource.insert(path) }
+    }
+
+    /// Has the file open anew the next time.
+    private mutating func forget(_ path: String) {
+        asSource.remove(path)
+        visits[path] = nil
     }
 
     /// Makes the file's tab one that opening another doesn't replace.
@@ -131,7 +156,7 @@ public struct Panes: Sendable, Equatable {
     /// Closes the file's tab. Its pane shows the tab that takes its place, or else the one before.
     public mutating func close(_ path: String) {
         keep(path)
-        asSource.remove(path)
+        forget(path)
         take(path)
         prune()
     }

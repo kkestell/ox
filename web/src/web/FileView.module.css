@@ -50,3 +50,8 @@
     overflow-wrap: anywhere;
   }
 }
+
+/* The lines a link led to; highlight.ts says where they are. */
+::highlight(lines) {
+  background-color: var(--color-lines);
+}

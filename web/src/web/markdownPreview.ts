@@ -2,6 +2,13 @@
 // here.
 
 import MarkdownIt, { type Env, type Token } from "markdown-it";
+import {
+  addressOf,
+  type Files,
+  type Reference,
+  referenceInCode,
+  referenceInLink,
+} from "./references";
 import { highlight } from "./syntax";
 
 const md = new MarkdownIt({ html: false, linkify: true, highlight });
@@ -12,26 +19,47 @@ md.renderer.rules.image = (tokens, index, options, env, renderer) =>
     renderer.renderInlineAsText(tokens[index]?.children ?? [], options, env),
   );
 
-// Links leave the page for a new tab, which gets neither opener nor referrer.
-md.renderer.rules.link_open = (tokens, index, options, _env, renderer) => {
-  tokens[index]?.attrSet("target", "_blank");
-  tokens[index]?.attrSet("rel", "noopener noreferrer");
-  return renderer.renderToken(tokens, index, options);
+/** What `md` takes beside a text. */
+type FileEnv = Env & {
+  /** Has what the text refers to, and returns the address of its file, if any. */
+  file?: (reference: Reference) => string | null;
 };
 
-// A link to anything but the web or a mail address shows as its text: the page
-// can't open it.
-md.core.ruler.push("web_links", ({ tokens }) => {
+// Links to the web leave the page for a new tab, which gets neither opener nor
+// referrer. One to a file, or code that names one, leads to the file: the
+// transcript opens it. Any other shows as its text, as the page can't open it.
+md.core.ruler.push("links", ({ tokens, env, Token }) => {
+  const { file = () => null }: FileEnv = env;
   for (const token of tokens) {
     if (!token.children) continue;
-    let dropped = false;
-    token.children = token.children.filter((child) => {
+    let linked = false;
+    token.children = token.children.flatMap((child) => {
       if (child.type === "link_open") {
         const href = String(child.attrGet("href"));
-        dropped = !/^(https?|mailto):/i.test(href);
-        return !dropped;
+        linked = /^(https?|mailto):/i.test(href);
+        if (linked) {
+          child.attrSet("target", "_blank");
+          child.attrSet("rel", "noopener noreferrer");
+          return [child];
+        }
+        const address = file(referenceInLink(href));
+        if (address === null) return [];
+        linked = true;
+        child.attrSet("href", address);
+        return [child];
       }
-      return child.type !== "link_close" || !dropped;
+      if (child.type === "link_close") {
+        const closed = linked;
+        linked = false;
+        return closed ? [child] : [];
+      }
+      if (child.type !== "code_inline" || linked) return [child];
+      const reference = referenceInCode(child.content);
+      const address = reference && file(reference);
+      if (!address) return [child];
+      const open = new Token("link_open", "a", 1);
+      open.attrSet("href", address);
+      return [open, child, new Token("link_close", "a", -1)];
     });
   }
 });
@@ -61,10 +89,30 @@ export type Preview = {
 
 /**
  * All of `text` rendered at once, as one block: what a preview's blocks add
- * up to, but for the code of open blocks, which a preview leaves plain.
+ * up to, but for the code of open blocks, which a preview leaves plain, and
+ * the links to `files`.
  */
-export function renderMarkdown(text: string): Block {
-  return { start: 0, html: { __html: md.render(text) } };
+export function renderMarkdown(text: string, files?: Files): Block {
+  const env: FileEnv = {
+    file({ path, lines }) {
+      const found = files?.get(path);
+      return found === undefined ? null : addressOf(found, lines);
+    },
+  };
+  return { start: 0, html: { __html: md.render(text, env) } };
+}
+
+/** The paths that may name files in `text`. */
+export function pathsIn(text: string): readonly string[] {
+  const paths = new Set<string>();
+  const env: FileEnv = {
+    file({ path }) {
+      if (path !== "") paths.add(path);
+      return null;
+    },
+  };
+  md.parse(text, env);
+  return [...paths];
 }
 
 /**

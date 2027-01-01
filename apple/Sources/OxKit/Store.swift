@@ -273,6 +273,11 @@ public final class Store {
     // browsing is what is open of each session's files, from the first the
     // user opens.
     private var browsing: [String: Browsing] = [:]
+    // files are the files that agents named, by the directory each agent was
+    // in and then the path it wrote.
+    public private(set) var files: [String: [String: String]] = [:]
+    // finding are the paths to ask oxd for next, by directory.
+    @ObservationIgnored private var finding: [String: Set<String>] = [:]
     // newSessions are the new-session drafts, oldest first.
     public private(set) var newSessions: [NewSession] = []
     // draftLabels are the sidebar titles of the drafts it lists: those whose
@@ -2093,6 +2098,26 @@ public final class Store {
             if case .image(let data) = $0 { show(.value(.image(data))) }
             if case .failure(let message) = $0 { show(.failed(message)) }
         }
+    }
+
+    // findFiles finds the files that paths, which agents in directory wrote,
+    // name, but for those found before. A file can come later, so each time
+    // asks for the rest. What is asked for at once goes in one request, as oxd
+    // may look through the whole directory for each.
+    public func findFiles(_ paths: [String], in directory: String) {
+        let missing = paths.filter { files[directory]?[$0] == nil }
+        guard !missing.isEmpty else { return }
+        let asking = finding[directory] != nil
+        finding[directory, default: []].formUnion(missing)
+        if !asking { Task { await findWaiting(in: directory) } }
+    }
+
+    private func findWaiting(in directory: String) async {
+        let paths = finding.removeValue(forKey: directory)!.sorted()
+        // Without an answer they stay text.
+        guard case .foundFiles(let found)? = await fetch(.findFiles(directory: directory, paths: paths)) else { return }
+        let named = zip(paths, found).compactMap { path, file in file.map { (path, $0) } }
+        if !named.isEmpty { files[directory, default: [:]].merge(named) { $1 } }
     }
 
     // MARK: Workspaces

@@ -183,7 +183,7 @@ private final class App {
         #expect(shown[3].bodies == [.matches(path: "a.txt", [
             .init(path: "a.txt", line: 2, text: "three"),
         ])])
-        #expect(shown[4].bodies == [.text("a.txt")])
+        #expect(shown[4].bodies == [.files(["a.txt"])])
         #expect(shown[5].bodies == [.code("echo hi", language: "sh", first: nil), .text("hi\n")])
         #expect(shown[8].bodies == [.text("Greet (0 0 1 1 *)")])
         guard case .session(let child)? = shown[9].bodies.last else {

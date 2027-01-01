@@ -44,7 +44,7 @@
   overflow-wrap: anywhere;
 }
 
-.page a {
+:is(.page, .path, .box) a {
   color: var(--color-accent);
 }
 

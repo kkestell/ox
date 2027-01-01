@@ -7,6 +7,7 @@ steps. For any other prompt:
 
 - "reason <text>": reasoning, then a reply.
 - "shell <description>: <command>": a call of the shell tool, then "Finished: " and its result.
+- "read <path>": a call of the read tool, then "Finished: " and its result.
 - "slow" or "slow <seconds>": numbered paragraphs streamed over 60 seconds unless told.
 - "quiet": "Working 0." and then 60 seconds without output.
 - "mixed <n>": n rounds of a short line, a long paragraph, a code block, and a heading with a list,
@@ -62,6 +63,8 @@ def steps(prompt):
     if verb == "shell":
         description, command = rest.split(": ", 1)
         return [["call", "shell", dict(command=command, description=description)], ["finished"]]
+    if verb == "read":
+        return [["call", "read", dict(path=rest)], ["finished"]]
     if verb == "slow" and (not rest or rest.isdigit()):
         return [["stream", [f"Working {i}.\n\n" for i in range(int(rest or 60) * 2)], 0.5]]
     if prompt == "quiet":

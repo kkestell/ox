@@ -26,6 +26,7 @@ import { AppDialog } from "./Dialog";
 import { EmptyState } from "./EmptyState";
 import { isMarkdown, nameOf, parentOf, relative } from "./files";
 import { FileView, PreviewToggle } from "./FileView";
+import type { Lines } from "./references";
 import { FilesPanel } from "./FileTree";
 import {
   familyWorks,
@@ -285,15 +286,26 @@ function PageHeader({
   );
 }
 
-/** A phone's page of the file at `path`, over session `id`'s files. */
-function FilePage({ id, path }: { id: SessionId; path: string }) {
+/**
+ * A phone's page of the file at `path`, at `lines` if there are some, over what
+ * it opened from in session `id`.
+ */
+function FilePage({
+  id,
+  path,
+  lines,
+}: {
+  id: SessionId;
+  path: string;
+  lines: Lines | null;
+}) {
   const cwd = useStore((state) => state.server?.sessions.get(id)?.cwd) ?? "";
   const folder = parentOf(path);
-  const [asSource, setAsSource] = useState(false);
+  const [asSource, setAsSource] = useState(lines !== null);
   return (
     <section aria-label={nameOf(path)} className={styles.page}>
       <PageHeader
-        back="Files"
+        back="Back"
         title={nameOf(path)}
         action={
           isMarkdown(path) && (
@@ -304,11 +316,11 @@ function FilePage({ id, path }: { id: SessionId; path: string }) {
           )
         }
       >
-        <p className={styles.path}>
+        <p className={styles.subtitle}>
           <bdi>{folder === cwd ? folderName(cwd) : relative(folder, cwd)}</bdi>
         </p>
       </PageHeader>
-      <FileView path={path} shown asSource={asSource} />
+      <FileView path={path} shown asSource={asSource} lines={lines} />
     </section>
   );
 }
@@ -374,7 +386,7 @@ export function App() {
   );
   /** The file a phone shows as a page, over its session's files. */
   const file = useStore(({ route, onePane }) =>
-    onePane && "file" in route ? route.file : null,
+    onePane && "file" in route ? route : null,
   );
   const panel = page ?? beside;
   const [section, setSection] = useState<Section>("workspaces");
@@ -506,7 +518,12 @@ export function App() {
         </>
       )}
       {sessionId !== null && file !== null && (
-        <FilePage key={file} id={sessionId} path={file} />
+        <FilePage
+          key={file.file}
+          id={sessionId}
+          path={file.file}
+          lines={file.lines ?? null}
+        />
       )}
       {settings && agents && (
         <SettingsDialog settings={settings} agents={agents} />

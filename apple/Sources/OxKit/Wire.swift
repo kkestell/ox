@@ -750,6 +750,8 @@ public enum Request: Sendable, Equatable {
     case listFolder(String)
     /// Answered with `text` or `image`.
     case readFile(String)
+    /// Finds the files that an agent working in the directory calls these paths.
+    case findFiles(directory: String, paths: [String])
 
     /// The request as a line with the ID its responses will carry.
     func line(id: RequestID) -> Data {
@@ -781,10 +783,9 @@ private struct Line: Encodable {
             try open("mcp_servers")
             try set("request", request)
         }
-        func files(_ request: String, _ path: String) throws {
+        func files(_ request: String) throws {
             try open("files")
             try set("request", request)
-            try set("path", path)
         }
         try set("id", id.value)
         switch request {
@@ -910,8 +911,16 @@ private struct Line: Encodable {
             try set("comparison", comparison)
             try set("path", path)
             try set("from", from)
-        case .listFolder(let path): try files("list", path)
-        case .readFile(let path): try files("read", path)
+        case .listFolder(let path):
+            try files("list")
+            try set("path", path)
+        case .readFile(let path):
+            try files("read")
+            try set("path", path)
+        case .findFiles(let directory, let paths):
+            try files("find")
+            try set("directory", directory)
+            try set("paths", paths)
         }
     }
 }
@@ -978,6 +987,8 @@ public enum Response: Sendable, Equatable {
     case diff(FileDiff)
     /// In no order.
     case folder([FolderEntry])
+    /// The absolute path of the file each path names, or nil.
+    case foundFiles([String?])
     case text(String)
     case accepted
     case failure(String)
@@ -1024,6 +1035,7 @@ struct ResponseLine: Decodable {
             case "changes": .changes(try fields.get("files"))
             case "diff": .diff(try fields.get("diff"))
             case "folder": .folder(try fields.get("entries"))
+            case "found_files": .foundFiles(try fields.get("files"))
             case "text": .text(try fields.get("text"))
             case "accepted": .accepted
             case "error": .failure(try fields.get("message"))

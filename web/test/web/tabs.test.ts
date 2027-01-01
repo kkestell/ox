@@ -118,6 +118,20 @@ test("a file shows its source until it closes, wherever its tab is", () => {
   expect(activeTab(toggleSource(three, d))).toBe(d);
 });
 
+test("a file opens at lines, as source, until it opens without or closes", () => {
+  const lines = { first: 3, last: 5 };
+  const note = "/note.md";
+  const tabs = openFile(openFile(having(a), note, lines), a, lines);
+  expect([...tabs.lines]).toEqual([
+    [note, lines],
+    [a, lines],
+  ]);
+  expect([...tabs.asSource]).toEqual([note]);
+  expect(toggleSource(tabs, note).lines).toEqual(tabs.lines);
+  expect([...openFile(tabs, a).lines.keys()]).toEqual([note]);
+  expect([...closeTab(tabs, note).lines.keys()]).toEqual([a]);
+});
+
 test("a tab moves among the tabs of any pane, and stays there", () => {
   const tabs = openFile(having(a, b), c);
   const first = moveTab(tabs, c, 1, { before: a });

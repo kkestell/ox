@@ -429,6 +429,40 @@ fn a_folder_lists_all_that_a_user_browses_to() {
 }
 
 #[test]
+fn a_path_names_the_file_it_leads_to_or_the_only_one_it_ends() {
+    let place = place();
+    for path in ["a.rs", "src/a.rs", "src/b.rs", ".ox/c.md", "target/d.rs"] {
+        place.put(path, "target\n");
+    }
+    place.put(".gitignore", "target\n");
+    place.put(".ignore", "target\n");
+    fs::write(place.other.join("e.rs"), "").unwrap();
+    let file = |path: &str| Some(place.project.join(path).display().to_string());
+    let outside = place.other.join("e.rs").display().to_string();
+    let expected = [
+        ("a.rs", file("a.rs")),
+        ("./src/../src/a.rs", file("src/a.rs")),
+        ("b.rs", file("src/b.rs")),
+        ("./b.rs", file("src/b.rs")),
+        ("c.md", file(".ox/c.md")),
+        (outside.as_str(), Some(outside.clone())),
+        ("target/d.rs", file("target/d.rs")),
+        // Ignored, a folder, part of a name and nothing.
+        ("d.rs", None),
+        ("src", None),
+        (".rs", None),
+        ("/b.rs", None),
+        ("", None),
+    ];
+    let paths = expected.each_ref().map(|(path, _)| String::from(*path));
+    let files = expected.map(|(_, file)| file);
+    assert_eq!(find_files(&place.project, &paths), files);
+
+    place.put("web/b.rs", "");
+    assert_eq!(find_files(&place.project, &["b.rs".into()]), [None]);
+}
+
+#[test]
 fn a_file_reads_whole_as_text_or_an_image() {
     let place = place();
     let read = |path: &str| {

@@ -45,6 +45,23 @@ import Testing
         #expect(ephemerals(panes) == [nil] && panes.shows("b"))
     }
 
+    @Test func aFileOpensAtItsLinesAnewEachTime() {
+        var panes = Panes()
+        let lines = Lines(first: 3, last: 5)
+        panes.open("a.md", at: lines)
+        let first = panes.visits["a.md"]
+        #expect(first?.lines == lines && panes.asSource == ["a.md"])
+        panes.open("a.md", at: lines)
+        #expect(panes.visits["a.md"]?.lines == lines && panes.visits["a.md"] != first)
+        panes.open("a.md")
+        #expect(panes.visits.isEmpty && panes.asSource == ["a.md"], "it stays as it shows")
+        panes.open("a.md", at: lines)
+        panes.open("b", at: lines)
+        #expect(panes.visits.keys.sorted() == ["b"] && panes.asSource.isEmpty, "another takes its tab")
+        panes.close("b")
+        #expect(panes.visits.isEmpty)
+    }
+
     @Test func eachPaneHasItsOwnEphemeralTab() {
         var panes = opened("a", "b")
         panes.drop("b", on: .split(pane: 0, .right))

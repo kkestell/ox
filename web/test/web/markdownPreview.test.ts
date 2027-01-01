@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   excerptOf,
+  pathsIn,
   type Preview,
   preview,
   renderMarkdown,
@@ -122,6 +123,20 @@ test("a link the page can't open shows as its text", () => {
     whole("[a](b.md), [**c**](#d), [e](//f.g) and [h](mailto:i@j.k)"),
   ).toBe(
     '<p>a, <strong>c</strong>, e and <a href="mailto:i@j.k" target="_blank" rel="noopener noreferrer">h</a></p>\n',
+  );
+});
+
+test("code and links that name a file lead to it, and others show as text", () => {
+  const text =
+    "`a.ts:3`, `b.ts`, [the `a.ts` file](a.ts#L5-L6), [b](b.ts), [web](https://c.ts) and ```a.ts```\n\n```\na.ts\n```";
+  expect(pathsIn(text)).toEqual(["a.ts", "b.ts"]);
+  const files = new Map([["a.ts", "/work/a.ts"]]);
+  expect(renderMarkdown(text, files).html.__html).toBe(
+    '<p><a href="file:///work/a.ts#L3-L3"><code>a.ts:3</code></a>, <code>b.ts</code>, ' +
+      '<a href="file:///work/a.ts#L5-L6">the <code>a.ts</code> file</a>, b, ' +
+      '<a href="https://c.ts" target="_blank" rel="noopener noreferrer">web</a> and ' +
+      '<a href="file:///work/a.ts"><code>a.ts</code></a></p>\n' +
+      "<pre><code>a.ts\n</code></pre>\n",
   );
 });
 

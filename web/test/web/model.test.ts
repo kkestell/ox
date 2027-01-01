@@ -1364,6 +1364,41 @@ test("on a phone a file is a page over the files, and both cover the chat", () =
   expect(page.told()).toEqual([]);
 });
 
+test("files asked for at once go in one request, and those found aren't asked for again", async () => {
+  const page = new Page("/session/a");
+  page.connect(snapshot(listed("a")));
+  page.model.findFiles("/work", ["a.ts", "b.ts"]);
+  page.model.findFiles("/work", ["b.ts", "c.ts"]);
+  await Bun.sleep(0);
+  const { command, resolve } = page.last("files.find");
+  expect(command).toMatchObject({
+    cwd: "/work",
+    paths: ["a.ts", "b.ts", "c.ts"],
+  });
+  resolve({ files: ["/work/src/a.ts", null, null] });
+  await Bun.sleep(0);
+  expect(page.state.files.get("/work")).toEqual(
+    new Map([["a.ts", "/work/src/a.ts"]]),
+  );
+  // The agent can have written it since.
+  page.model.findFiles("/work", ["a.ts", "b.ts"]);
+  page.model.findFiles("/work", ["a.ts"]);
+  await Bun.sleep(0);
+  expect(page.last("files.find").command).toMatchObject({ paths: ["b.ts"] });
+  const asked = page.commands().filter(({ type }) => type === "files.find");
+  expect(asked).toHaveLength(2);
+});
+
+test("on a phone a file opens over the chat at its lines", () => {
+  const page = new Page("/session/a");
+  page.narrow(true);
+  page.connect(snapshot(listed("a")));
+  page.model.openFile("a", "/a.ts", { first: 3, last: 5 });
+  expect(page.path).toBe("/session/a/files/%2Fa.ts/3-5");
+  page.model.leavePanel();
+  expect(page.path).toBe("/session/a");
+});
+
 test("each session keeps its tabs and open folders until it is deleted", () => {
   const page = new Page("/session/a");
   page.connect(snapshot(summary("a"), summary("b")));

@@ -1,15 +1,18 @@
 import { Code, Eye, LoaderCircle, TriangleAlert } from "lucide-react";
-import { useMemo } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import { mediaType } from "../shared/images";
 import { IconButton } from "./Button";
 import { classNames } from "./classNames";
 import { EmptyState } from "./EmptyState";
+import type { Lines } from "./references";
 import { isMarkdown, languageOf, nameOf } from "./files";
 import styles from "./FileView.module.css";
+import { linesIn, markLines } from "./highlight";
 import { Markdown } from "./Markdown";
 import { renderCode, withFrontMatter } from "./markdownPreview";
 import { store, useScan } from "./store";
 import syntax from "./Syntax.module.css";
+import { scrollToShow } from "./useTranscriptFollow";
 import { useAnswer } from "./useAnswer";
 
 /** How much code is highlighted, in characters. More would hold up the page. */
@@ -34,16 +37,19 @@ export function PreviewToggle({
 
 /**
  * What the file at `path` holds, read while it is `shown`. Markdown shows as a
- * preview unless `asSource`.
+ * preview unless `asSource`. It scrolls to `lines` and marks them.
  */
 export function FileView({
   path,
   shown,
   asSource,
+  lines,
 }: {
   path: string;
   shown: boolean;
   asSource: boolean;
+  /** New for each time the user goes to some. */
+  lines: Lines | null;
 }) {
   const scan = useScan(path);
   const file = useAnswer(() => store.readFile(path), shown ? scan : null);
@@ -70,7 +76,7 @@ export function FileView({
   return isMarkdown(path) && !asSource ? (
     <Preview text={text} />
   ) : (
-    <Source text={text} language={languageOf(path)} />
+    <Source text={text} language={languageOf(path)} lines={lines} />
   );
 }
 
@@ -91,13 +97,33 @@ function Preview({ text }: { text: string }) {
   );
 }
 
-function Source({ text, language }: { text: string; language: string }) {
+function Source({
+  text,
+  language,
+  lines,
+}: {
+  text: string;
+  language: string;
+  lines: Lines | null;
+}) {
   const html = useMemo(
     () => (text.length > mostHighlighted ? null : renderCode(text, language)),
     [text, language],
   );
+  const section = useRef<HTMLElement>(null);
+  const reached = useRef<Lines>(null);
+  useLayoutEffect(() => {
+    const box = section.current;
+    const range = box && lines && linesIn(box, lines);
+    if (!range) return;
+    // Once, so that the reader can go elsewhere while the file changes.
+    if (reached.current !== lines) scrollToShow(box, range);
+    reached.current = lines;
+    return markLines(range);
+  }, [html, text, lines]);
   return (
     <section
+      ref={section}
       aria-label="Contents"
       // Focusable, so the keyboard can scroll it.
       tabIndex={0}

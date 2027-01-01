@@ -1,6 +1,8 @@
 // The files open beside a session's chat, in tabs in panes that split. No DOM
 // here.
 
+import type { Lines } from "./references";
+import { isMarkdown } from "./files";
 import type { Route } from "./route";
 import type { SessionId } from "./session";
 
@@ -42,6 +44,8 @@ export type Tabs = {
   readonly chatShare: number;
   /** The open Markdown files that show their source, not a preview. */
   readonly asSource: ReadonlySet<Tab>;
+  /** The lines that the open files show, new for each time one opens at some. */
+  readonly lines: ReadonlyMap<Tab, Lines>;
 };
 
 /** A session's before it has a file open. */
@@ -51,6 +55,7 @@ export const noTabs: Tabs = {
   nextId: 1,
   chatShare: 0.5,
   asSource: new Set(),
+  lines: new Map(),
 };
 
 type Edge = "left" | "right" | "top" | "bottom";
@@ -146,10 +151,28 @@ function show(tabs: Tabs, pane: Pane, tab: Tab): Tabs {
 
 /** `tabs` once `tab` has closed, which opens as a preview again. */
 function forget(tabs: Tabs, tab: Tab | null): Tabs {
-  if (tab === null || !tabs.asSource.has(tab)) return tabs;
+  return tab === null ? tabs : atLines(asPreview(tabs, tab), tab, null);
+}
+
+function asPreview(tabs: Tabs, tab: Tab): Tabs {
+  if (!tabs.asSource.has(tab)) return tabs;
   const asSource = new Set(tabs.asSource);
   asSource.delete(tab);
   return { ...tabs, asSource };
+}
+
+/** `tabs` with `tab` at `lines`, for which Markdown shows its source. */
+function atLines(tabs: Tabs, tab: Tab, lines: Lines | null): Tabs {
+  if (!lines && !tabs.lines.has(tab)) return tabs;
+  const all = new Map(tabs.lines);
+  if (!lines) {
+    all.delete(tab);
+    return { ...tabs, lines: all };
+  }
+  const asSource = isMarkdown(tab)
+    ? new Set(tabs.asSource).add(tab)
+    : tabs.asSource;
+  return { ...tabs, asSource, lines: all.set(tab, lines) };
 }
 
 /** Shows `tab`, if it is open, and makes its pane the active one. */
@@ -160,10 +183,19 @@ export function showTab(tabs: Tabs, tab: Tab): Tabs {
 }
 
 /**
- * Shows the file at `path`. One not open goes in the active pane, in place of
- * its ephemeral tab or else after the tab it shows, and is ephemeral.
+ * Shows the file at `path`, at `lines` if there are some. One not open goes in
+ * the active pane, in place of its ephemeral tab or else after the tab it
+ * shows, and is ephemeral.
  */
-export function openFile(tabs: Tabs, path: string): Tabs {
+export function openFile(
+  tabs: Tabs,
+  path: string,
+  lines: Lines | null = null,
+): Tabs {
+  return atLines(open(tabs, path), path, lines);
+}
+
+function open(tabs: Tabs, path: string): Tabs {
   if (paneOf(tabs, path)) return showTab(tabs, path);
   const pane = activePane(tabs);
   if (!pane) {
@@ -221,7 +253,7 @@ export function closeTab(tabs: Tabs, tab: Tab): Tabs {
  */
 export function toggleSource(tabs: Tabs, tab: Tab): Tabs {
   const shown = showTab(tabs, tab);
-  if (tabs.asSource.has(tab)) return forget(shown, tab);
+  if (tabs.asSource.has(tab)) return asPreview(shown, tab);
   return { ...shown, asSource: new Set(tabs.asSource).add(tab) };
 }
 

@@ -1,10 +1,10 @@
-use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::{env, fs};
 
 use anyhow::{Context, Result, ensure};
 use ox_protocol::{FolderEntry, ImageData};
 
-use crate::files;
+use crate::{files, resolve, search};
 
 /// The most bytes of text a viewer shows.
 const MOST: u64 = 1 << 20;
@@ -58,4 +58,42 @@ pub fn read_file(path: &Path) -> Result<Contents> {
     let text = text.filter(|text| !text.contains('\0'));
     let text = text.with_context(|| format!("{} is not text", path.display()))?;
     Ok(Contents::Text(text))
+}
+
+/// The absolute path of the file that each of `paths` names to an agent in `directory`.
+///
+/// One that leads to no file names the one file under `directory` whose path ends with it, without
+/// those that an ignore rule leaves out.
+#[must_use]
+pub fn find_files(directory: &Path, paths: &[String]) -> Vec<Option<String>> {
+    let mut found: Vec<_> = paths.iter().map(|path| file_at(directory, path)).collect();
+    let mut ends: Vec<_> = paths
+        .iter()
+        .zip(&mut found)
+        .filter(|(path, file)| file.is_none() && Path::new(path).is_relative())
+        .map(|(path, file)| (path.trim_start_matches("./"), file, 0))
+        .collect();
+    if !ends.is_empty() {
+        for path in search::files(directory) {
+            for (end, file, count) in &mut ends {
+                if path.ends_with(end) {
+                    *count += 1;
+                    **file = (*count == 1).then(|| path.clone());
+                }
+            }
+        }
+    }
+    let text = |path: PathBuf| path.to_string_lossy().into_owned();
+    found.into_iter().map(|file| file.map(text)).collect()
+}
+
+/// The file `path` leads to from `directory`, if it is one.
+fn file_at(directory: &Path, path: &str) -> Option<PathBuf> {
+    let home = path.strip_prefix("~/").zip(env::home_dir());
+    let (directory, path) = match &home {
+        Some((rest, home)) => (&**home, *rest),
+        None => (directory, path),
+    };
+    let file = resolve(directory, path).ok()?;
+    file.is_file().then_some(file)
 }

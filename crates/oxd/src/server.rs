@@ -392,6 +392,9 @@ fn files(
                 Contents::Text(text) => ResponseBody::Text { text },
                 Contents::Image(image) => ResponseBody::Image { data: image.base64 },
             },
+            FilesRequest::Find { directory, paths } => ResponseBody::FoundFiles {
+                files: ox_tools::find_files(Path::new(&directory), &paths),
+            },
         })
     })
 }

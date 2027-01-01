@@ -41,6 +41,7 @@ export type Body =
   | { kind: "diff"; lines: readonly DiffLine[] }
   | { kind: "matches"; path: string; matches: readonly Match[] }
   | { kind: "text"; text: string }
+  | { kind: "files"; paths: readonly string[] }
   | { kind: "image"; image: Image; name: string }
   | { kind: "markdown"; text: string }
   /** A page on the web and what it says. */
@@ -56,6 +57,8 @@ export type ToolView = {
   subject: string;
   /** Whether the subject is code, such as a path. */
   code: boolean;
+  /** Whether the subject is the path of a file. */
+  file: boolean;
   /** More about the subject, or empty. */
   note: string;
   /** How it went, or empty. */
@@ -143,6 +146,7 @@ const read: Show = (input, output, short) => {
     verb: "Read",
     subject: short(path),
     code: true,
+    file: true,
   } as const;
   if (output?.type === "viewed") {
     const { image } = output;
@@ -167,6 +171,7 @@ const write: Show = (input, output, short) => {
     verb: "Write",
     subject: short(path),
     code: true,
+    file: true,
     bodies: content === "" ? [] : [codeOf(path, content, 1)],
   };
 };
@@ -182,6 +187,7 @@ const edit: Show = (input, output, short) => {
     verb: "Edit",
     subject: short(edited?.path ?? text(input, "path")),
     code: true,
+    file: true,
     bodies: [{ kind: "diff", lines }],
   };
 };
@@ -207,7 +213,12 @@ const glob: Show = (input, output, short) => {
   const { paths, skipped } = output;
   return {
     ...view,
-    bodies: [...plain(paths.map(short).join("\n")), ...missed(skipped)],
+    bodies: [
+      ...(paths.length === 0
+        ? []
+        : [{ kind: "files", paths: paths.map(short) } as const]),
+      ...missed(skipped),
+    ],
   };
 };
 
@@ -240,6 +251,7 @@ const showImage: Show = (input, _output, short) => ({
   verb: "Show",
   subject: short(text(input, "path")),
   code: true,
+  file: true,
 });
 
 const webSearch: Show = (input, output) => {
@@ -472,7 +484,14 @@ const confirmed = new Set([
   "notify_user",
 ]);
 
-const blank = { subject: "", code: false, note: "", detail: "", bodies: [] };
+const blank = {
+  subject: "",
+  code: false,
+  file: false,
+  note: "",
+  detail: "",
+  bodies: [],
+};
 
 /**
  * How to show a call of the tool `name` with `input` that did `output`, if

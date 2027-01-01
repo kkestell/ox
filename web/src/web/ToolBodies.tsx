@@ -1,6 +1,7 @@
 import { Fragment } from "react";
 import { Button } from "./Button";
 import { classNames } from "./classNames";
+import { FileLink, FileLinks } from "./FileLinks";
 import { WholeImage } from "./Images";
 import { Markdown } from "./Markdown";
 import { renderCode } from "./markdownPreview";
@@ -25,7 +26,9 @@ function Part({ body }: { body: Body }) {
     case "matches":
       return (
         <section aria-label={body.path}>
-          <p className={styles.path}>{body.path}</p>
+          <p className={styles.path}>
+            <FileLink path={body.path} />
+          </p>
           <div className={styles.box}>
             <pre className={styles.numbers} aria-hidden>
               {body.matches.map(({ line }) => line).join("\n")}
@@ -38,6 +41,14 @@ function Part({ body }: { body: Body }) {
       return (
         <div className={styles.box}>
           <pre>{body.text}</pre>
+        </div>
+      );
+    case "files":
+      return (
+        <div className={styles.box}>
+          <pre>
+            <FileLinks paths={body.paths} />
+          </pre>
         </div>
       );
     case "image":

@@ -3,12 +3,13 @@ import SwiftUI
 
 // FileView is what the file at path holds, or why it can't be shown. It reads
 // the file while shown, and keeps what it read while not. Markdown shows as a
-// preview unless asSource.
+// preview unless asSource, which goes to the lines of visit and marks them.
 struct FileView: View {
     let store: Store
     let path: String
     var shown = true
     let asSource: Bool
+    let visit: Visit?
     @State private var contents: Loaded<FileContents>?
 
     var body: some View {
@@ -18,7 +19,7 @@ struct FileView: View {
             case nil: ProgressView()
             case .failed(let message): CannotOpen(message: message)
             case .value(.text(let text)) where isMarkdown(path) && !asSource: MarkdownPreview(text: text)
-            case .value(.text(let text)): SourceView(text: text, path: path, shown: shown)
+            case .value(.text(let text)): SourceView(text: text, path: path, shown: shown, visit: visit)
             case .value(.image(let data)): FileImageView(data: data)
             }
         }
@@ -72,14 +73,20 @@ struct PreviewToggle: View {
 }
 
 #if os(iOS)
-// FilePage is a file as a page of its own.
+// FilePage is a file as a page of its own, at lines if there are some.
 struct FilePage: View {
     let store: Store
     let path: String
-    @State private var asSource = false
+    let lines: Lines?
+    @State private var asSource: Bool
+
+    init(store: Store, path: String, lines: Lines?) {
+        (self.store, self.path, self.lines) = (store, path, lines)
+        _asSource = State(initialValue: lines != nil)
+    }
 
     var body: some View {
-        FileView(store: store, path: path, asSource: asSource)
+        FileView(store: store, path: path, asSource: asSource, visit: lines.map { Visit(lines: $0) })
             .toolbar {
                 if isMarkdown(path) {
                     ToolbarItem(placement: .topBarTrailing) {

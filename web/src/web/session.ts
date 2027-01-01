@@ -212,6 +212,8 @@ export type Command =
   | { type: "folder.list"; path: string }
   /** Reads the file at `path`, an absolute path. */
   | { type: "file.read"; path: string }
+  /** Finds the files that `paths` name to the agent of a session in `cwd`. */
+  | { type: "files.find"; cwd: string; paths: readonly string[] }
   /** Asks which models the user chose. */
   | { type: "models.chosen"; purpose: Purpose }
   /** Replaces them. */
@@ -342,6 +344,8 @@ type Values = {
   /** In no order. */
   "folder.list": { entries: readonly FolderEntry[] };
   "file.read": { contents: Contents };
+  /** The absolute path of each, or null where it doesn't name just one file. */
+  "files.find": { files: readonly (string | null)[] };
   "models.chosen": { models: readonly HarnessModel[] };
   /** Null if oxd has no port for devices. */
   "devices.pairing": { code: string | null };

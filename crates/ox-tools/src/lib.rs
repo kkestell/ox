@@ -5,7 +5,7 @@ mod browse;
 mod files;
 mod search;
 
-pub use browse::{Contents, list_folder, read_file};
+pub use browse::{Contents, find_files, list_folder, read_file};
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};

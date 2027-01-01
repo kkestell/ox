@@ -1,7 +1,9 @@
-import { memo, useRef } from "react";
+import { memo, useMemo, useRef } from "react";
 import { classNames } from "./classNames";
+import { useFiles } from "./FileLinks";
 import {
   type Block,
+  pathsIn,
   type Preview,
   preview,
   renderMarkdown,
@@ -27,11 +29,13 @@ const Blocks = memo(function Blocks({ blocks }: { blocks: readonly Block[] }) {
 });
 
 const noBlocks: readonly Block[] = [];
+const noPaths: readonly string[] = [];
 
 /**
  * Agent or thinking text as Markdown. While `streaming`, each change renders
  * only the open tail, which works because a streaming entry's text only grows
- * at its end. Once it stops streaming, the text renders whole.
+ * at its end. Once it stops streaming, the text renders whole, with links to
+ * the files it names.
  */
 export const Markdown = memo(function Markdown({
   text,
@@ -43,6 +47,11 @@ export const Markdown = memo(function Markdown({
   className?: string | undefined;
 }) {
   const last = useRef<Preview>(undefined);
+  const paths = useMemo(
+    () => (streaming ? noPaths : pathsIn(text)),
+    [text, streaming],
+  );
+  const files = useFiles(paths);
   let finished: readonly Block[];
   let open = noBlocks;
   if (streaming) {
@@ -50,7 +59,7 @@ export const Markdown = memo(function Markdown({
     ({ finished, open } = last.current);
   } else {
     last.current = undefined;
-    finished = [renderMarkdown(text)];
+    finished = [renderMarkdown(text, files)];
   }
   return (
     <div className={classNames(styles.markdown, syntax.syntax, className)}>

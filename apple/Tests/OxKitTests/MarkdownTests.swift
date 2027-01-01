@@ -120,10 +120,27 @@ private struct ItemSummary: Sendable, Equatable {
             Issue.record("parsed as \(blocks)")
             return
         }
-        let shown = webLinks(text)
+        let shown = linkingFiles(text, [:])
         let links = shown.runs.map { (String(shown[$0.range].characters), $0.link?.absoluteString) }
         #expect(links.map(\.0).joined() == "x y z")
         #expect(links.compactMap(\.1) == ["https://example.com", "mailto:a@b.c"])
+    }
+
+    @Test func aFoundFileIsLinkedWhereItIsNamed() throws {
+        let blocks = parseMarkdown(
+            "`src/a.ts:3-5`, [the `plan`](plan.md#two), `gone.ts`, [gone](gone.ts) and [`src/a.ts`](https://a.com)")
+        guard case .paragraph(let text) = try #require(blocks.first) else {
+            Issue.record("parsed as \(blocks)")
+            return
+        }
+        #expect(pathsNamed(in: text) == ["src/a.ts", "plan.md", "gone.ts", "gone.ts"])
+        let shown = linkingFiles(text, ["src/a.ts": "/w/src/a.ts", "plan.md": "/w/plan.md"])
+        let links = shown.runs.compactMap { run in
+            run.link.map { "\(String(shown[run.range].characters)) \($0.absoluteString)" }
+        }
+        #expect(links == [
+            "src/a.ts:3-5 file:///w/src/a.ts#L3-L5", "the plan file:///w/plan.md", "src/a.ts https://a.com",
+        ])
     }
 
     @Test(arguments: ["\n", "\r\n"]) func theYAMLAFileStartsWithIsCode(newline: String) {

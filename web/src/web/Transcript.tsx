@@ -46,6 +46,8 @@ import {
   type ToolStatus,
 } from "./entries";
 import { IconButton } from "./Button";
+import { FileLink, NamedBy } from "./FileLinks";
+import { fileAt } from "./references";
 import { classNames } from "./classNames";
 import { clearHighlight, highlight } from "./highlight";
 import { Previews, SentImages, ShownImage } from "./Images";
@@ -91,21 +93,27 @@ function Disclosure({
     if (found) setOpen(true);
   }
   const body = useId();
+  const title = useId();
   return (
     <div className={styles.disclosure}>
-      <button
-        type="button"
-        className={styles.summary}
-        aria-expanded={open}
-        aria-controls={body}
-        onClick={() => {
-          flushSync(() => setOpen(!open));
-          onToggle();
-        }}
-      >
+      <div className={styles.summary}>
+        {/* Over the whole row but its links, which a button can't hold. */}
+        <button
+          type="button"
+          className={styles.toggle}
+          aria-labelledby={title}
+          aria-expanded={open}
+          aria-controls={body}
+          onClick={() => {
+            flushSync(() => setOpen(!open));
+            onToggle();
+          }}
+        />
         <ChevronRight aria-hidden className={styles.chevron} />
-        {summary(open)}
-      </button>
+        <div id={title} className={styles.title}>
+          {summary(open)}
+        </div>
+      </div>
       <div id={body} className={styles.body}>
         {open && children}
       </div>
@@ -165,7 +173,21 @@ function ToolRow({
         <span className={styles.toolTitle}>
           {view.verb}
           {view.subject !== "" && (
-            <> {view.code ? <code>{view.subject}</code> : view.subject}</>
+            <>
+              {" "}
+              {view.code ? (
+                <code>
+                  {view.file ? (
+                    // The call may have made the file, so look again at its end.
+                    <FileLink key={status} path={view.subject} />
+                  ) : (
+                    view.subject
+                  )}
+                </code>
+              ) : (
+                view.subject
+              )}
+            </>
           )}
           {view.note !== "" && (
             <span className={styles.toolNote}> {view.note}</span>
@@ -461,6 +483,20 @@ export function Transcript({ session }: { session: SessionId }) {
     reveal(highlight(row, found.words) ?? row);
     return clearHighlight;
   }, [found, reached, reveal]);
+  // Markdown's links are HTML, so they have no handlers of their own.
+  const { viewport } = follow;
+  useEffect(() => {
+    const box = viewport.current;
+    const open = (event: MouseEvent) => {
+      const link = (event.target as Element).closest("a[href^='file:']");
+      if (!link) return;
+      event.preventDefault();
+      const { path, lines } = fileAt(link.getAttribute("href") ?? "");
+      store.openFile(session, path, lines);
+    };
+    box?.addEventListener("click", open);
+    return () => box?.removeEventListener("click", open);
+  }, [session, viewport]);
   const last = entries.at(-1);
   return (
     <div className={styles.frame}>
@@ -471,35 +507,39 @@ export function Transcript({ session }: { session: SessionId }) {
         tabIndex={0}
         className={styles.transcript}
       >
-        <ol ref={follow.content} className={styles.content}>
-          {entries.concat(untaken).map((entry, index) => (
-            <li
-              key={
-                entry.prompt === undefined ? entry.id : `prompt:${entry.prompt}`
-              }
-              ref={entry.id === found?.entry ? foundRow : undefined}
-              className={classNames(
-                (entry.kind === "tool" || entry.kind === "ended") &&
-                  styles.call,
-                index >= entries.length && styles.waiting,
-              )}
-            >
-              <Row
-                session={session}
-                entry={entry}
-                streaming={running && entry === last}
-                found={entry.id === found?.entry ? found : null}
-                onDisclosure={follow.disclosed}
-              />
-            </li>
-          ))}
-          {working && (
-            <li className={styles.working}>
-              <LoaderCircle aria-hidden className="spin" />
-              Working…
-            </li>
-          )}
-        </ol>
+        <NamedBy value={session}>
+          <ol ref={follow.content} className={styles.content}>
+            {entries.concat(untaken).map((entry, index) => (
+              <li
+                key={
+                  entry.prompt === undefined
+                    ? entry.id
+                    : `prompt:${entry.prompt}`
+                }
+                ref={entry.id === found?.entry ? foundRow : undefined}
+                className={classNames(
+                  (entry.kind === "tool" || entry.kind === "ended") &&
+                    styles.call,
+                  index >= entries.length && styles.waiting,
+                )}
+              >
+                <Row
+                  session={session}
+                  entry={entry}
+                  streaming={running && entry === last}
+                  found={entry.id === found?.entry ? found : null}
+                  onDisclosure={follow.disclosed}
+                />
+              </li>
+            ))}
+            {working && (
+              <li className={styles.working}>
+                <LoaderCircle aria-hidden className="spin" />
+                Working…
+              </li>
+            )}
+          </ol>
+        </NamedBy>
         {/* Not a row, so it is never the one held still. */}
         {earlier && (
           <div className={styles.earlier}>

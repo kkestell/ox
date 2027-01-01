@@ -343,6 +343,15 @@ cannot message each other.
 - Read streaming, selectable Markdown replies with links and highlighted code.
 - Read reasoning and thinking summaries, where the agent provides them, in quieter
   text.
+- Click a path that an agent wrote in a reply or a message, or that a tool call
+  shows, to open the file.
+  - A path with lines, such as `src/main.rs:28-40`, opens the file there, with the
+    lines marked. A Markdown file then shows its source.
+  - A path leads from the directory the session works in. One that leads to no file
+    there, such as `main.rs:28`, opens the file whose path ends with it, if there is
+    only one. Ignored files don't count.
+  - Other paths stay plain text, and so do those in your prompts, in blocks of code
+    and in the output of commands.
 - See the images of your prompts, and those an agent shows you with `show_image`,
   whole and with a caption. Open one full size in its own tab. Ox keeps a copy, so
   an image stays when its file changes or goes.
@@ -388,7 +397,7 @@ cannot message each other.
 - View a file as source or as an image. Ox highlights supported languages, but
   may show long files or files with long lines as plain text. It says why it
   can't show a file, such as text over 1 MiB or an image over 10 MiB. On a phone,
-  a file is a page over the tree.
+  a file is a page over the tree, or over the chat if it opened from there.
 - Read a Markdown file as a preview, with the YAML it may start with as code. A
   button switches between the preview and the source, for that file until you
   close it.

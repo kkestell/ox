@@ -516,7 +516,17 @@ export type RequestBody =
   /** Lists what is in the folder at an absolute path. */
   | { type: "files"; request: "list"; path: string }
   /** Reads the file at an absolute path, which is text or an image. */
-  | { type: "files"; request: "read"; path: string };
+  | { type: "files"; request: "read"; path: string }
+  /**
+   * Finds the files that `paths` name to the agent of a session in
+   * `directory`. One that leads nowhere can be the end of a longer one.
+   */
+  | {
+      type: "files";
+      request: "find";
+      directory: string;
+      paths: readonly string[];
+    };
 
 /** Every response carries the ID of the request it answers. */
 export type Response = { id: number } & (
@@ -555,6 +565,8 @@ export type Response = { id: number } & (
   | { type: "image"; data: string }
   /** What is in a folder, in no order. */
   | { type: "folder"; entries: FolderEntry[] }
+  /** The absolute path of the file that each path names, if it names just one. */
+  | { type: "found_files"; files: (string | null)[] }
   | { type: "text"; text: string }
   | { type: "approvals"; approvals: Approval[] }
   /**

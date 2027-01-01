@@ -143,18 +143,26 @@
 }
 
 .summary {
+  position: relative;
   grid-column: 1 / -1;
+}
+
+.toggle {
+  position: absolute;
+  inset: 0;
   padding: 0;
   border: none;
+  border-radius: var(--radius-sm);
   background: none;
-  font: inherit;
-  line-height: inherit;
-  text-align: start;
   cursor: pointer;
 }
 
-.summary[aria-expanded="true"] .chevron {
+.toggle[aria-expanded="true"] + .chevron {
   rotate: 90deg;
+}
+
+.title {
+  display: contents;
 }
 
 .body:not(:empty) {
@@ -197,6 +205,16 @@
 .toolTitle code {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
+}
+
+/* Over the row's button. */
+.toolTitle a {
+  position: relative;
+  color: inherit;
+}
+
+.toolTitle a:not(:hover, :focus-visible) {
+  text-decoration: none;
 }
 
 .toolNote {

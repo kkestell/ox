@@ -72,6 +72,14 @@ private func call(
         ])
     }
 
+    @Test func onlyAFilesPathIsAFile() {
+        let found = show("glob", ["pattern": "*.ts"], ["type": "files", "paths": ["/work/a.ts", "/b.ts"]])
+        #expect(!found.isFile && found.bodies == [.files(["a.ts", "/b.ts"])])
+        #expect(show("glob", ["pattern": "*.ts"], ["type": "files", "paths": [String]()]).bodies.isEmpty)
+        for tool in ["read", "write", "edit", "show_image"] { #expect(show(tool, ["path": "/work/a.ts"]).isFile) }
+        #expect(!show("set_directory", ["directory": "/work/a"]).isFile)
+    }
+
     @Test func aSearchOfTheWebShowsItsPagesAndAFetchWhereItEndedUp() {
         let url = "https://a.example/"
         let found = show("web_search", ["query": "red", "domains": ["a.example", "b.example"]], [

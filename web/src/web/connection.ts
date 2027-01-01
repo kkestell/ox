@@ -184,6 +184,17 @@ export class Connection implements Socket {
         if (reply.type !== "image") throw new Error(reply.type);
         return { contents: { image: reply.data } };
       }
+      case "files.find": {
+        const { cwd: directory, paths } = command;
+        const reply = await this.request({
+          type: "files",
+          request: "find",
+          directory,
+          paths,
+        });
+        if (reply.type !== "found_files") throw new Error(reply.type);
+        return { files: reply.files };
+      }
       case "models.chosen": {
         const { purpose } = command;
         const reply = await this.request({
@@ -639,6 +650,7 @@ export class Connection implements Socket {
       case "mcp_servers":
       case "image":
       case "folder":
+      case "found_files":
       case "text":
       case "session":
       case "sessions_deleted":

@@ -61,7 +61,9 @@ private struct PaneStack: View {
                     .placed(in: whole.divided(atDistance: layout.chatWidth, from: .minXEdge).slice)
                 ForEach(panes.files.sorted(), id: \.self) { path in
                     let shown = panes.shows(path)
-                    FileView(store: store, path: path, shown: shown, asSource: panes.asSource.contains(path))
+                    FileView(
+                        store: store, path: path, shown: shown, asSource: panes.asSource.contains(path),
+                        visit: panes.visits[path])
                         .opacity(shown ? 1 : 0)
                         .allowsHitTesting(shown)
                         .accessibilityHidden(!shown)

@@ -39,6 +39,11 @@ class OxUITestCase: XCTestCase {
         element.tap()
     }
 
+    // at is from the element's top leading corner.
+    func activate(_ element: XCUIElement, at offset: CGVector) {
+        element.coordinate(withNormalizedOffset: .zero).withOffset(offset).tap()
+    }
+
     func choose(_ title: String, fromMenuOf element: XCUIElement) {
         element.press(forDuration: 1)
         activate(app.element(title))

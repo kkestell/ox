@@ -13,16 +13,19 @@ struct MarkdownView: View {
     }
 }
 
-// LinkedText is Markdown text with only the links that open in a browser or
-// mail app.
+// LinkedText is Markdown text with only the links that open in a browser, in a
+// mail app or, where an agent wrote it, as a file.
 struct LinkedText: View {
     let text: AttributedString
 
     @Environment(\.foundWords) private var foundWords
+    @NamedFiles private var files
 
     init(_ text: AttributedString) { self.text = text }
 
-    var body: some View { Text(webLinks(text).highlighting(foundWords)) }
+    var body: some View {
+        Text(linkingFiles(text, files).highlighting(foundWords)).findingFiles(pathsNamed(in: text))
+    }
 }
 
 extension EnvironmentValues {

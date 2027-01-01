@@ -62,25 +62,38 @@ struct ToolRow: View {
     var waiting = false
     let expanded: Bool
     let setExpanded: (Bool) -> Void
+    @NamedFiles private var files
+    @State private var hovering = false
 
     var body: some View {
         DisclosureRow(
             opens: !display.bodies.isEmpty, expanded: expanded, setExpanded: setExpanded, indented: false
         ) {
             ToolStatusIcon(symbol: display.symbol, status: status, waiting: waiting)
-            line
+            line.tint(.secondary).onHover { hovering = $0 }
         } content: {
             ToolBodies(bodies: display.bodies)
         }
         .font(.tool)
+        // The call may have made the file, so look again at its end.
+        .findingFiles(display.isFile ? [display.subject] : [], at: status)
+    }
+
+    // subject is a link if it is a file, which looks like one only under the
+    // pointer.
+    private var subject: AttributedString {
+        guard display.isFile else { return AttributedString(display.subject) }
+        var subject = filePath(display.subject, files)
+        if hovering, subject.link != nil { subject.underlineStyle = .single }
+        return subject
     }
 
     // line is one text, so that it wraps as one.
     private var line: Text {
         var line = Text(display.verb).fontWeight(.medium)
         if !display.subject.isEmpty {
-            let subject = Text(display.subject).font(display.isCode ? .toolSummary : .tool).foregroundStyle(.secondary)
-            line = Text("\(line) \(subject)")
+            let named = Text(subject).font(display.isCode ? .toolSummary : .tool).foregroundStyle(.secondary)
+            line = Text("\(line) \(named)")
         }
         if !display.note.isEmpty { line = Text("\(line) \(Text(display.note).foregroundStyle(.tertiary))") }
         if !detail.isEmpty { line = Text("\(line) \(Text(detail).foregroundStyle(tint))") }
@@ -140,7 +153,7 @@ private struct ToolBody: View {
             DiffBox(hunks: [lines])
         case .matches(let path, let matches):
             VStack(alignment: .leading, spacing: 4) {
-                Text(path).font(.smallCode).foregroundStyle(.secondary)
+                FilePaths(paths: [path]).font(.smallCode)
                 let text = matches.map(\.text).joined(separator: "\n")
                 CodeBox {
                     HStack(alignment: .top, spacing: 12) {
@@ -151,6 +164,8 @@ private struct ToolBody: View {
             }
         case .text(let text):
             CodeBox { PlainText(text: text).foregroundStyle(.secondary) }
+        case .files(let paths):
+            CodeBox { FilePaths(paths: paths) }
         case .image(let id, let name):
             StoredImageView(id: id, label: name)
         case .markdown(let text):

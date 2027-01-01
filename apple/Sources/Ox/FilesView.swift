@@ -150,7 +150,7 @@ private struct FolderRows: View {
         // Of a gray selection, as the sidebar's is, a name keeps its color.
         return label.tag(path).background(RefusesFirstResponder())
 #else
-        return NavigationLink(value: Page.file(path)) { label }
+        return NavigationLink(value: Page.file(path, nil)) { label }
             .navigationLinkIndicatorVisibility(.hidden)
 #endif
     }

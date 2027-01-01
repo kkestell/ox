@@ -13,6 +13,13 @@ function leadingRow(rows: HTMLCollection, edge: number) {
   return lo;
 }
 
+/** Scrolls `box` to `part` of its content, in the middle if there is room. */
+export function scrollToShow(box: Element, part: Element | Range) {
+  const { top, height } = part.getBoundingClientRect();
+  const above = Math.max(0, (box.clientHeight - height) / 2);
+  box.scrollTop += top - box.getBoundingClientRect().top - above;
+}
+
 /**
  * Keeps a transcript following its end while the reader is there, holds the
  * reader's row still while it is not, and calls `onNearStart` at each change
@@ -29,11 +36,7 @@ export function useTranscriptFollow(onNearStart: () => void) {
   const disclosed = useCallback(() => apply.current?.("disclosure"), []);
   const jump = useCallback(() => apply.current?.("jump"), []);
   const reveal = useCallback((part: Element | Range) => {
-    const box = viewport.current;
-    if (!box) return;
-    const { top, height } = part.getBoundingClientRect();
-    const above = Math.max(0, (box.clientHeight - height) / 2);
-    box.scrollTop += top - box.getBoundingClientRect().top - above;
+    if (viewport.current) scrollToShow(viewport.current, part);
   }, []);
   useLayoutEffect(() => {
     const box = viewport.current;

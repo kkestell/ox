@@ -3,7 +3,8 @@ import SwiftTreeSitter
 import SwiftUI
 
 // SourceView is a file's text, read-only and selectable, in the colors of its
-// language. The Mac doesn't wrap its lines, and scrolls both ways.
+// language. The Mac doesn't wrap its lines, and scrolls both ways. It marks the
+// lines of visit, and goes to them once for each.
 //
 // It lays its text out with TextKit 1, a part at a time. A text of 1 MiB shows
 // within 30 ms, where TextKit 2 takes a second, or minutes if it is one line.
@@ -13,6 +14,7 @@ struct SourceView: NSViewRepresentable {
     let path: String
     // shown is whether the text is on screen. Hidden, it gives up the focus.
     let shown: Bool
+    let visit: Visit?
 
     func makeCoordinator() -> SourceText { SourceText() }
 
@@ -47,6 +49,15 @@ struct SourceView: NSViewRepresentable {
             view.setSelectedRange(selected.within(view.textStorage!))
             view.scroll(origin)
         }
+        context.coordinator.go(to: visit, in: view.textStorage!) { range in
+            let (layout, container) = (view.layoutManager!, view.textContainer!)
+            // Where a line is depends on all before it.
+            layout.ensureLayout(forCharacterRange: NSRange(0..<range.upperBound))
+            let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            let lines = layout.boundingRect(forGlyphRange: glyphs, in: container)
+            let room = scroll.contentView.bounds.height
+            view.scroll(NSPoint(x: 0, y: lines.minY + view.textContainerInset.height - max(0, room - lines.height) / 2))
+        }
     }
 
     static func dismantleNSView(_ view: NSScrollView, coordinator: SourceText) { coordinator.stop() }
@@ -54,11 +65,15 @@ struct SourceView: NSViewRepresentable {
 
 @MainActor private let sourceFont = NSFont.monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
 @MainActor private let sourceColor = NSColor.labelColor
+@MainActor private let visitColor = NSColor(name: nil) {
+    NSColor.systemYellow.withAlphaComponent($0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 0.22 : 0.4)
+}
 #else
 struct SourceView: UIViewRepresentable {
     let text: String
     let path: String
     let shown: Bool
+    let visit: Visit?
 
     func makeCoordinator() -> SourceText { SourceText() }
 
@@ -80,6 +95,18 @@ struct SourceView: UIViewRepresentable {
             view.selectedRange = selected.within(view.textStorage)
             view.contentOffset = offset
         }
+        context.coordinator.go(to: visit, in: view.textStorage) { range in
+            let layout = view.layoutManager
+            // Where a line is depends on all before it.
+            layout.ensureLayout(forCharacterRange: NSRange(0..<range.upperBound))
+            let glyphs = layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            let lines = layout.boundingRect(forGlyphRange: glyphs, in: view.textContainer)
+            let insets = view.adjustedContentInset
+            let room = view.bounds.height - insets.top - insets.bottom
+            let top = lines.minY + view.textContainerInset.top - max(0, room - lines.height) / 2
+            let end = view.contentSize.height + insets.bottom - view.bounds.height
+            view.contentOffset.y = max(-insets.top, min(top - insets.top, end))
+        }
     }
 
     static func dismantleUIView(_ view: UITextView, coordinator: SourceText) { coordinator.stop() }
@@ -88,6 +115,9 @@ struct SourceView: UIViewRepresentable {
 @MainActor private let sourceFont = UIFont.monospacedSystemFont(
     ofSize: UIFont.preferredFont(forTextStyle: .footnote).pointSize, weight: .regular)
 @MainActor private let sourceColor = UIColor.label
+@MainActor private let visitColor = UIColor {
+    UIColor.systemYellow.withAlphaComponent($0.userInterfaceStyle == .dark ? 0.22 : 0.4)
+}
 #endif
 
 private extension NSRange {
@@ -102,6 +132,7 @@ private extension NSRange {
 @MainActor
 final class SourceText {
     private var text: String?
+    private var visit: Visit?
     private var coloring: Task<Void, Never>?
 
     // keepingPlace makes a change of the text, and leaves the view where it was.
@@ -115,7 +146,10 @@ final class SourceText {
         coloring = Task {
             let highlights = await highlights(new, path: path)
             guard !Task.isCancelled else { return }
-            if !first { keepingPlace { storage.setAttributedString(plain) } }
+            if !first {
+                keepingPlace { storage.setAttributedString(plain) }
+                mark(in: storage)
+            }
             storage.beginEditing()
             for highlight in highlights {
                 guard let color = Syntax.color(for: highlight.name) else { continue }
@@ -123,6 +157,22 @@ final class SourceText {
             }
             storage.endEditing()
         }
+    }
+
+    // go marks the lines of new and, unless it was there before, has scroll
+    // show them once the view has its size.
+    func go(to new: Visit?, in storage: NSTextStorage, scroll: @escaping (NSRange) -> Void) {
+        guard new != visit else { return }
+        visit = new
+        storage.removeAttribute(.backgroundColor, range: NSRange(0..<storage.length))
+        mark(in: storage)
+        guard let range = new?.lines.range(in: storage.string) else { return }
+        Task { scroll(range) }
+    }
+
+    private func mark(in storage: NSTextStorage) {
+        guard let range = visit?.lines.range(in: storage.string) else { return }
+        storage.addAttribute(.backgroundColor, value: visitColor, range: range)
     }
 
     func stop() { coloring?.cancel() }

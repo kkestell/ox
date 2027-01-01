@@ -576,6 +576,13 @@ pub enum FilesRequest {
         /// The file's absolute path.
         path: String,
     },
+    /// Find the files that an agent names.
+    Find {
+        /// The absolute path of the directory its session works in.
+        directory: String,
+        /// Paths as the agent wrote them. One that leads nowhere can be the end of a longer one.
+        paths: Vec<String>,
+    },
 }
 
 /// A session to start.
@@ -1066,6 +1073,11 @@ pub enum ResponseBody {
     Folder {
         /// Each file and folder.
         entries: Vec<FolderEntry>,
+    },
+    /// What `Find` found.
+    FoundFiles {
+        /// The absolute path of the file that each path names, or none unless it names just one.
+        files: Vec<Option<String>>,
     },
     /// The contents of a file that is text.
     Text {
@@ -2025,6 +2037,19 @@ mod tests {
         wire(
             &ResponseBody::Text { text: "red".into() },
             r#"{"type":"text","text":"red"}"#,
+        );
+        wire(
+            &RequestBody::Files(FilesRequest::Find {
+                directory: "/a".into(),
+                paths: vec!["b".into(), "c".into()],
+            }),
+            r#"{"type":"files","request":"find","directory":"/a","paths":["b","c"]}"#,
+        );
+        wire(
+            &ResponseBody::FoundFiles {
+                files: vec![Some("/a/b".into()), None],
+            },
+            r#"{"type":"found_files","files":["/a/b",null]}"#,
         );
     }
 

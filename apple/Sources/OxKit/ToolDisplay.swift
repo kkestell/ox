@@ -23,6 +23,8 @@ public struct ToolDisplay: Sendable, Equatable {
         case diff([DiffLine])
         case matches(path: String, [Output.Match])
         case text(String)
+        /// The paths of files, a line for each.
+        case files([String])
         /// A stored image, by its ID.
         case image(String, name: String)
         case markdown(String)
@@ -40,6 +42,8 @@ public struct ToolDisplay: Sendable, Equatable {
     public var subject = ""
     /// Whether the subject is code, such as a path.
     public var isCode = false
+    /// Whether the subject is the path of a file.
+    public var isFile = false
     /// More about the subject, or empty.
     public var note = ""
     /// How it went, or empty.
@@ -231,7 +235,7 @@ private func reason(_ message: String, without subject: String) -> String {
 private let tools: [String: @Sendable (Call) -> ToolDisplay] = [
     "read": { call in
         let path = call.text("path")
-        var show = ToolDisplay(symbol: "doc.text", verb: "Read", subject: call.short(path), isCode: true)
+        var show = ToolDisplay(symbol: "doc.text", verb: "Read", subject: call.short(path), isCode: true, isFile: true)
         switch call.output {
         case .viewed(let image)?: show.bodies = [.image(image, name: show.subject)]
         case .read(let first, let lines)?: show.bodies = code(path, lines.map { $0 + "\n" }.joined(), first: first)
@@ -243,11 +247,11 @@ private let tools: [String: @Sendable (Call) -> ToolDisplay] = [
         // The agent's own path can be relative to a directory it has since left.
         let path = if case .written(let path)? = call.output { path } else { call.text("path") }
         return ToolDisplay(
-            symbol: "square.and.pencil", verb: "Write", subject: call.short(path), isCode: true,
+            symbol: "square.and.pencil", verb: "Write", subject: call.short(path), isCode: true, isFile: true,
             bodies: code(path, call.text("content"), first: 1))
     },
     "edit": { call in
-        var show = ToolDisplay(symbol: "pencil", verb: "Edit", isCode: true)
+        var show = ToolDisplay(symbol: "pencil", verb: "Edit", isCode: true, isFile: true)
         if case .edited(let path, let line, let before, let after)? = call.output {
             show.subject = call.short(path)
             show.bodies = [.diff(diff(before, after, line: line))]
@@ -261,7 +265,7 @@ private let tools: [String: @Sendable (Call) -> ToolDisplay] = [
         var show = ToolDisplay(
             symbol: "folder", verb: "Find files", subject: call.text("pattern"), isCode: true, note: call.scope)
         if case .files(let paths, let skipped)? = call.output {
-            show.bodies = plain(paths.map(call.short).joined(separator: "\n")) + missed(skipped)
+            show.bodies = (paths.isEmpty ? [] : [.files(paths.map(call.short))]) + missed(skipped)
         }
         return show
     },
@@ -279,7 +283,7 @@ private let tools: [String: @Sendable (Call) -> ToolDisplay] = [
         return show
     },
     "show_image": { call in
-        ToolDisplay(symbol: "photo", verb: "Show", subject: call.short(call.text("path")), isCode: true)
+        ToolDisplay(symbol: "photo", verb: "Show", subject: call.short(call.text("path")), isCode: true, isFile: true)
     },
     "web_search": { call in
         var show = ToolDisplay(symbol: "globe", verb: "Search the web for", subject: call.text("query"))

@@ -191,6 +191,7 @@ function Files({ session, tabs }: { session: SessionId; tabs: Tabs }) {
               path={tab}
               shown={tab === pane.shown}
               asSource={tabs.asSource.has(tab)}
+              lines={tabs.lines.get(tab) ?? null}
             />
             {drag?.over?.pane === pane.id && !drag.over.inBar && (
               <div

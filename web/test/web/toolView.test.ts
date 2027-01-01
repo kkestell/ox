@@ -106,6 +106,19 @@ test("a diff keeps the lines alike and numbers each by its side", () => {
   ]);
 });
 
+test("files found are paths, and a pattern or a command is none", () => {
+  const paths = ["/work/a.ts", "/etc/b"];
+  const output = { type: "files", paths, more: false, skipped: null } as const;
+  const view = show("glob", { pattern: "*" }, output);
+  expect(view.bodies).toEqual([{ kind: "files", paths: ["a.ts", "/etc/b"] }]);
+  expect(show("glob", {}, { ...output, paths: [] }).bodies).toEqual([]);
+  const named = ["read", "write", "edit", "show_image", "glob", "grep"];
+  expect(named.map((tool) => show(tool, { path: "a" }).file)).toEqual([
+    ...[true, true, true, true],
+    ...[false, false],
+  ]);
+});
+
 test("matches are grouped by file", () => {
   const a = { path: "/work/a", line: 1, text: "x" };
   const b = { path: "/work/b", line: 2, text: "x" };
