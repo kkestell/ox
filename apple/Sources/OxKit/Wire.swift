@@ -740,6 +740,8 @@ public enum Request: Sendable, Equatable {
     case deleteJob(session: String, job: Int)
     case interrupt(session: String, work: Int)
     case archive(session: String, Bool)
+    /// Refused for a child, and for a title of over 80 characters.
+    case setTitle(session: String, String)
     /// Its children go too. Refused when archiving is.
     case delete(session: String)
     case watchRepositories
@@ -896,6 +898,9 @@ private struct Line: Encodable {
         case .archive(let session, let archived):
             try open("archive_session", session)
             try set("archived", archived)
+        case .setTitle(let session, let title):
+            try open("set_title", session)
+            try set("title", title)
         case .delete(let session): try open("delete_session", session)
         case .watchRepositories: try git("watch")
         case .refreshRepositories(let directories):

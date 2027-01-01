@@ -1092,6 +1092,24 @@ private final class ShownFiles {
         #expect(h.store.newSessions.isEmpty && h.store.selection == nil, "its drafts end")
     }
 
+    @Test func aSessionTakesTheTitleTheUserGivesItUnlessThatIsBlank() async throws {
+        let h = try Harness()
+        try await h.connect([sessionFields(1), sessionFields(2, parent: 1)])
+        #expect(!h.store.canRename("2"), "a child goes by its name")
+        h.store.askToRename("1")
+        #expect(h.store.renaming?.text == "Session 1")
+        h.store.editRenaming(" ")
+        h.store.rename()
+        h.store.askToRename("1")
+        h.store.editRenaming(" Parser ")
+        h.store.rename()
+        #expect(h.store.renaming == nil)
+        let rename = try await h.next("set_title")
+        #expect(rename.fields["session"] as? Int == 1 && rename.fields["title"] as? String == "Parser")
+        try await h.peer.write(refuse(rename.id, "No."))
+        try await waitUntil { h.store.failure == "Can’t Rename Session: No." }
+    }
+
     @Test func aWorkspaceAddedOpensADraftOrMovesTheOneThatAsked() async throws {
         let h = try Harness()
         try await h.connect([sessionFields(1)])

@@ -87,7 +87,7 @@ export type SessionSummary = {
   origin: string;
   /** The absolute directory its tools work in, which its agent can change. */
   cwd: string;
-  /** The title its agent gave it, or else the start of its first prompt. */
+  /** The title it was given, or else the start of its first prompt. */
   title: string | null;
   /** Orders sessions, the latest highest. */
   updatedAt: number;
@@ -310,6 +310,8 @@ export type Command =
   /** Archives an idle session, ending its process. */
   | { type: "session.archive"; session: SessionId }
   | { type: "session.unarchive"; session: SessionId }
+  /** Gives a session that is no child the user's `title`. */
+  | { type: "session.rename"; session: SessionId; title: string }
   /** Deletes an idle session and its children for good. */
   | { type: "session.delete"; session: SessionId }
   /** Sets a session's approval mode, for the tool calls that come after. */

@@ -21,7 +21,7 @@ use crate::provider::{Addresses, Provider, Providers};
 use crate::responses::{self, DELAYS, Part, Request};
 use crate::system;
 use crate::tools::{Called, Tools};
-use crate::wire::{Command, Event, Model, Picture, Prompt, Start};
+use crate::wire::{Command, Event, Model, Picture, Prompt, Question, Start};
 
 /// Asks for the summary that replaces a conversation the model can soon read no longer.
 const SUMMARIZE: &str = "\
@@ -42,6 +42,9 @@ what you said of them holds. If the work still needs more of one, say to call th
 
 Leave out anything the rest of the work does not need. Write plain text, not a reply to the user. \
 Do not call tools.";
+
+/// What providers know questions outside any conversation by, in place of the conversation's ID.
+const QUESTION: &str = "ox-question";
 
 /// What reaches the agent.
 enum Input {
@@ -129,6 +132,13 @@ pub fn serve(
             };
             write(&mut output, &event)
         }
+        Command::Ask(question) => {
+            let event = match answer(&question, addresses) {
+                Ok(text) => Event::Answer(text),
+                Err(error) => Event::Unready(format!("{error:#}")),
+            };
+            write(&mut output, &event)
+        }
         Command::Start(start) => {
             let (sender, inputs) = mpsc::channel();
             let commands = sender.clone();
@@ -139,6 +149,32 @@ pub fn serve(
         }
         _ => anyhow::bail!("the first command must start the agent"),
     }
+}
+
+/// What a small model answers to `question`, in one attempt at its least effort.
+fn answer(question: &Question, addresses: &Addresses) -> Result<String> {
+    let providers = Providers::new(&question.home, addresses.clone());
+    let (provider, model) = providers.small(&question.model)?;
+    let effort = model.efforts.first().map_or("", String::as_str);
+    let prompt = Prompt {
+        text: question.text.clone(),
+        images: Vec::new(),
+    };
+    let request = Request {
+        provider,
+        conversation: QUESTION.into(),
+        body: responses::body(
+            provider,
+            (&model.id, effort),
+            QUESTION,
+            &question.instructions,
+            &[],
+            &[conversation::message(&prompt, &model)],
+        ),
+    };
+    let wanted = Arc::new(());
+    let answer = responses::ask(&providers, &request, &[], &Arc::downgrade(&wanted), |_| {});
+    Ok(answer.map_err(anyhow::Error::msg)?.text())
 }
 
 /// Pass on the commands in `input`.

@@ -171,6 +171,8 @@ export type Dialog =
   /** Asks whether to remove the workspace at `path`, which goes by `name`. */
   | { kind: "removeWorkspace"; path: string; name: string }
   | { kind: "removeMcpServer"; name: string }
+  /** Asks what to call `session`. */
+  | { kind: "renameSession"; session: SessionId; title: string }
   /** Asks whether to delete `session` and its `children`, by their number. */
   | {
       kind: "deleteSession";
@@ -1449,6 +1451,25 @@ export class Model {
     await this.run("Can’t Unarchive Session", {
       type: "session.unarchive",
       session,
+    });
+  }
+
+  /** Asks what to call `session`. */
+  showRenameSession(session: SessionId) {
+    const found = this.state.server?.sessions.get(session);
+    if (!found) return;
+    const title = found.title ?? "";
+    this.set({ dialog: { kind: "renameSession", session, title } });
+  }
+
+  /** Calls `session` by `title`, or leaves its title if that is blank. */
+  async renameSession(session: SessionId, title: string) {
+    const given = title.trim();
+    if (given === "") return;
+    await this.run("Can’t Rename Session", {
+      type: "session.rename",
+      session,
+      title: given,
     });
   }
 

@@ -316,6 +316,7 @@ struct SessionActions: View {
     let session: String?
 
     var body: some View {
+        ActionButton("Rename…", on: session, can: store.canRename, act: store.askToRename)
         if session.flatMap({ store.listing?.sessions[$0] })?.archived == true {
             ActionButton("Unarchive", on: session, can: store.canUnarchive, act: store.unarchive)
         } else {

@@ -30,6 +30,24 @@ final class SidebarTests: OxUITestCase {
         expectExists(session, "starting a session leaves the workspace open")
     }
 
+    func testASessionTakesTheTitleTypedForIt() throws {
+        let fixture = try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha")], sessions: [SessionSpec(workspace: "alpha", prompt: "hi")]))
+        let session = app.session(fixture.sessions[0].id)
+        expectExists(session)
+        choose("Rename…", fromMenuOf: session)
+        let field = app.textFields.firstMatch
+        expectExists(field)
+        expectExists(app.text("Ox and the agent won’t change a title you choose."))
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 2) + "Parser")
+        // On iPhone typeText hides the keyboard, and the next touch brings it
+        // back, which moves the alert.
+        activate(field)
+        activate(app.buttons["Rename"].firstMatch)
+        expectGone(field)
+        expectExists(app.text("Parser"))
+    }
+
     func testASessionIsDeletedOnceConfirmed() throws {
         let fixture = try launch(Spec(
             workspaces: [WorkspaceSpec(name: "alpha")],

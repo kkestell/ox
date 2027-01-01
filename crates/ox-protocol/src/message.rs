@@ -185,6 +185,17 @@ pub enum WebCall {
     },
 }
 
+/// A change of title by the session's agent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RenameCall {
+    /// The new title.
+    pub title: SessionTitle,
+    /// Whether the user asked the agent for it, which makes it theirs.
+    #[serde(default)]
+    pub asked: bool,
+}
+
 /// A shell command to run in the session's directory.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -487,7 +498,8 @@ pub struct SessionInfo {
     pub directory: String,
     /// ID of its agent program.
     pub harness: String,
-    /// The title its agent gave it, or else one from the user's first prompt. Empty before either.
+    /// The title that the user, its agent or Ox gave it, or else the start of the user's first
+    /// prompt. Empty before any.
     pub title: String,
     /// Settings as the agent last reported them, in its order. Empty before it first starts.
     pub settings: Vec<Setting>,
@@ -869,12 +881,20 @@ pub enum RequestBody {
         token: String,
     },
     /// Change the title of the session whose agent holds `token`. Refused for a child, which goes
-    /// by its name.
+    /// by its name, and if the user chose the title, unless they asked.
     RenameSession {
         /// The secret of the agent process that asks.
         token: String,
-        /// The new title.
-        title: SessionTitle,
+        /// What to change it to.
+        call: RenameCall,
+    },
+    /// Change the title of a session for the user, for good: only they can have it changed again.
+    /// Refused for a child, which goes by its name.
+    SetTitle {
+        /// Session ID.
+        session: i64,
+        /// The new title, a [`SessionTitle`].
+        title: String,
     },
     /// Mark what the user has seen of a session read. What came since stays unread.
     MarkRead {
@@ -1135,8 +1155,8 @@ pub enum ResponseBody {
     },
     /// A session accepted Send, `EditPrompt`, `RemovePrompt`, `SendMessage`, Interrupt,
     /// `InterruptChild`, `ArchiveSession`, `ArchiveChild`, `DeleteSession`, `AnswerApproval`,
-    /// `SetApprovalMode`, `StopProcess`, `DeleteJob`, `NotifyUser`, `RenameSession`, `MarkRead` or
-    /// Configure, or `oxd` saved `ChooseModels`, `WorkspaceRequest::Rename` or
+    /// `SetApprovalMode`, `StopProcess`, `DeleteJob`, `NotifyUser`, `RenameSession`, `SetTitle`,
+    /// `MarkRead` or Configure, or `oxd` saved `ChooseModels`, `WorkspaceRequest::Rename` or
     /// `WorkspaceRequest::Remove`, or carried out `GitRequest::Refresh`.
     Accepted,
     /// Request failed, connection remains open.
@@ -1598,13 +1618,6 @@ mod tests {
             r#"{"id":3,"type":"notify_user","token":"<token>"}"#,
         );
         request(
-            RequestBody::RenameSession {
-                token: "<token>".into(),
-                title: "Fix the parser".to_owned().try_into().unwrap(),
-            },
-            r#"{"id":3,"type":"rename_session","token":"<token>","title":"Fix the parser"}"#,
-        );
-        request(
             RequestBody::MarkRead {
                 session: 42,
                 unread: "<id>".into(),
@@ -1641,6 +1654,28 @@ mod tests {
                 output: written,
             },
             r#"{"id":3,"type":"called","work":2,"call":"<call>","output":{"type":"written","path":"/tmp/a.txt","created":true}}"#,
+        );
+    }
+
+    #[test]
+    fn titles_have_their_wire_form() {
+        let request = |body, json: &str| wire(&Request { id: 3, body }, json);
+        request(
+            RequestBody::RenameSession {
+                token: "<token>".into(),
+                call: RenameCall {
+                    title: "Fix the parser".to_owned().try_into().unwrap(),
+                    asked: true,
+                },
+            },
+            r#"{"id":3,"type":"rename_session","token":"<token>","call":{"title":"Fix the parser","asked":true}}"#,
+        );
+        request(
+            RequestBody::SetTitle {
+                session: 42,
+                title: "Parser".into(),
+            },
+            r#"{"id":3,"type":"set_title","session":42,"title":"Parser"}"#,
         );
     }
 

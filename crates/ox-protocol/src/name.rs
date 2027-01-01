@@ -77,7 +77,7 @@ impl From<ServerName> for String {
     }
 }
 
-/// The title an agent gives its session: one line of up to [`LONGEST`](Self::LONGEST) characters,
+/// The title someone gives a session: one line of up to [`LONGEST`](Self::LONGEST) characters,
 /// not all blank.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]

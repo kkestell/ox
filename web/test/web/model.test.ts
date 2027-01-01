@@ -316,6 +316,24 @@ test("leaving a session releases its watch, even for an address nothing is liste
   expect(page.commands().slice(4)).toEqual([watch("a")]);
 });
 
+test("a session takes the title the user gives it, unless that is blank", async () => {
+  const page = new Page();
+  page.connect(snapshot({ ...summary("a"), title: "Current status?" }));
+  page.model.showRenameSession("a");
+  const dialog = { kind: "renameSession", title: "Current status?" };
+  expect(page.state.dialog).toMatchObject(dialog);
+  const sent = page.commands().length;
+  await page.model.renameSession("a", " ");
+  expect(page.commands()).toHaveLength(sent);
+  void page.model.renameSession("a", " Parser ");
+  await settled();
+  expect(page.last("session.rename").command).toEqual({
+    type: "session.rename",
+    session: "a",
+    title: "Parser",
+  });
+});
+
 test("a deleted session takes what was unsent to it, and the page leaves it", () => {
   const page = new Page("/session/a");
   const child = { ...summary("kid"), parent: "a", label: "Kid" };

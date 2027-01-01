@@ -18,7 +18,7 @@ mod wire;
 #[cfg(test)]
 mod tests;
 
-pub use adapter::{Native, call_id, list_models, listed};
+pub use adapter::{Native, answered, ask, call_id, list_models, listed};
 pub use agent::{delete, run};
 pub use provider::providers;
 

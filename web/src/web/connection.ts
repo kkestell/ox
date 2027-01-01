@@ -333,6 +333,12 @@ export class Connection implements Socket {
           session: Number(command.session),
         });
         return null;
+      case "session.rename": {
+        const { title } = command;
+        const session = Number(command.session);
+        await this.request({ type: "set_title", session, title });
+        return null;
+      }
       case "session.mode":
         await this.request({
           type: "set_approval_mode",

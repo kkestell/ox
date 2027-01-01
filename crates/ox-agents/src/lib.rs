@@ -110,6 +110,30 @@ impl Harness {
         }
     }
 
+    /// How to have a small model answer `text` as `instructions` say, outside any conversation and
+    /// project: one of the provider of `model`, on which a conversation of the harness runs.
+    /// `home` is the harness's own directory, where it runs. [`answered`](Self::answered) reads
+    /// the answer.
+    #[must_use]
+    pub fn ask(self, home: &Path, model: &str, instructions: &str, text: &str) -> Launch {
+        match self {
+            // Claude Code has one provider.
+            Self::Claude => ox_claude::ask(home, instructions, text),
+            Self::Native => ox_native::ask(home, model, instructions, text),
+        }
+    }
+
+    /// The model's answer, if `line` of the harness's output has it.
+    ///
+    /// # Errors
+    /// Invalid output, or the model can't answer.
+    pub fn answered(self, line: &str) -> Result<Option<String>> {
+        match self {
+            Self::Claude => ox_claude::answered(line),
+            Self::Native => ox_native::answered(line),
+        }
+    }
+
     /// Delete what the harness saved of the conversation of `session`, whose agent has ended, if
     /// anything. `home` is its own directory.
     ///

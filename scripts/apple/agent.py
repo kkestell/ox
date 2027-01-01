@@ -208,6 +208,9 @@ def main():
     first = json.loads(sys.stdin.readline())
     if "List" in first:
         return tell(dict(Models=MODELS))
+    if "Ask" in first:
+        # So sessions go by their first prompts, which tests find them by.
+        return tell(dict(Unready="the stand-in writes no titles"))
     agent = Agent(first["Start"])
     tell(dict(Ready=dict(models=MODELS, model=MODELS[0]["id"], effort="")))
     agent.serve()

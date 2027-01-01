@@ -129,6 +129,17 @@ fn error_text(result: &Value) -> String {
     result["subtype"].as_str().unwrap_or("Claude failed").into()
 }
 
+/// Whether the work that `result` ends failed.
+fn failed(result: &Value) -> bool {
+    result["is_error"] == true || result["subtype"] != "success"
+}
+
+/// A message of the user's with its images.
+fn user(text: &str, images: &[ImageData]) -> Vec<u8> {
+    write(&json!({"type":"user", "session_id":"",
+        "message":{"role":"user", "content":content(text, images)}}))
+}
+
 fn control(id: &str, request: &Value) -> Vec<u8> {
     write(&json!({"type":"control_request", "request_id":id, "request":request}))
 }
@@ -278,6 +289,36 @@ pub fn listed(line: &str) -> Result<Option<Vec<Model>>> {
     models(reply).map(Some)
 }
 
+/// How to have Claude's small model answer `text` as `instructions` say, in a conversation it
+/// doesn't save. Claude keeps its files in `home`. [`answered`] reads the answer.
+#[must_use]
+pub fn ask(home: &Path, instructions: &str, text: &str) -> Launch {
+    let system = format!("--system-prompt={instructions}");
+    let args = ARGS
+        .iter()
+        .chain(&["--no-session-persistence", "--model=haiku"]);
+    Launch {
+        program: PROGRAM.into(),
+        args: args.map(OsString::from).chain([system.into()]).collect(),
+        env: environment(home),
+        first: user(text, &[]),
+    }
+}
+
+/// Claude's answer, if `line` of its output ends its work.
+///
+/// # Errors
+/// Invalid output or a failure.
+pub fn answered(line: &str) -> Result<Option<String>> {
+    let record = record(line)?;
+    if record["type"] != "result" {
+        return Ok(None);
+    }
+    ensure!(!failed(&record), "{}", error_text(&record));
+    let answer = record["result"].as_str().context("Claude gave no answer")?;
+    Ok(Some(answer.into()))
+}
+
 /// The ID of the call that Claude makes with an MCP request with the metadata `meta`, if
 /// Claude made it.
 #[must_use]
@@ -409,8 +450,7 @@ impl Claude {
     /// Encode a prompt with its images.
     #[must_use]
     pub fn prompt(&self, prompt: &str, images: &[ImageData]) -> Vec<u8> {
-        write(&json!({"type":"user", "session_id":"",
-            "message":{"role":"user", "content":content(prompt, images)}}))
+        user(prompt, images)
     }
 
     /// Encode the steer `id` with its images, which Claude takes into the work at its next
@@ -595,10 +635,9 @@ impl Claude {
         let aborted = result["terminal_reason"]
             .as_str()
             .is_some_and(|reason| reason.starts_with("aborted"));
-        let failed = result["is_error"] == true || result["subtype"] != "success";
         self.outcome = Some(if aborted {
             Outcome::Interrupted
-        } else if failed {
+        } else if failed(result) {
             Outcome::Failed(error_text(result))
         } else {
             Outcome::Completed

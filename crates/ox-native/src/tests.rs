@@ -4,7 +4,7 @@ mod provider;
 mod session;
 
 use std::fs;
-use std::io::Write;
+use std::io::{Cursor, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::thread;
@@ -18,6 +18,7 @@ use self::session::Session;
 use crate::accounts::{Accounts, ChatGpt, Vault};
 use crate::provider::{Provider, Providers};
 use crate::responses;
+use crate::{adapter, agent};
 
 #[test]
 fn only_chatgpt_requires_every_shell_argument() {
@@ -270,6 +271,43 @@ fn a_long_conversation_goes_on_from_a_summary() {
     // Nobody asked for the summary.
     assert_eq!(session.items.last(), Some(&text("Done.", true)));
     assert_eq!(session.items.len(), 3);
+}
+
+/// The event that answers a question for a conversation on `model`, whose provider `fake` is.
+fn ask(home: &Path, fake: &Fake, model: &str) -> thread::JoinHandle<String> {
+    let launch = adapter::ask(home, model, "Be brief.", "Why?");
+    let addresses = fake.addresses();
+    thread::spawn(move || {
+        let mut output = Vec::new();
+        let input = Cursor::new(launch.first);
+        agent::serve(input, &mut output, &addresses, &[Duration::ZERO]).unwrap();
+        String::from_utf8(output).unwrap()
+    })
+}
+
+#[test]
+fn a_question_goes_to_a_small_model_of_the_same_provider_once() {
+    let home = tempfile::tempdir().unwrap();
+    subscribe(home.path());
+    let fake = Fake::start(json!([model("one", 1_000), model("gpt-luna", 1_000)]));
+    let answer = ask(home.path(), &fake, "opencode-go/one");
+    let request = fake.request();
+    assert_eq!(request["model"], "gpt-luna");
+    assert_eq!(request["reasoning"]["effort"], "low");
+    assert_eq!(request["instructions"], "Be brief.");
+    assert_eq!(request["tools"], json!([]));
+    assert_eq!(inputs(&request, "message")[0]["content"][0]["text"], "Why?");
+    fake.answer("So.");
+    let answer = adapter::answered(&answer.join().unwrap()).unwrap();
+    assert_eq!(answer.as_deref(), Some("So."));
+
+    // Without a small one it goes to the conversation's own. One that breaks off isn't repeated.
+    let fake = Fake::start(json!([model("one", 1_000), model("two", 1_000)]));
+    let answer = ask(home.path(), &fake, "opencode-go/two");
+    assert_eq!(fake.request()["model"], "two");
+    fake.close();
+    adapter::answered(&answer.join().unwrap()).unwrap_err();
+    assert!(!home.path().join("sessions").exists());
 }
 
 #[test]

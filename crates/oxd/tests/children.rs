@@ -513,6 +513,18 @@ fn an_agent_retitles_its_session_for_good_but_a_child_keeps_its_name() {
     let refused = call(&paths, "project/kid", "rename_session", &renamed).unwrap_err();
     assert!(refused.contains("goes by its name"), "{refused}");
 
+    // One the user chose is theirs, unless they ask.
+    agent.accepted(RequestBody::SetTitle {
+        session: agent.id,
+        title: "Mine".into(),
+    });
+    let refused = agent.call("rename_session", &renamed).unwrap_err();
+    assert!(refused.contains("the user chose"), "{refused}");
+    assert_eq!(title(), "Mine");
+    let asked = json!({"title":"Fix the parser", "asked":true});
+    agent.call("rename_session", &asked).unwrap();
+    assert_eq!(title(), "Fix the parser");
+
     // The next oxd has the agent go on, so both the list and the running session have the title.
     drop(daemon);
     let _daemon = scripted(&paths, &[]);

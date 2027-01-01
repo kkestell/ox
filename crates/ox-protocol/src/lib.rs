@@ -64,6 +64,8 @@
 //! {"id":13,"type":"open_conversation","session":42,"span":{"earlier":{"before":1,"count":2}}}
 //! {"id":13,"type":"item","position":0,"work":1,"item":{"Message":{"from":"User","text":"Read README.md","images":[]}}}
 //! {"id":13,"type":"snapshot_end"}
+//! {"id":25,"type":"set_title","session":42,"title":"README"}
+//! {"id":25,"type":"accepted"}
 //! {"id":20,"type":"delete_session","session":42}
 //! {"id":5,"type":"sessions_deleted","sessions":[42]}
 //! {"id":20,"type":"accepted"}
@@ -119,9 +121,9 @@ pub use mcp::{McpCall, McpServer, McpServerDraft, McpServerInfo, McpServersReque
 #[doc(inline)]
 pub use message::{
     Approval, ApprovalMode, Caller, Decision, FilesRequest, FolderEntry, HarnessInfo, HarnessModel,
-    Match, Output, Page, Passage, ProcessCall, ProcessInfo, ProcessState, Prompt, Purpose, Request,
-    RequestBody, Response, ResponseBody, SessionInfo, SessionState, ShellCall, SkillInfo, Span,
-    StartRequest, Stop, ToolCall, WebCall, Workspace, WorkspaceRequest,
+    Match, Output, Page, Passage, ProcessCall, ProcessInfo, ProcessState, Prompt, Purpose,
+    RenameCall, Request, RequestBody, Response, ResponseBody, SessionInfo, SessionState, ShellCall,
+    SkillInfo, Span, StartRequest, Stop, ToolCall, WebCall, Workspace, WorkspaceRequest,
 };
 #[doc(inline)]
 pub use name::{ChildName, ServerName, SessionTitle};

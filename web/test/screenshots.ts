@@ -175,6 +175,13 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
 
   await button("Session").click();
   await capture("12-session-menu", menuItem("Archive"));
+  await menuItem("Rename…").click();
+  await capture(
+    "13-rename-session",
+    tab.getByRole("textbox", { name: "Title" }),
+  );
+  await button("Cancel").click();
+  await button("Session").click();
   await menuItem("Archive").click();
   await button("Archived").click();
   await capture("14-archived", button("Unarchive"));

@@ -9,26 +9,13 @@ pub(super) use ox_harness::{
     Author, Image, ImageData, Item, Message, Outcome, Setting, ToolStatus,
 };
 use ox_harness::{Change, Usage};
-use ox_protocol::{
-    Approval, Decision, Output, ResponseBody, SessionInfo, SessionState, SessionTitle, Span,
-};
+use ox_protocol::{Approval, Decision, Output, ResponseBody, SessionInfo, SessionState, Span};
 pub(super) use ox_protocol::{Prompt, Stop};
 use serde::{Deserialize, Serialize};
 
 use super::pending::Pending;
+use super::title::Title;
 use crate::server::Watch;
-
-/// The title a session gets from the first of its user's prompts to give one. A blank `text`, as
-/// with only images, gives none.
-fn title(text: &str) -> String {
-    text.trim_start()
-        .lines()
-        .next()
-        .unwrap_or_default()
-        .chars()
-        .take(SessionTitle::LONGEST)
-        .collect()
-}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) enum State {
@@ -365,9 +352,7 @@ pub(super) struct Session {
     refused: Option<String>,
     /// The ID of what the user has yet to see, if anything.
     unread: Option<String>,
-    /// The title the agent gave it, or else one from the user's first prompt with text. Empty
-    /// before either.
-    pub title: String,
+    pub title: Title,
     pub items: Vec<Item>,
     pub outputs: Outputs,
     /// The outputs watchers have yet to hear of.
@@ -419,7 +404,7 @@ impl Session {
             next: None,
             refused: None,
             unread,
-            title: String::new(),
+            title: Title::default(),
             items,
             outputs: Outputs::new(),
             fresh: Outputs::new(),
@@ -469,7 +454,7 @@ impl Session {
         info.unread.clone_from(&self.unread);
         info.settings.clone_from(&self.settings);
         self.pending.summarize(info);
-        info.title.clone_from(&self.title);
+        info.title.clone_from(&self.title.text);
     }
 
     /// Send `watch` the items in `span`, and every change from then on if it has the newest.
@@ -593,16 +578,6 @@ impl Session {
         Ok(())
     }
 
-    /// Change the title to one the agent gave. Fails for a child, which goes by its name.
-    pub fn rename(&mut self, title: SessionTitle) -> Result<()> {
-        ensure!(
-            self.parent.is_none(),
-            "a child session goes by its name, which can’t change"
-        );
-        self.title = title.into();
-        Ok(())
-    }
-
     /// Who takes part in the turn under way.
     fn part(&self) -> Part {
         parts(&turns(&self.items)).pop().unwrap_or_default()
@@ -706,8 +681,8 @@ impl Session {
     fn take(&mut self, prompt: Prompt) {
         self.waiting.retain(|waiting| waiting.id != prompt.id);
         self.unsaved.taken.push(prompt.id);
-        if self.title.is_empty() && prompt.message.from == Author::User {
-            self.title = title(&prompt.message.text);
+        if prompt.message.from == Author::User {
+            self.title.prompted(&prompt.message.text);
         }
         self.add(Item::Message(prompt.message), Update::Taken(prompt.id));
     }

@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 
 use crate::PROGRAM;
 use crate::tools::CALL_ID;
-use crate::wire::{Command, Event, Model, Picture, Prompt, Start};
+use crate::wire::{Command, Event, Model, Picture, Prompt, Question, Start};
 
 /// The most bytes one event can have. The longest carries a tool's output.
 const MAX_EVENT: usize = 64 << 20;
@@ -59,6 +59,30 @@ pub fn list_models(home: &Path) -> Launch {
 pub fn listed(line: &str) -> Result<Option<Vec<ox_harness::Model>>> {
     match event(line.as_bytes())? {
         Event::Models(models) => Ok(Some(offered(&models))),
+        Event::Unready(error) => bail!(error),
+        _ => Ok(None),
+    }
+}
+
+/// How to have a small model of the provider of `model` answer `text` as `instructions` say, outside
+/// any conversation. The agent's files are in `home`. [`answered`] reads the answer.
+#[must_use]
+pub fn ask(home: &Path, model: &str, instructions: &str, text: &str) -> Launch {
+    launch(&Command::Ask(Question {
+        home: home.into(),
+        model: model.into(),
+        instructions: instructions.into(),
+        text: text.into(),
+    }))
+}
+
+/// The model's answer, if `line` of the agent's output has it.
+///
+/// # Errors
+/// Invalid output, or the model can't answer.
+pub fn answered(line: &str) -> Result<Option<String>> {
+    match event(line.as_bytes())? {
+        Event::Answer(text) => Ok(Some(text)),
         Event::Unready(error) => bail!(error),
         _ => Ok(None),
     }

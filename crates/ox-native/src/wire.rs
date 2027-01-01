@@ -48,11 +48,26 @@ pub struct Start {
     pub skills: Option<String>,
 }
 
-/// What the agent process is told. The first is [`List`](Self::List) or [`Start`](Self::Start).
+/// What to ask a model outside any conversation.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Question {
+    /// The directory of accounts.
+    pub home: PathBuf,
+    /// A model of the provider to ask, whose small model answers if it offers one.
+    pub model: String,
+    /// How to answer.
+    pub instructions: String,
+    pub text: String,
+}
+
+/// What the agent process is told. The first is [`List`](Self::List), [`Ask`](Self::Ask) or
+/// [`Start`](Self::Start).
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Command {
     /// List the models the accounts in this directory offer, and exit.
     List(PathBuf),
+    /// Have a model answer this, and exit.
+    Ask(Question),
     /// Serve a session.
     Start(Start),
     /// Run on this model, or at this effort, from the next prompt on.
@@ -70,13 +85,15 @@ pub enum Command {
 pub enum Event {
     /// The models there are, the answer to [`Command::List`].
     Models(Vec<Model>),
+    /// What the model said, the answer to [`Command::Ask`].
+    Answer(String),
     /// The agent takes prompts and runs on this model.
     Ready {
         models: Vec<Model>,
         model: String,
         effort: String,
     },
-    /// Startup failed for this reason.
+    /// Startup failed for this reason, or there is no answer.
     Unready(String),
     /// The answer to [`Command::Configure`].
     Configured,
