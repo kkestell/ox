@@ -100,6 +100,9 @@ private struct ApprovalCard: View {
                     if !display.subject.isEmpty {
                         Text(display.subject).font(display.isCode ? .toolSummary : .tool)
                     }
+                    if !display.place.isEmpty {
+                        Text("in \(display.place)\(display.note.isEmpty ? "" : ",")").foregroundStyle(.secondary)
+                    }
                     if !display.note.isEmpty { Text(display.note).foregroundStyle(.secondary) }
                 }
                 .font(.tool)

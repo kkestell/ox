@@ -129,8 +129,9 @@ test("matches are grouped by file", () => {
     more: true,
     skipped: null,
   } as const;
-  const view = show("grep", { pattern: "x", path: "/work/src" }, output);
-  expect(view.note).toBe("in src");
+  const input = { pattern: "x", path: "/work/src", glob: "*.ts" };
+  const view = show("grep", input, output);
+  expect([view.place, view.note]).toEqual(["src", "*.ts"]);
   expect(view.bodies).toEqual([
     { kind: "matches", path: "a", matches: matches.slice(0, 2) },
     { kind: "matches", path: "b", matches: [b] },

@@ -34,9 +34,10 @@ public struct Reference: Equatable, Sendable {
 }
 
 /// What the path `text`, which can end with lines, such as `:28`, `:28:5`, `:28-40`, `#L28` or
-/// `#L28-L40`, refers to.
+/// `#L28-L40`, refers to. Of several, as in `:28-40,52`, the first count.
 private func reference(_ text: String) -> Reference {
-    guard let match = text.firstMatch(of: /(?::|#L)([0-9]+)(?:[-–]L?([0-9]+))?(?::[0-9]+)?$/),
+    let suffix = /(?::|#L)([0-9]+)(?:[-–]L?([0-9]+))?(?::[0-9]+)?(?:, ?L?[0-9]+(?:[-–]L?[0-9]+)?)*$/
+    guard let match = text.firstMatch(of: suffix),
         let first = Int(match.1)
     else { return Reference(path: text, lines: nil) }
     let lines = Lines(first: first, last: match.2.flatMap { Int($0) } ?? first)

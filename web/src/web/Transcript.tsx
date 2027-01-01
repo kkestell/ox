@@ -189,6 +189,13 @@ function ToolRow({
               )}
             </>
           )}
+          {view.place !== "" && (
+            <span className={styles.toolNote}>
+              {" in "}
+              <FileLink key={status} path={view.place} />
+              {view.note !== "" && ","}
+            </span>
+          )}
           {view.note !== "" && (
             <span className={styles.toolNote}> {view.note}</span>
           )}
@@ -481,7 +488,15 @@ export function Transcript({ session }: { session: SessionId }) {
     const row = foundRow.current;
     if (!found || !reached || !row) return;
     reveal(highlight(row, found.words) ?? row);
-    return clearHighlight;
+    // Its text can render again, as when a path in it becomes a link.
+    const changes = new MutationObserver(
+      () => void highlight(row, found.words),
+    );
+    changes.observe(row, { childList: true, subtree: true });
+    return () => {
+      changes.disconnect();
+      clearHighlight();
+    };
   }, [found, reached, reveal]);
   // Markdown's links are HTML, so they have no handlers of their own.
   const { viewport } = follow;

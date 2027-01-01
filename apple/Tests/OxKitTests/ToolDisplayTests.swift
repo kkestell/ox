@@ -60,10 +60,10 @@ private func call(
 
     @Test func matchesAreGroupedByFile() {
         func match(_ path: String, _ line: Int) -> [String: Any] { ["path": path, "line": line, "text": "x"] }
-        let found = show("grep", ["pattern": "x", "path": "/work/src"], [
+        let found = show("grep", ["pattern": "x", "path": "/work/src", "glob": "*.ts"], [
             "type": "matches", "matches": [match("/work/a", 1), match("/work/a", 3), match("/work/b", 2)],
         ])
-        #expect(found.note == "in src")
+        #expect([found.place, found.note] == ["src", "*.ts"])
         #expect(found.bodies == [
             .matches(path: "a", [
                 .init(path: "/work/a", line: 1, text: "x"), .init(path: "/work/a", line: 3, text: "x"),

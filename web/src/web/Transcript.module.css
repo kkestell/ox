@@ -147,6 +147,11 @@
   grid-column: 1 / -1;
 }
 
+/* Its icons are over the button, and a click on them is the button's. */
+.summary svg {
+  pointer-events: none;
+}
+
 .toggle {
   position: absolute;
   inset: 0;

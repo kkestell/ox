@@ -8,7 +8,8 @@ import Testing
         let named = [
             ("a.ts:28", "a.ts", 28, 28), ("a.ts:28:5", "a.ts", 28, 28), ("src/a.ts:28–40", "src/a.ts", 28, 40),
             ("~/a.ts:28-40", "~/a.ts", 28, 40), ("app/[id]/a.ts#L28-L40", "app/[id]/a.ts", 28, 40),
-            ("Makefile:9-3", "Makefile", 9, 9),
+            ("Makefile:9-3", "Makefile", 9, 9), ("a.ts:28–40,52–60", "a.ts", 28, 40),
+            ("a.ts:28, 52-60, 71", "a.ts", 28, 28),
         ]
         for (text, path, first, last) in named {
             #expect(referenceInCode(text) == Reference(path: path, lines: Lines(first: first, last: last)), "\(text)")

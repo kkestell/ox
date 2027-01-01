@@ -9,8 +9,12 @@ export type Reference = { path: string; lines: Lines | null };
 /** The absolute path of the file that each path an agent wrote names. */
 export type Files = ReadonlyMap<string, string>;
 
-/** Such as `:28`, `:28:5`, `:28-40`, `#L28` or `#L28-L40`. */
-const suffix = /(?::|#L)(\d+)(?:[-–]L?(\d+))?(?::\d+)?$/;
+/**
+ * Such as `:28`, `:28:5`, `:28-40`, `#L28` or `#L28-L40`. Of several, as in
+ * `:28-40,52`, the first count.
+ */
+const suffix =
+  /(?::|#L)(\d+)(?:[-–]L?(\d+))?(?::\d+)?(?:, ?L?\d+(?:[-–]L?\d+)?)*$/;
 
 /** What the path `text`, which can end with lines, refers to. */
 function referenceOf(text: string): Reference {

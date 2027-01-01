@@ -53,6 +53,12 @@ struct DisclosureRow<Header: View, Content: View>: View {
     }
 }
 
+#if os(macOS)
+private let placeColor = Color(.tertiaryLabelColor)
+#else
+private let placeColor = Color(.tertiaryLabel)
+#endif
+
 // ToolRow is a tool call's row: its symbol, then what the call does and to
 // what, and how it went. A row with more to show opens to its bodies.
 struct ToolRow: View {
@@ -76,24 +82,31 @@ struct ToolRow: View {
         }
         .font(.tool)
         // The call may have made the file, so look again at its end.
-        .findingFiles(display.isFile ? [display.subject] : [], at: status)
+        .findingFiles([display.isFile ? display.subject : display.place].filter { !$0.isEmpty }, at: status)
     }
 
-    // subject is a link if it is a file, which looks like one only under the
-    // pointer.
-    private var subject: AttributedString {
-        guard display.isFile else { return AttributedString(display.subject) }
-        var subject = filePath(display.subject, files)
-        if hovering, subject.link != nil { subject.underlineStyle = .single }
-        return subject
+    // linked is path, and a link if it names a file, which looks like one only
+    // under the pointer.
+    private func linked(_ path: String) -> AttributedString {
+        var path = filePath(path, files)
+        if hovering, path.link != nil { path.underlineStyle = .single }
+        return path
     }
 
     // line is one text, so that it wraps as one.
     private var line: Text {
         var line = Text(display.verb).fontWeight(.medium)
         if !display.subject.isEmpty {
+            let subject = display.isFile ? linked(display.subject) : AttributedString(display.subject)
             let named = Text(subject).font(display.isCode ? .toolSummary : .tool).foregroundStyle(.secondary)
             line = Text("\(line) \(named)")
+        }
+        if !display.place.isEmpty {
+            var place = linked(display.place)
+            // A link takes its color from here, not from the style of the text.
+            place.foregroundColor = placeColor
+            let whole = AttributedString("in ") + place + AttributedString(display.note.isEmpty ? "" : ",")
+            line = Text("\(line) \(Text(whole).foregroundStyle(.tertiary))")
         }
         if !display.note.isEmpty { line = Text("\(line) \(Text(display.note).foregroundStyle(.tertiary))") }
         if !detail.isEmpty { line = Text("\(line) \(Text(detail).foregroundStyle(tint))") }

@@ -51,6 +51,8 @@ function Card({
     <section className={styles.card} aria-label={`Approve ${approval.tool}`}>
       <p className={styles.title}>
         {view.verb} {view.code ? <code>{view.subject}</code> : view.subject}
+        {view.place !== "" && ` in ${view.place}`}
+        {view.place !== "" && view.note !== "" && ","}
         {view.note !== "" && ` ${view.note}`}
       </p>
       {path !== "" && <p className={styles.path}>{path}</p>}

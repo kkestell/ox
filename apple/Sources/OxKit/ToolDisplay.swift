@@ -44,6 +44,8 @@ public struct ToolDisplay: Sendable, Equatable {
     public var isCode = false
     /// Whether the subject is the path of a file.
     public var isFile = false
+    /// The path of the folder or file it looks in, or empty.
+    public var place = ""
     /// More about the subject, or empty.
     public var note = ""
     /// How it went, or empty.
@@ -179,12 +181,6 @@ private struct Call {
 
     /// `path` relative to the session's directory, if it is in it.
     func short(_ path: String) -> String { shortPath(path, in: directory) }
-
-    /// Where a search looked, unless everywhere in the working directory.
-    var scope: String {
-        let path = text("path")
-        return [path.isEmpty ? "" : "in \(short(path))", text("glob")].filter { !$0.isEmpty }.joined(separator: ", ")
-    }
 }
 
 /// Text to open, or nothing if it is blank.
@@ -263,7 +259,8 @@ private let tools: [String: @Sendable (Call) -> ToolDisplay] = [
     },
     "glob": { call in
         var show = ToolDisplay(
-            symbol: "folder", verb: "Find files", subject: call.text("pattern"), isCode: true, note: call.scope)
+            symbol: "folder", verb: "Find files", subject: call.text("pattern"), isCode: true,
+            place: call.short(call.text("path")), note: call.text("glob"))
         if case .files(let paths, let skipped)? = call.output {
             show.bodies = (paths.isEmpty ? [] : [.files(paths.map(call.short))]) + missed(skipped)
         }
@@ -271,7 +268,8 @@ private let tools: [String: @Sendable (Call) -> ToolDisplay] = [
     },
     "grep": { call in
         var show = ToolDisplay(
-            symbol: "magnifyingglass", verb: "Search", subject: call.text("pattern"), isCode: true, note: call.scope)
+            symbol: "magnifyingglass", verb: "Search", subject: call.text("pattern"), isCode: true,
+            place: call.short(call.text("path")), note: call.text("glob"))
         if case .matches(let matches, let skipped)? = call.output {
             var files: [(path: String, matches: [Output.Match])] = []
             for match in matches {

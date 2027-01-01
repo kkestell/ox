@@ -431,7 +431,14 @@ fn a_folder_lists_all_that_a_user_browses_to() {
 #[test]
 fn a_path_names_the_file_it_leads_to_or_the_only_one_it_ends() {
     let place = place();
-    for path in ["a.rs", "src/a.rs", "src/b.rs", ".ox/c.md", "target/d.rs"] {
+    for path in [
+        "a.rs",
+        "src/a.rs",
+        "src/b.rs",
+        "web/src",
+        ".ox/c.md",
+        "target/d.rs",
+    ] {
         place.put(path, "target\n");
     }
     place.put(".gitignore", "target\n");

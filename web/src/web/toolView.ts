@@ -59,6 +59,8 @@ export type ToolView = {
   code: boolean;
   /** Whether the subject is the path of a file. */
   file: boolean;
+  /** The path of the folder or file it looks in, or empty. */
+  place: string;
   /** More about the subject, or empty. */
   note: string;
   /** How it went, or empty. */
@@ -192,12 +194,6 @@ const edit: Show = (input, output, short) => {
   };
 };
 
-/** Where a search looked, unless everywhere in the working directory. */
-function scope(input: Input, short: (path: string) => string) {
-  const [path, glob] = [text(input, "path"), text(input, "glob")];
-  return [path && `in ${short(path)}`, glob].filter(Boolean).join(", ");
-}
-
 const missed = (skipped: string | null) =>
   plain(skipped === null ? "" : `Not everything was searched: ${skipped}`);
 
@@ -207,7 +203,8 @@ const glob: Show = (input, output, short) => {
     verb: "Find files",
     subject: text(input, "pattern"),
     code: true,
-    note: scope(input, short),
+    place: short(text(input, "path")),
+    note: text(input, "glob"),
   } as const;
   if (output?.type !== "files") return view;
   const { paths, skipped } = output;
@@ -228,7 +225,8 @@ const grep: Show = (input, output, short) => {
     verb: "Search",
     subject: text(input, "pattern"),
     code: true,
-    note: scope(input, short),
+    place: short(text(input, "path")),
+    note: text(input, "glob"),
   } as const;
   if (output?.type !== "matches") return view;
   const { matches, skipped } = output;
@@ -488,6 +486,7 @@ const blank = {
   subject: "",
   code: false,
   file: false,
+  place: "",
   note: "",
   detail: "",
   bodies: [],

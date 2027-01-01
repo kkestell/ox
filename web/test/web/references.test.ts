@@ -19,6 +19,8 @@ test("code refers to a file if it has a folder, an extension or lines", () => {
     ["~/a.ts:28-40", "~/a.ts", at(28, 40)],
     ["app/[id]/a.ts#L28-L40", "app/[id]/a.ts", at(28, 40)],
     ["Makefile:9-3", "Makefile", at(9)],
+    ["a.ts:28–40,52–60", "a.ts", at(28, 40)],
+    ["a.ts:28, 52-60, 71", "a.ts", at(28)],
   ] as const;
   for (const [text, path, shown] of lines) {
     expect(referenceInCode(text)).toEqual({ path, lines: shown });

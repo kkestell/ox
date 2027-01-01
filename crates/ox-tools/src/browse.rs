@@ -62,7 +62,7 @@ pub fn read_file(path: &Path) -> Result<Contents> {
 
 /// The absolute path of the file that each of `paths` names to an agent in `directory`.
 ///
-/// One that leads to no file names the one file under `directory` whose path ends with it, without
+/// One that leads nowhere names the one file under `directory` whose path ends with it, without
 /// those that an ignore rule leaves out.
 #[must_use]
 pub fn find_files(directory: &Path, paths: &[String]) -> Vec<Option<String>> {
@@ -70,7 +70,9 @@ pub fn find_files(directory: &Path, paths: &[String]) -> Vec<Option<String>> {
     let mut ends: Vec<_> = paths
         .iter()
         .zip(&mut found)
-        .filter(|(path, file)| file.is_none() && Path::new(path).is_relative())
+        .filter(|(path, file)| {
+            file.is_none() && Path::new(path).is_relative() && !directory.join(path).exists()
+        })
         .map(|(path, file)| (path.trim_start_matches("./"), file, 0))
         .collect();
     if !ends.is_empty() {
