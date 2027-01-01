@@ -45,7 +45,7 @@ final class SidebarTests: OxUITestCase {
         activate(field)
         activate(app.buttons["Rename"].firstMatch)
         expectGone(field)
-        expectExists(app.text("Parser"))
+        expect(session, "label == 'Parser'")
     }
 
     func testASessionIsDeletedOnceConfirmed() throws {
