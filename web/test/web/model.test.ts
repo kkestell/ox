@@ -1587,3 +1587,90 @@ test("a session switched to a model takes an effort chosen there, unless it is o
   page.emit({ type: "session", session });
   expect(await switched("deep")).toEqual(["deep"]);
 });
+
+const passage = (session: string, entry: number) => ({
+  session,
+  entry,
+  user: false,
+  excerpt: "found",
+});
+
+test("a search asks one question at a time, for the latest text", async () => {
+  const page = new Page();
+  page.connect(snapshot(summary("a")));
+  for (const text of ["f", "fo", "found "]) page.model.searchFor(text);
+  const asked = () =>
+    page
+      .commands()
+      .flatMap((command) =>
+        command.type === "sessions.search" ? [command.text] : [],
+      );
+  expect(asked()).toEqual(["f"]);
+  page.last("sessions.search").resolve({ passages: [] });
+  await Bun.sleep(0);
+  expect(asked()).toEqual(["f", "found"]);
+  page.last("sessions.search").reject(new Error("no link"));
+  await Bun.sleep(0);
+  expect(page.state.search?.answer).toMatchObject({ error: "no link" });
+  // A new connection can answer what the last could not.
+  page.disconnect();
+  page.connect(snapshot(summary("a")));
+  page.last("sessions.search").resolve({ passages: [passage("a", 1)] });
+  await Bun.sleep(0);
+  expect(page.state.search?.answer?.passages).toEqual([passage("a", 1)]);
+  expect(asked()).toEqual(["f", "found", "found"]);
+  // Clearing the field ends the search, but not on a phone.
+  page.model.searchFor("");
+  expect(page.state.search).toBeNull();
+  page.narrow(true);
+  page.model.searchFor("");
+  expect(page.state.search).toMatchObject({ text: "" });
+});
+
+test("a passage reads its session back to the entry, until the page leaves it", async () => {
+  const page = new Page();
+  page.connect(snapshot(summary("a"), summary("b")));
+  page.model.searchFor("found it");
+  page.model.openPassage(passage("a", 40));
+  expect(page.path).toBe("/session/a");
+  const entry = (id: number) => ({ kind: "agent" as const, id, text: "found" });
+  const shown = { outputs: new Map(), approvals: [], waiting: [] };
+  page.emit({
+    type: "session.reset",
+    session: { ...summary("a"), ...shown, entries: [entry(100)] },
+  });
+  const { command, resolve } = page.last("session.readEarlier");
+  expect(command).toMatchObject({ session: "a", before: 100, count: 92 });
+  page.emit({
+    type: "session.earlier",
+    session: "a",
+    entries: Array.from({ length: 92 }, (_, index) => entry(8 + index)),
+    outputs: new Map(),
+  });
+  resolve(null);
+  await Bun.sleep(0);
+  const asked = page.commands().filter(({ type }) => /Earlier/.test(type));
+  expect(asked).toHaveLength(1);
+  const found = { session: "a", entry: 40, words: ["found", "it"] };
+  expect(page.state.found).toEqual(found);
+  page.model.navigate({ kind: "session", id: "b" });
+  expect(page.state.found).toBeNull();
+  expect(page.state.search?.text).toBe("found it");
+});
+
+test("an entry that can't be read back to is asked for once", async () => {
+  const page = new Page();
+  page.connect(snapshot(summary("a")));
+  page.model.openPassage(passage("a", 0));
+  const shown = { outputs: new Map(), approvals: [], waiting: [] };
+  const entries = [{ kind: "agent" as const, id: 100, text: "end" }];
+  page.emit({
+    type: "session.reset",
+    session: { ...summary("a"), ...shown, entries },
+  });
+  page.last("session.readEarlier").reject(new Error("no link"));
+  await Bun.sleep(0);
+  expect(page.state.found).toBeNull();
+  const asked = page.commands().filter(({ type }) => /Earlier/.test(type));
+  expect(asked).toHaveLength(1);
+});

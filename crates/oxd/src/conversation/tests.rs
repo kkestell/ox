@@ -356,6 +356,66 @@ fn an_image_lasts_as_long_as_its_message() {
 }
 
 #[test]
+fn a_search_finds_the_newest_message_of_each_session_no_other_started() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ox.db");
+    let (store, _) = store::Store::open(&path).unwrap();
+    let old = create(&store, None, &from_user("first"));
+    let child = create(&store, Some(old), &from_session("project-1", "first"));
+    let new = create(&store, None, &from_user("second"));
+    let message = |from| {
+        Item::Message(Message {
+            from,
+            ..from_user("the sidebar shakes")
+        })
+    };
+    let thought = Item::Text {
+        text: "the sidebar shakes".into(),
+        complete: true,
+        thinking: true,
+    };
+    let call = Item::Tool {
+        id: "a".into(),
+        name: "sidebar shakes".into(),
+        arguments: json!({}),
+        status: ToolStatus::Succeeded,
+        result: vec![],
+    };
+    let hidden = [thought, call, message(Author::Ox)];
+    let said = [
+        (old, vec![message(Author::User), text("The sidebar.", true)]),
+        (child, vec![message(Author::User)]),
+        (
+            new,
+            vec![
+                message(Author::User),
+                message(Author::Session("tests".into())),
+            ],
+        ),
+    ];
+    let db = rusqlite::Connection::open(&path).unwrap();
+    for (id, items) in said {
+        for (position, item) in items.iter().chain(&hidden).enumerate() {
+            let body = serde_json::to_string(item).unwrap();
+            let row = (id, i64::try_from(position).unwrap(), body);
+            db.execute("INSERT INTO items VALUES (?, ?, ?)", row)
+                .unwrap();
+        }
+    }
+    let passage = |session, position, user| ox_protocol::Passage {
+        session,
+        position,
+        user,
+        excerpt: "the sidebar shakes".into(),
+    };
+    assert_eq!(
+        store.search("SHAKES side").unwrap(),
+        [passage(new, 1, false), passage(old, 0, true)]
+    );
+    assert_eq!(store.search(" ").unwrap(), []);
+}
+
+#[test]
 fn queued_prompts_begin_a_turn_each_after_any_other_message() {
     let queue = [("one", true), ("two", true), ("steer", false)];
     let waiting = (1..).zip(queue).map(|(id, (text, queued))| Prompt {

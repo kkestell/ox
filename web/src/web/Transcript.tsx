@@ -31,6 +31,7 @@ import {
   type ReactNode,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -46,10 +47,12 @@ import {
 } from "./entries";
 import { IconButton } from "./Button";
 import { classNames } from "./classNames";
+import { clearHighlight, highlight } from "./highlight";
 import { Previews, SentImages, ShownImage } from "./Images";
 import { Markdown } from "./Markdown";
 import { Menu, type MenuHandle, menuTrigger } from "./Menu";
 import { excerptOf } from "./markdownPreview";
+import type { Found } from "./search";
 import { store, useStore, useWaiting } from "./store";
 import { waitingRows } from "./translate";
 import type { Composed } from "./unsent";
@@ -71,14 +74,22 @@ import { useTranscriptFollow } from "./useTranscriptFollow";
  */
 function Disclosure({
   summary,
+  found = null,
   onToggle,
   children,
 }: {
   summary: (open: boolean) => ReactNode;
+  /** What a search found in it, which opens it. */
+  found?: Found | null;
   onToggle: () => void;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(found !== null);
+  const [shown, setShown] = useState(found);
+  if (found !== shown) {
+    setShown(found);
+    if (found) setOpen(true);
+  }
   const body = useId();
   return (
     <div className={styles.disclosure}>
@@ -224,10 +235,12 @@ function Call({ entry, onToggle }: { entry: ToolEntry; onToggle: () => void }) {
 function Received({
   from,
   text,
+  found,
   onToggle,
 }: {
   from: string;
   text: string;
+  found: Found | null;
   onToggle: () => void;
 }) {
   const { first, rest } = useMemo(() => excerptOf(text), [text]);
@@ -259,6 +272,7 @@ function Received({
           </span>
         </>
       )}
+      found={found}
       onToggle={onToggle}
     >
       {whole}
@@ -306,11 +320,14 @@ const Row = memo(function Row({
   session,
   entry,
   streaming,
+  found,
   onDisclosure,
 }: {
   session: SessionId;
   entry: Entry;
   streaming: boolean;
+  /** What a search found in it. */
+  found: Found | null;
   onDisclosure: () => void;
 }) {
   switch (entry.kind) {
@@ -325,7 +342,12 @@ const Row = memo(function Row({
       );
     case "message":
       return (
-        <Received from={entry.from} text={entry.text} onToggle={onDisclosure} />
+        <Received
+          from={entry.from}
+          text={entry.text}
+          found={found}
+          onToggle={onDisclosure}
+        />
       );
     case "agent":
       return <Reply session={session} entry={entry} streaming={streaming} />;
@@ -427,6 +449,18 @@ export function Transcript({ session }: { session: SessionId }) {
   useEffect(() => {
     if (sending || answering.size > 0) jump();
   }, [sending, answering, jump]);
+  const found = useStore((state) =>
+    state.found?.session === session ? state.found : null,
+  );
+  const foundRow = useRef<HTMLLIElement>(null);
+  const { reveal } = follow;
+  const reached = found !== null && (all[0]?.id ?? Infinity) <= found.entry;
+  useLayoutEffect(() => {
+    const row = foundRow.current;
+    if (!found || !reached || !row) return;
+    reveal(highlight(row, found.words) ?? row);
+    return clearHighlight;
+  }, [found, reached, reveal]);
   const last = entries.at(-1);
   return (
     <div className={styles.frame}>
@@ -443,6 +477,7 @@ export function Transcript({ session }: { session: SessionId }) {
               key={
                 entry.prompt === undefined ? entry.id : `prompt:${entry.prompt}`
               }
+              ref={entry.id === found?.entry ? foundRow : undefined}
               className={classNames(
                 (entry.kind === "tool" || entry.kind === "ended") &&
                   styles.call,
@@ -453,6 +488,7 @@ export function Transcript({ session }: { session: SessionId }) {
                 session={session}
                 entry={entry}
                 streaming={running && entry === last}
+                found={entry.id === found?.entry ? found : null}
                 onDisclosure={follow.disclosed}
               />
             </li>

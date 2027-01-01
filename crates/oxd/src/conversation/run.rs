@@ -18,8 +18,9 @@ use jiff::Timestamp;
 use ox_harness::{Launch, ToolServer, Usage};
 use ox_protocol::{
     Approval, ApprovalMode, Attachments, Caller, ChildName, Decision, HarnessModel, McpCall,
-    McpServer, McpServerDraft, McpServerInfo, Output, Paths, Purpose, ResponseBody, ServerName,
-    SessionInfo, SessionTitle, SkillInfo, Span, StartRequest, ToolCall, WebCall, Workspace,
+    McpServer, McpServerDraft, McpServerInfo, Output, Passage, Paths, Purpose, ResponseBody,
+    ServerName, SessionInfo, SessionTitle, SkillInfo, Span, StartRequest, ToolCall, WebCall,
+    Workspace,
 };
 use ox_skills::Skills;
 use ox_tools::{Plan, Tools};
@@ -1105,6 +1106,11 @@ impl Sessions {
             self.store.withdraw(id, prompt, paused)?;
         }
         started
+    }
+
+    /// The newest message to have every word of `text` in each session no other started.
+    pub fn search(&self, text: &str) -> Result<Vec<Passage>> {
+        self.store.search(text)
     }
 
     /// The contents of image `id` in base64.

@@ -23,6 +23,7 @@ libc = { version = "0.2.191", default-features = false }
 mimalloc = { version = "0.1.52", default-features = false }
 percent-encoding = { version = "2.3.2", default-features = false }
 rcgen = { version = "0.14.12", default-features = false }
+regex = { version = "1", default-features = false }
 rmcp = { version = "3.17.1", default-features = false }
 rusqlite = { version = "0.44.0", default-features = false }
 rustix = { version = "1", default-features = false }

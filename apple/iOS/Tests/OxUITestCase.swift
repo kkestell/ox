@@ -49,6 +49,18 @@ class OxUITestCase: XCTestCase {
         back()
     }
 
+    // search searches the sessions for text, from the sidebar.
+    func search(_ text: String) {
+        app.navigationBars.buttons["Search"].tap()
+        let field = app.searchFields.firstMatch
+        expect(field, "hasKeyboardFocus == true")
+        field.typeText(text)
+    }
+
+    func closeSearch() {
+        app.buttons["Close"].firstMatch.tap()
+    }
+
     // scrollTranscript swipes the transcript down, which scrolls it up.
     // Partway, it drags slowly and holds before it lifts, which scrolls by
     // the drag's length, under a third of the view.

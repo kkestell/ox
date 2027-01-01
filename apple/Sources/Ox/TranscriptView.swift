@@ -299,7 +299,8 @@ struct SessionContent: View {
             TranscriptView(
                 transcript: shown.transcript, awaiting: awaiting, acting: store.chat(shown.id).acting,
                 directory: store.listing?.sessions[shown.id]?.directory ?? "",
-                working: store.showsWorking(shown.id), covered: store.chatCovered, readEarlier: store.readEarlier)
+                working: store.showsWorking(shown.id), covered: store.chatCovered, found: store.found,
+                readEarlier: store.readEarlier)
                 .id(shown.id)
         } else {
             switch store.transcript {
@@ -487,6 +488,8 @@ struct TranscriptView: View {
     var working = false
     // covered is whether the user can't see the transcript for another view.
     var covered = false
+    // found is what a search led to, which the view scrolls to and highlights.
+    var found: Found? = nil
     // readEarlier asks for the rows before the transcript's first, while it
     // has any.
     var readEarlier: () -> Void = {}
@@ -500,9 +503,12 @@ struct TranscriptView: View {
     // expanded holds the ids of the tool and message rows
     // the user opened, which stay open while their rows are outside the window.
     @State private var expanded: Set<Row.ID> = []
+    // bottomShows is whether the bottom is in view.
+    @State private var bottomShows = true
 
     var body: some View {
         let rows = transcript.rows
+        let foundRow = found.flatMap(transcript.row)
         let start = window.start(of: rows.count)
         // steers are the messages the agent takes as soon as it can. The
         // composer lists the prompts queued for after the turn.
@@ -521,6 +527,7 @@ struct TranscriptView: View {
                         transcript: transcript, row: row, previous: i > 0 ? rows[i - 1] : nil,
                         directory: directory, awaiting: awaiting,
                         expanded: expanded.contains(row.id), setExpanded: { setExpanded(row.id, $0) })
+                        .environment(\.foundWords, row.id.position == foundRow?.position ? found?.words ?? [] : [])
                 }
                 if !steers.isEmpty || pending != nil {
                     VStack(alignment: .leading, spacing: 0) {
@@ -538,6 +545,8 @@ struct TranscriptView: View {
                     WorkingRow().padding(.top, 20)
                 }
             }
+            // So position can scroll to a row.
+            .scrollTargetLayout()
             .textSelection(.enabled)
             .padding(20)
             .frame(maxWidth: 800, alignment: .leading)
@@ -556,6 +565,8 @@ struct TranscriptView: View {
         .onChange(of: acting) { old, new in
             if !new.isSubset(of: old) { returnToBottom() }
         }
+        .task(id: foundRow) { if let foundRow { reveal(foundRow) } }
+        .onScrollGeometryChange(for: Bool.self, of: { bottomGap($0) <= 8 }) { bottomShows = $1 }
         .onChange(of: follow.holdsBottom) { _, holds in
             if holds { window.release(of: rows.count) } else { window.hold(of: rows.count) }
         }
@@ -593,7 +604,7 @@ struct TranscriptView: View {
             }
         }
         .overlay(alignment: .bottom) {
-            if follow.rests {
+            if follow.rests && !bottomShows {
                 Button(action: returnToBottom) {
                     Image(systemName: "arrow.down.circle.fill")
                         .font(.title)
@@ -624,6 +635,16 @@ struct TranscriptView: View {
     private func rested(at place: Follow.Place, of count: Int) {
         if place.upperHalf, window.start(of: count) == 0 { readEarlier() }
         window.ended(at: place, of: count)
+    }
+
+    // reveal scrolls to a row a search found, opened if it was closed, and holds
+    // the view there.
+    private func reveal(_ id: Row.ID) {
+        guard let index = transcript.rows.firstIndex(where: { $0.id == id }) else { return }
+        if case .received = transcript.rows[index].kind { expanded.insert(id) }
+        follow.sought()
+        window.reveal(index, of: transcript.rows.count)
+        position.scrollTo(id: id, anchor: .center)
     }
 
     // returnToBottom follows again and scrolls to the bottom edge.

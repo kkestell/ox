@@ -18,9 +18,37 @@ struct MarkdownView: View {
 struct LinkedText: View {
     let text: AttributedString
 
+    @Environment(\.foundWords) private var foundWords
+
     init(_ text: AttributedString) { self.text = text }
 
-    var body: some View { Text(webLinks(text)) }
+    var body: some View { Text(webLinks(text).highlighting(foundWords)) }
+}
+
+extension EnvironmentValues {
+    // foundWords are what a search found in the row, which it highlights.
+    @Entry var foundWords: [String] = []
+}
+
+extension AttributedString {
+    // highlighting is the text with words highlighted wherever they are in it.
+    func highlighting(_ words: [String]) -> AttributedString {
+        marking(words) {
+            $0.backgroundColor = Color(red: 1, green: 214 / 255, blue: 10 / 255)
+            $0.foregroundColor = .black
+        }
+    }
+
+    // marking is the text with mark made on words wherever they are in it.
+    func marking(_ words: [String], _ mark: (inout AttributeContainer) -> Void) -> AttributedString {
+        guard !words.isEmpty else { return self }
+        var (marked, marks) = (self, AttributeContainer())
+        mark(&marks)
+        for place in places(of: words, in: String(characters)) {
+            if let range = Range(place, in: marked) { marked[range].mergeAttributes(marks) }
+        }
+        return marked
+    }
 }
 
 struct BlockView: View {

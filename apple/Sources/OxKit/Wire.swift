@@ -705,6 +705,9 @@ public enum Request: Sendable, Equatable {
     case listSkills(directory: String)
     case readChosenModels(Purpose)
     case chooseModels(Purpose, [HarnessModel])
+    /// Finds what the user, the agents and their children said in the sessions no other started. Each
+    /// word is in the same message, in any order and case.
+    case search(String)
     case readPairing
     case unpairDevices
     case readSearchKey
@@ -799,6 +802,9 @@ private struct Line: Encodable {
             try open("choose_models")
             try set("purpose", purpose)
             try set("models", models)
+        case .search(let text):
+            try open("search")
+            try set("text", text)
         case .readPairing: try open("read_pairing")
         case .unpairDevices: try open("unpair_devices")
         case .readSearchKey: try open("read_search_key")
@@ -915,12 +921,27 @@ public struct RequestID: Hashable, Sendable {
     let value: Int
 }
 
+/// The newest message of a session's conversation to have the words of a search.
+public struct Passage: Sendable, Equatable, Decodable {
+    private let session: Int
+    /// The position of the message's entry.
+    public let position: Int
+    /// Whether the user wrote it.
+    public let user: Bool
+    /// The part of it around the words, on one line.
+    public let excerpt: String
+
+    public var sessionID: String { String(session) }
+}
+
 /// A response of `oxd`.
 public enum Response: Sendable, Equatable {
     case harnesses([HarnessInfo])
     case models([Model])
     case skills([Skill])
     case chosenModels([HarnessModel])
+    /// What a search found, at most one per session, the newest session's first.
+    case passages([Passage])
     case pairing(DevicePairing)
     /// Whether the user has a key for Brave Search.
     case searchKey(saved: Bool)
@@ -977,6 +998,7 @@ struct ResponseLine: Decodable {
             case "models": .models(try fields.get("models"))
             case "skills": .skills(try fields.get("skills"))
             case "harness_models": .chosenModels(try fields.get("models"))
+            case "passages": .passages(try fields.get("passages"))
             case "pairing": .pairing(DevicePairing(code: try fields.find("code")))
             case "search_key": .searchKey(saved: try fields.get("saved"))
             case "mcp_servers": .mcpServers(try fields.get("servers"))

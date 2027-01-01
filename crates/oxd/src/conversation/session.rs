@@ -107,6 +107,24 @@ pub(super) fn rows(items: &[Item], outputs: &Outputs, span: Span) -> Vec<Respons
     rows
 }
 
+/// What the user, the agent or another session says in `item`, and whether it is the user, if one
+/// does.
+pub(super) fn said(item: &Item) -> Option<(bool, &str)> {
+    match item {
+        Item::Message(Message { from, text, .. }) => match from {
+            Author::User => Some((true, text)),
+            Author::Session(_) => Some((false, text)),
+            Author::Ox | Author::Command { .. } | Author::Job { .. } => None,
+        },
+        Item::Text {
+            text,
+            thinking: false,
+            ..
+        } => Some((false, text)),
+        Item::Text { .. } | Item::Tool { .. } | Item::Outcome(_) => None,
+    }
+}
+
 /// The row that shows the messages `waiting` in a snapshot, if there are any.
 pub(super) fn untaken(waiting: &[Prompt]) -> Option<ResponseBody> {
     (!waiting.is_empty()).then(|| ResponseBody::Waiting {

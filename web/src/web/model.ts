@@ -5,14 +5,16 @@
 // from the route and the listing; what it sends is what the user sees, which
 // cannot change while it is on its way.
 
-import type {
-  AgentId,
-  Command,
-  Contents,
-  Result,
-  SessionEvent,
-  SessionId,
-  Snapshot,
+import {
+  type AgentId,
+  type Command,
+  type Contents,
+  pageEntries,
+  type Passage,
+  type Result,
+  type SessionEvent,
+  type SessionId,
+  type Snapshot,
 } from "./session";
 import { type Draft, folderName, sessionTitle, workspaceName } from "./groups";
 import {
@@ -31,6 +33,7 @@ import {
   picksOf,
 } from "./offer";
 import { type Panel, pathOf, type Route, routeOf } from "./route";
+import { type Found, type Search, wordsOf } from "./search";
 import {
   type Chosen,
   opened,
@@ -203,6 +206,13 @@ export type State = Layout &
     tabs: ReadonlyMap<SessionId, Tabs>;
     /** The folders open in each session's files, by absolute path. */
     openFolders: ReadonlyMap<SessionId, ReadonlySet<string>>;
+    /**
+     * What the user searches the sessions for, in place of the session list.
+     * It has text, except on a phone, which opens it first.
+     */
+    search: Search | null;
+    /** The entry the route's session opened at, from a search. */
+    found: Found | null;
     /** The session this page's connection watches, as last asked. */
     watching: SessionId | null;
     /** The approvals whose answers are on their way, by ID. */
@@ -249,6 +259,8 @@ export class Model {
   private surveying = "";
   /** Whether earlier entries of the watched session are on their way. */
   private extending = false;
+  /** Whether oxd is searching. */
+  private searching = false;
   /** How often the settings have opened. */
   private openings = 0;
   private readonly notices: Notices;
@@ -262,6 +274,8 @@ export class Model {
       onePane: host.onePane(),
       tabs: new Map(),
       openFolders: new Map(),
+      search: null,
+      found: null,
       watching: null,
       answering: new Set(),
       offers: new Map(),
@@ -320,6 +334,9 @@ export class Model {
       // What the last connection left unanswered.
       if (this.state.drafts.size > 0) this.askModels();
       this.settleDrafts();
+      const { search } = this.state;
+      if (search) this.set({ search: { ...search, answer: null } });
+      void this.findPassages();
     }
     if (message.type === "snapshot" || message.type === "workspaces") {
       const listed = new Set(message.workspaces.map(({ path }) => path));
@@ -359,6 +376,10 @@ export class Model {
    */
   private arrive(route: Route) {
     const left = this.state.route;
+    const { found } = this.state;
+    if (found && !(route.kind === "session" && route.id === found.session)) {
+      this.set({ found: null });
+    }
     if (pathOf(route) !== pathOf(left)) {
       this.set({ route });
       const draft = left.kind === "draft" && this.state.drafts.get(left.id);
@@ -398,6 +419,7 @@ export class Model {
     ) {
       void this.markRead(watched.id, watched.unread);
     }
+    void this.reachFound();
   }
 
   /**
@@ -441,18 +463,81 @@ export class Model {
    * Reads more of the watched session's transcript, before what the page has
    * of it, unless that is all, more is on its way or the link is down.
    */
-  async readEarlier() {
+  async readEarlier(count = pageEntries) {
     const { link, server } = this.state;
     const watched = server?.watched;
     const before = watched?.entries[0]?.id ?? 0;
     if (link !== "open" || !watched || before === 0 || this.extending) return;
     this.extending = true;
-    await this.run("Can’t Show Earlier Messages", {
+    const read = await this.run("Can’t Show Earlier Messages", {
       type: "session.readEarlier",
       session: watched.id,
       before,
+      count,
     });
     this.extending = false;
+    // Asked for once: where it can't be reached, the transcript shows its end.
+    if (read === undefined) this.set({ found: null });
+    await this.reachFound();
+  }
+
+  /** Reads back to the entry a search led to, and some before it. */
+  private async reachFound() {
+    const { found, server } = this.state;
+    const watched = server?.watched;
+    if (!found || watched?.id !== found.session) return;
+    const missing = (watched.entries[0]?.id ?? 0) - found.entry;
+    if (missing > 0) await this.readEarlier(missing + pageEntries);
+  }
+
+  // Search
+
+  /** Searches the sessions for `text`. None ends the search but on a phone. */
+  searchFor(text: string) {
+    if (text === "" && !this.state.onePane) {
+      this.endSearch();
+      return;
+    }
+    const answer = this.state.search?.answer ?? null;
+    this.set({ search: { text, answer } });
+    void this.findPassages();
+  }
+
+  endSearch() {
+    this.set({ search: null, found: null });
+  }
+
+  /** Shows `passage` in its session's transcript. */
+  openPassage({ session, entry }: Passage) {
+    const words = wordsOf(this.state.search?.text ?? "");
+    this.set({ found: { session, entry, words } });
+    this.navigate({ kind: "session", id: session });
+  }
+
+  /** Has oxd search for the latest text, one search at a time. */
+  private async findPassages() {
+    if (this.searching) return;
+    this.searching = true;
+    for (;;) {
+      const text = this.state.search?.text.trim();
+      if (!text || text === this.state.search?.answer?.text) break;
+      const answer = await this.passages(text);
+      const { search } = this.state;
+      if (search) this.set({ search: { ...search, answer } });
+    }
+    this.searching = false;
+  }
+
+  private async passages(text: string) {
+    try {
+      const { passages } = await this.request({
+        type: "sessions.search",
+        text,
+      });
+      return { text, passages, error: null };
+    } catch (error) {
+      return { text, passages: [], error: messageOf(error) };
+    }
   }
 
   /** Read the reply when Copy is chosen, since it can grow with the menu open. */

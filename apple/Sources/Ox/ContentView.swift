@@ -7,7 +7,9 @@ import SwiftUI
 struct ContentView: View {
     let store: Store
     @Binding var addition: WorkspaceAddition
-#if !os(macOS)
+#if os(macOS)
+    @State private var columns = NavigationSplitViewVisibility.automatic
+#else
     let computers: Computers
     let openSettings: () -> Void
     let addComputer: () -> Void
@@ -77,7 +79,7 @@ struct ContentView: View {
 
     @ViewBuilder private var navigation: some View {
 #if os(macOS)
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             sidebar
         } detail: {
             DetailView(store: store)
@@ -86,8 +88,13 @@ struct ContentView: View {
         NavigationSplitView(preferredCompactColumn: $preferredColumn) {
             sidebar
                 .toolbarTitleDisplayMode(.inline)
+                // A search has the whole screen.
+                .toolbar(store.search == nil ? .automatic : .hidden, for: .bottomBar)
                 .toolbar {
                     ToolbarItemGroup(placement: .topBarTrailing) {
+                        Button { store.searchFor("") } label: {
+                            Label("Search", systemImage: "magnifyingglass")
+                        }
                         Button(action: openSettings) {
                             Label("Settings", systemImage: "gearshape")
                         }
@@ -107,13 +114,19 @@ struct ContentView: View {
     }
 
     private var sidebar: some View {
+        sessionList
+            // The least that fits the Mac's toolbar over it.
+            .navigationSplitViewColumnWidth(min: 310, ideal: 310)
+    }
+
+    private var sessionList: some View {
+#if os(macOS)
         SidebarView(
-            store: store,
-            addWorkspace: { addWorkspace() },
-            openNewSession: openNewSession
-        )
-        // The least that fits the Mac's toolbar over it.
-        .navigationSplitViewColumnWidth(min: 310, ideal: 310)
+            store: store, addWorkspace: { addWorkspace() }, openNewSession: openNewSession,
+            showSidebar: { if columns == .detailOnly { columns = .all } })
+#else
+        SidebarView(store: store, addWorkspace: { addWorkspace() }, openNewSession: openNewSession)
+#endif
     }
 
     // addWorkspace opens the folder panel, or on iPhone the path prompt, for

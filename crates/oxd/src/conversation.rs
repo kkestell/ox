@@ -3,6 +3,7 @@ mod pending;
 mod run;
 mod session;
 mod store;
+mod words;
 
 pub(crate) use run::{Action, Sessions, search_path};
 

@@ -24,6 +24,12 @@ import type {
   Workspace,
 } from "../shared/oxd";
 
+/**
+ * How many of a transcript's entries to ask for at a time: a few screens of
+ * them, which even a slow link brings at once.
+ */
+export const pageEntries = 32;
+
 /** oxd's session ID in decimal. */
 export type SessionId = string;
 
@@ -59,6 +65,17 @@ export type Approval = {
   /** The file or directory the call would use. */
   path: string;
   input: Readonly<Record<string, unknown>>;
+};
+
+/** The newest message of a session's transcript to have the words of a search. */
+export type Passage = {
+  session: SessionId;
+  /** Its entry's ID. */
+  entry: number;
+  /** Whether the user wrote it. */
+  user: boolean;
+  /** The part of it around the words, on one line. */
+  excerpt: string;
 };
 
 /** What a session listing holds for each session. */
@@ -207,6 +224,11 @@ export type Command =
   | { type: "devices.pairing" }
   /** Disconnects every device and replaces the code. */
   | { type: "devices.unpair" }
+  /**
+   * Finds the transcripts of the sessions without a parent in which a message
+   * has every word of `text`.
+   */
+  | { type: "sessions.search"; text: string }
   /** Asks whether the user saved a key for Brave Search. */
   | { type: "search.key" }
   /** Replaces it, once a search with it works. */
@@ -242,11 +264,16 @@ export type Command =
    */
   | { type: "session.watch"; session: SessionId | null }
   /**
-   * Reads more of the watched session's entries, those before the one with the
-   * ID `before`. They come in a `session.earlier`, unless the watch ends
-   * first, with its connection or for another.
+   * Reads more of the watched session's entries, up to `count` before the one
+   * with the ID `before`. They come in a `session.earlier`, unless the watch
+   * ends first, with its connection or for another.
    */
-  | { type: "session.readEarlier"; session: SessionId; before: number }
+  | {
+      type: "session.readEarlier";
+      session: SessionId;
+      before: number;
+      count: number;
+    }
   /**
    * Sends a prompt: it starts a turn, starting the session's process first if
    * it has none, or steers the turn running, unless it is `queued` for a turn
@@ -319,6 +346,8 @@ type Values = {
   /** Null if oxd has no port for devices. */
   "devices.pairing": { code: string | null };
   "devices.unpair": { code: string | null };
+  /** At most one per session, the newest session's first. */
+  "sessions.search": { passages: readonly Passage[] };
   "search.key": { saved: boolean };
   "search.saveKey": { saved: boolean };
   "search.removeKey": { saved: boolean };

@@ -5,18 +5,84 @@ import SwiftUI
 // segmented control in the toolbar switches between: only the active ones,
 // every workspace's by name, and the archived ones by workspace.
 // Active and Workspaces list each workspace's drafts above its sessions.
-// Each workspace, draft, and session has a menu of actions.
+// Each workspace, draft, and session has a menu of actions. While the user
+// searches, it lists what the search finds instead.
 struct SidebarView: View {
     let store: Store
     let addWorkspace: () -> Void
     let openNewSession: (String) -> Void
     // barHeight is how much of the screen's top is over the iPhone's list.
     @State private var barHeight: CGFloat = 0
+#if os(macOS)
+    let showSidebar: () -> Void
+    @FocusState private var searchFocused: Bool
+#endif
 
     var body: some View {
+        list
+            .listStyle(.sidebar)
+            // The list starts 8 points below the toolbar. A Mac list takes its top
+            // inset from the safe area and ignores content margins.
+#if os(macOS)
+            .safeAreaPadding(.top, 8)
+#else
+            .contentMargins(.top, 8, for: .scrollContent)
+            // The rows bring their own insets.
+            .contentMargins(.horizontal, 0, for: .scrollContent)
+#endif
+            .environment(\.defaultMinListRowHeight, rowHeight)
+            // The sidebar is one color from the window's top edge down, under the
+            // toolbar too.
+            .scrollContentBackground(.hidden)
+            .background(AdaptiveColor.sidebar, ignoresSafeAreaEdges: .all)
+            .task(id: store.directories) { await store.survey(store.directories) }
+#if os(macOS)
+            .toolbar {
+                ToolbarItem { sectionPicker }
+                ToolbarItem {
+                    Button(action: addWorkspace) { Label("Add Workspace", systemImage: "folder.badge.plus") }
+                        .help("Add Workspace")
+                        .disabled(!store.canAddWorkspace)
+                }
+            }
+            .searchable(text: searchText, placement: .sidebar, prompt: "Search")
+            .searchFocused($searchFocused)
+            .onSubmit(of: .search) {
+                let results = store.searchResults
+                if let first = results.titles.first ?? results.conversations.first { store.open(result: first.id) }
+            }
+            .focusedSceneValue(\.searchSessions, SearchAction {
+                showSidebar()
+                searchFocused = true
+            })
+#endif
+    }
+
+#if os(macOS)
+    // searchText is the search field's, which ends the search once cleared.
+    private var searchText: Binding<String> {
+        Binding(
+            get: { store.search?.text ?? "" },
+            set: { if $0.isEmpty { store.endSearch() } else { store.searchFor($0) } })
+    }
+#endif
+
+    @ViewBuilder private var list: some View {
+        if store.search == nil {
+            sessions
+        } else {
+#if os(macOS)
+            SearchResultsView(store: store)
+#else
+            SearchPage(store: store)
+#endif
+        }
+    }
+
+    private var sessions: some View {
         let groups = store.shownGroups
         let selected = store.selectedRow
-        List(selection: Binding(get: { store.selectedRow }, set: { store.select(row: $0) })) {
+        return List(selection: Binding(get: { store.selectedRow }, set: { store.select(row: $0) })) {
             ForEach(groups, id: \.id) { group in
                 groupHeading(group)
                     .padding(.top, 6)
@@ -24,41 +90,16 @@ struct SidebarView: View {
                 groupRows(group, selected: selected)
             }
         }
-        .listStyle(.sidebar)
-        .task(id: store.directories) { await store.survey(store.directories) }
-        .toolbar {
-#if os(macOS)
-            ToolbarItem { sectionPicker }
-            ToolbarItem {
-                Button(action: addWorkspace) { Label("Add Workspace", systemImage: "folder.badge.plus") }
-                    .help("Add Workspace")
-                    .disabled(!store.canAddWorkspace)
-            }
-#else
-            ToolbarItem(placement: .principal) { sectionPicker }
-#endif
-        }
         .overlay {
             if groups.isEmpty, let empty = emptySection {
                 Text(empty).foregroundStyle(.secondary)
             }
         }
-        // The list starts 8 points below the toolbar. A Mac list takes its top
-        // inset from the safe area and ignores content margins.
-#if os(macOS)
-        .safeAreaPadding(.top, 8)
-#else
-        .contentMargins(.top, 8, for: .scrollContent)
-        // The rows bring their own insets.
-        .contentMargins(.horizontal, 0, for: .scrollContent)
+#if os(iOS)
+        .toolbar { ToolbarItem(placement: .principal) { sectionPicker } }
         .onScrollGeometryChange(for: CGFloat.self, of: \.contentInsets.top) { barHeight = $1 }
         .modifier(StartsAtTop(store: store, first: groups.first?.id))
 #endif
-        .environment(\.defaultMinListRowHeight, rowHeight)
-        // The sidebar is one color from the window's top edge down, under the
-        // toolbar too.
-        .scrollContentBackground(.hidden)
-        .background(AdaptiveColor.sidebar, ignoresSafeAreaEdges: .all)
 #if os(macOS)
         .contextMenu(forSelectionType: SidebarRow.self) { rows in
             if rows.count == 1, let item = rows.first?.item {
@@ -87,18 +128,29 @@ struct SidebarView: View {
         }
     }
 
-    // sectionPicker switches the section the list shows.
+    // sectionPicker switches the section the list shows, which is none of them
+    // during a search.
     private var sectionPicker: some View {
-        Picker("Section", selection: Binding(get: { store.section }, set: { store.section = $0 })) {
+        Picker("Section", selection: shownSection) {
             ForEach(SidebarSection.allCases, id: \.self) { section in
                 Label(section.title, systemImage: section.systemImage)
                     .labelStyle(.iconOnly)
                     .help(section.title)
-                    .tag(section)
+                    .tag(Optional(section))
             }
         }
         .pickerStyle(.segmented)
         .labelsHidden()
+    }
+
+    private var shownSection: Binding<SidebarSection?> {
+        Binding(
+            get: { store.search == nil ? store.section : nil },
+            set: {
+                guard let section = $0 else { return }
+                store.section = section
+                store.endSearch()
+            })
     }
 
     private func toggle(_ key: SidebarGroup) {
@@ -432,20 +484,20 @@ struct SidebarSessionRow: View {
 // The sizes of the web app's sidebar. On iPhone, text and icons
 // follow the user's text size.
 #if os(macOS)
-private let rowHeight: CGFloat = 32
+let rowHeight: CGFloat = 32
 // A Mac list insets its rows 16 points itself.
-private let rowInset: CGFloat = 0
-private let leadWidth: CGFloat = 18
-private let rowFont = Font.body
-private let headingFont = Font.subheadline
-private let iconFont = Font.body
+let rowInset: CGFloat = 0
+let leadWidth: CGFloat = 18
+let rowFont = Font.body
+let headingFont = Font.subheadline
+let iconFont = Font.body
 #else
-private let rowHeight: CGFloat = 44
-private let rowInset: CGFloat = 16
-private let leadWidth: CGFloat = 22
-private let rowFont = Font.callout
-private let headingFont = Font.footnote
-private let iconFont = Font.subheadline
+let rowHeight: CGFloat = 44
+let rowInset: CGFloat = 16
+let leadWidth: CGFloat = 22
+let rowFont = Font.callout
+let headingFont = Font.footnote
+let iconFont = Font.subheadline
 #endif
 
 // childIndent steps each child session in from its parent.
@@ -554,7 +606,7 @@ private struct FamilyLine: View {
 // StatusDot is a session row's lead: a dot colored for what its agent does,
 // or for a call that waits for approval, and hollow while no agent holds the
 // session open.
-private struct StatusDot: View {
+struct StatusDot: View {
     let session: Session
 
     var body: some View {

@@ -123,6 +123,12 @@ public struct Follow: Sendable, Equatable {
         if state == .following || state == .displaced { state = .held }
     }
 
+    // sought records a scroll to a row above the bottom, which the view rests
+    // at.
+    public mutating func sought() {
+        state = .away
+    }
+
     // keyboardShown records the iPhone keyboard rising, and returns whether
     // the view scrolls to its bottom. As the keyboard rises, the view moves
     // back toward the top by the keyboard's height, which displaces it with

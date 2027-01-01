@@ -463,6 +463,15 @@ async function captureStates(tab: Page, root: string, capture: Capture) {
     "36-skills",
     option("/review").and(tab.locator("[data-active=true]")),
   );
+  await prompt.fill("");
+
+  await prompt.press("ControlOrMeta+k");
+  await tab.keyboard.type("check");
+  const said = sidebar.getByRole("region", { name: "Conversations" });
+  await said.getByRole("button", { name: title }).click();
+  await capture("47-search", transcript.getByText("Build checks"));
+  await sidebar.getByRole("textbox", { name: "Search sessions" }).fill("zebra");
+  await capture("48-search-empty", sidebar.getByText("No Results"));
 }
 
 /**

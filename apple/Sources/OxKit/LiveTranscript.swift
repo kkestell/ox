@@ -46,6 +46,14 @@ public final class LiveTranscript {
     /// The position of the first entry.
     var first: Int { conversation.entries.first?.position ?? 0 }
 
+    /// The row of what a search found, once its entry is here: the first with one of the words, or else
+    /// the entry's first.
+    public func row(of found: Found) -> Row.ID? {
+        guard first <= found.position else { return nil }
+        let entry = rows.drop { $0.id.position < found.position }.prefix { $0.id.position == found.position }
+        return (entry.first { $0.kind.has(found.words) } ?? entry.first)?.id
+    }
+
     /// The whole reply so far, even for a row that closed while it was streaming.
     public func replyMarkdown(for row: Row.ID) -> String? {
         let index = row.position - first

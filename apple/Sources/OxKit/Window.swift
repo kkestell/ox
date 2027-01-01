@@ -57,6 +57,13 @@ public struct Window: Sendable, Equatable {
         if held == nil { held = start(of: count) }
     }
 
+    // reveal records the view leaving its bottom for the row at index, of count
+    // rows, and lays that row out with some before it.
+    public mutating func reveal(_ index: Int, of count: Int) {
+        held = min(start(of: count), max(0, index - minimum))
+        extending = false
+    }
+
     // release records the view following its bottom again.
     public mutating func release(of count: Int) {
         if case .filling(_, let capacity) = following {

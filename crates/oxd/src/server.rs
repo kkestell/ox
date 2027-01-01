@@ -254,6 +254,19 @@ fn save_search_key(
     })
 }
 
+/// Answer request `id` with where `text` was said, which delays no other request.
+fn search(
+    client: &Arc<Client>,
+    streams: Option<&Streams>,
+    id: u64,
+    text: String,
+) -> io::Result<Outcome> {
+    later(client, streams, id, move |sessions| {
+        let passages = sessions.search(&text)?;
+        Ok(ResponseBody::Passages { passages })
+    })
+}
+
 /// Answer request `id` about the user's MCP servers, which delays no other request while one is
 /// checked.
 fn mcp_servers(
@@ -448,6 +461,7 @@ fn carry_out(
             setting,
             value,
         } => act(session, Action::Configure(setting, value)),
+        RequestBody::Search { text } => return search(client, open, id, text),
         RequestBody::StartSession(request) => return start(client, open, id, request),
         RequestBody::Send {
             session,

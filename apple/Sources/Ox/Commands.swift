@@ -2,13 +2,14 @@
 import OxKit
 import SwiftUI
 
-// OxCommands are New Session, Add Workspace and Close in the File menu, the
-// commands of tabs in the Window menu, and the Session menu: the actions of the
-// selected session or new-session draft, each enabled by the rule its button
-// uses in the store.
+// OxCommands are New Session, Add Workspace and Close in the File menu, Search
+// Sessions in the Edit menu, the commands of tabs in the Window menu, and the
+// Session menu: the actions of the selected session or new-session draft, each
+// enabled by the rule its button uses in the store.
 struct OxCommands: Commands {
     let store: Store
     let addWorkspace: () -> Void
+    @FocusedValue(\.searchSessions) private var searchSessions
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -37,6 +38,11 @@ struct OxCommands: Commands {
             }
             .disabled(!store.frontmost || (store.panes.activePane?.tabs.count ?? 0) < 2)
             Divider()
+        }
+        CommandGroup(after: .textEditing) {
+            Button("Search Sessions") { searchSessions?() }
+                .keyboardShortcut("k", modifiers: .command)
+                .disabled(searchSessions == nil)
         }
         CommandMenu("Session") {
             let id = store.selection?.chat

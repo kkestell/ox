@@ -3,7 +3,14 @@
 // oxd's requests.
 
 import type { ConnectionEvents, Socket } from "./model";
-import type { Agent, Approval, Command, Result, SessionId } from "./session";
+import {
+  type Agent,
+  type Approval,
+  type Command,
+  pageEntries,
+  type Result,
+  type SessionId,
+} from "./session";
 import { callKey, type Entry } from "./entries";
 import { approvalOf, entryOf, summaryOf } from "./translate";
 import {
@@ -19,12 +26,6 @@ import {
 
 const firstRetryMs = 500;
 const lastRetryMs = 5000;
-
-/**
- * How many of a conversation's items to ask for at a time: a few screens of
- * them, which even a slow link brings at once.
- */
-const pageItems = 32;
 
 type Pending<T> = {
   resolve: (value: T) => void;
@@ -208,6 +209,18 @@ export class Connection implements Socket {
         if (reply.type !== "pairing") throw new Error(reply.type);
         return { code: reply.code };
       }
+      case "sessions.search": {
+        const { text } = command;
+        const reply = await this.request({ type: "search", text });
+        if (reply.type !== "passages") throw new Error(reply.type);
+        return {
+          passages: reply.passages.map(({ session, position, ...rest }) => ({
+            session: String(session),
+            entry: position,
+            ...rest,
+          })),
+        };
+      }
       case "search.key":
         return this.searchKey({ type: "read_search_key" });
       case "search.saveKey":
@@ -254,7 +267,7 @@ export class Connection implements Socket {
       case "session.watch":
         return this.openConversation(command.session);
       case "session.readEarlier":
-        return this.readEarlier(command.session, command.before);
+        return this.readEarlier(command.session, command.before, command.count);
       case "session.prompt": {
         const session = Number(command.session);
         const { text, images, queued } = command;
@@ -362,7 +375,7 @@ export class Connection implements Socket {
       const id = this.post({
         type: "open_conversation",
         session: Number(session),
-        span: { newest: pageItems },
+        span: { newest: pageEntries },
       });
       const history = {
         entries: [],
@@ -374,14 +387,14 @@ export class Connection implements Socket {
     });
   }
 
-  private async readEarlier(session: SessionId, before: number) {
+  private async readEarlier(session: SessionId, before: number, count: number) {
     const { watch } = this;
     if (watch?.session !== session) return null;
     return new Promise<null>((resolve, reject) => {
       const id = this.post({
         type: "open_conversation",
         session: Number(session),
-        span: { earlier: { before, count: pageItems } },
+        span: { earlier: { before, count } },
       });
       const rows = { entries: [], outputs: new Map() };
       watch.earlier = { id, ...rows, resolve, reject };
@@ -621,6 +634,7 @@ export class Connection implements Socket {
       case "skills":
       case "harness_models":
       case "pairing":
+      case "passages":
       case "search_key":
       case "mcp_servers":
       case "image":

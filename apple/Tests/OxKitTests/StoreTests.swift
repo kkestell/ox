@@ -424,6 +424,45 @@ private final class ShownFiles {
         try await h.next("read_pairing")
     }
 
+    @Test func aSearchAsksForTheLatestTextOnceTheLastIsAnswered() async throws {
+        let h = try Harness()
+        try await h.connect()
+        for text in ["f", "fo", "found "] { h.store.searchFor(text) }
+        let first = try await h.next("search")
+        #expect(first.fields["text"] as? String == "f")
+        try await h.peer.write(answer(first.id, "passages", ["passages": [Any]()]))
+        let second = try await h.next("search")
+        #expect(second.fields["text"] as? String == "found")
+        #expect(!h.store.search!.isAnswered)
+        try await h.peer.write(refuse(second.id, "No."))
+        try await waitUntil { h.store.search?.failure == "No." }
+        h.store.endSearch()
+        #expect(h.store.search == nil)
+    }
+
+    @Test func aPassageReadsItsSessionBackToTheEntryUntilTheUserLeavesIt() async throws {
+        let h = try Harness()
+        try await h.connect()
+        h.store.searchFor("found")
+        let passage: [String: Any] = ["session": 1, "position": 40, "user": false, "excerpt": "Found."]
+        try await h.peer.write(answer(try await h.next("search").id, "passages", ["passages": [passage]]))
+        try await waitUntil { h.store.search?.isAnswered == true }
+        let result = try #require(h.store.searchResults.conversations.first)
+        h.store.open(result: result.id)
+        #expect(h.store.openResult == result.id)
+        try await h.converse("1", [said("End.")], first: 300)
+        let page = try await h.next("open_conversation")
+        #expect(page.fields["span"] as? [String: [String: Int]] == ["earlier": ["before": 300, "count": 360]])
+        let items = (0..<300).map { answer(page.id, "item", item($0, said($0 == 40 ? "Found." : "Other."))) }
+        try await h.peer.write(items + [answer(page.id, "snapshot_end")])
+        let found = Found(session: "1", position: 40, words: ["found"])
+        try await waitUntil { h.live?.row(of: found) == Row.ID(position: 40, part: 0) }
+        #expect(h.store.found == found)
+        h.store.select("2")
+        #expect(h.store.found == nil)
+        #expect(h.store.search != nil)
+    }
+
     @Test func leavingASessionDropsItsPage() async throws {
         let h = try Harness()
         try await h.connect()

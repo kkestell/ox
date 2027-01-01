@@ -69,6 +69,8 @@ private enum Pending: Equatable {
     case pairing
     case searchKey
     case mcpServers
+    // passages is the search for a text.
+    case passages(String)
     // chat is the session's send, configuration, or Stop.
     case chat(String)
     // followUp is the session's follow-up edit or removal.
@@ -233,6 +235,11 @@ public final class Store {
     public private(set) var mcpServers = McpServers()
     // section is the part of the session list the sidebar shows.
     public var section: SidebarSection = .workspaces
+    // search is the user's search of the sessions, which shows in place of the
+    // list.
+    public private(set) var search: Search?
+    // found is the entry of the selected session that the search led to.
+    public private(set) var found: Found?
     // sidebarTop is the ID of the row at the top of the iPhone's sidebar, where
     // it starts when it shows again after another computer's.
     @ObservationIgnored public var sidebarTop: (any Hashable)?
@@ -445,6 +452,8 @@ public final class Store {
         askTicked()
         watch = Watch(id: connection.send(.watchSessions))
         repositoryWatch = connection.send(.watchRepositories)
+        search?.answer = nil
+        askPassages()
         for (id, image) in images where image.load == .loading { ask(.readImage(id), for: .image(id)) }
         if let selectedSession { open(selectedSession, previous: transcript.shown?.transcript) }
     }
@@ -486,6 +495,7 @@ public final class Store {
         case .pairing: settlePairing(outcome)
         case .searchKey: settleSearchKey(outcome)
         case .mcpServers: settleMcpServers(outcome)
+        case .passages(let text): settlePassages(text, outcome)
         case .chat(let id): settleChat(id, outcome)
         case .followUp(let id): settleFollowUp(id, outcome)
         case .aside(let title): settleAside(title, outcome)
@@ -544,6 +554,7 @@ public final class Store {
         }
         opening = nil
         earlier = nil
+        found = nil
         transcript = .none
         if let selectedSession {
             open(selectedSession)
@@ -565,10 +576,18 @@ public final class Store {
 
     // readEarlier reads the page before the shown transcript, unless that is
     // all of it or a page is on its way.
-    public func readEarlier() {
+    public func readEarlier() { readEarlier(pageEntries) }
+
+    private func readEarlier(_ count: Int) {
         guard case .live(let id, let live) = transcript, live.hasEarlier, earlier == nil, let connection else { return }
-        let span = Span.earlier(before: live.first, count: pageEntries)
+        let span = Span.earlier(before: live.first, count: count)
         earlier = Opening(id: connection.send(.openConversation(session: id, span)))
+    }
+
+    // reachFound reads back to the entry a search led to, and some before it.
+    private func reachFound() {
+        guard let found, case .live(_, let live) = transcript, live.first > found.position else { return }
+        readEarlier(live.first - found.position + pageEntries)
     }
 
     // isLoadingConversation is whether the selected session's conversation or
@@ -591,6 +610,7 @@ public final class Store {
             transcript = .live(id, live)
             reconcile(id, live)
             markSeen()
+            reachFound()
         case .failure(let message): transcript = .failed(id, message)
         default: opening!.arriving!.add(response)
         }
@@ -602,6 +622,7 @@ public final class Store {
         case .snapshotEnd:
             if case .live(_, let live) = transcript { live.prepend(earlier!.arriving!) }
             earlier = nil
+            reachFound()
         case .failure(let message):
             logger.error("read earlier entries: \(message, privacy: .public)")
             earlier = nil
@@ -618,6 +639,54 @@ public final class Store {
         chat.answering = chat.answering.filter { held.contains($0.key) }
         if chat != chats[id] { chats[id] = chat }
         reconcileFollowUpWork(id)
+    }
+
+    // searchFor searches the sessions for text, which can be empty.
+    public func searchFor(_ text: String) {
+        search = Search(text: text, answer: search?.answer)
+        askPassages()
+    }
+
+    public func endSearch() {
+        search = nil
+        found = nil
+    }
+
+    // askPassages has oxd search for the latest text, one search at a time.
+    private func askPassages() {
+        guard let search, !search.query.isEmpty, !search.isAnswered else { return }
+        let asked = requests.values.contains { if case .passages = $0 { true } else { false } }
+        if !asked { ask(.search(search.query), for: .passages(search.query)) }
+    }
+
+    private func settlePassages(_ text: String, _ outcome: Outcome) {
+        switch outcome {
+        case .reply(.passages(let passages)): search?.answer = (text, .value(passages))
+        case .reply(.failure(let message)): search?.answer = (text, .failed(message))
+        default: return
+        }
+        askPassages()
+    }
+
+    // searchResults are what the search finds.
+    public var searchResults: SearchResults {
+        search.map { OxKit.searchResults($0, in: sessionGroups, labels: draftLabels) } ?? SearchResults()
+    }
+
+    // openResult is the search result the user opened last, while it shows.
+    public var openResult: SearchResult.ID? {
+        selection.map { SearchResult.ID(item: $0, position: found?.position) }
+    }
+
+    // open(result) shows a search result: a passage where it was said, and a
+    // session found for its title, or a draft, as the list does. None leaves
+    // the session, as on iPhone.
+    public func open(result: SearchResult.ID?) {
+        select(item: result?.item)
+        found = result?.position.flatMap { position in
+            selectedSession.map { Found(session: $0, position: position, words: search?.words ?? []) }
+        }
+        reachFound()
     }
 
     // select(row) selects what a sidebar row stands for, and that row.

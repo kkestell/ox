@@ -32,6 +32,17 @@ private let grown = Follow.Place(gap: 7800, top: 1200, height: 9700)
         #expect(window.start(of: 100) == 76)
     }
 
+    @Test func aRevealedRowIsLaidOutWithSomeBeforeItUntilTheViewFollows() {
+        var window = Window(minimum: 12)
+        window.reveal(500, of: 1000)
+        window.hold(of: 1000)
+        #expect(window.start(of: 1001) == 488)
+        window.reveal(995, of: 1001)
+        #expect(window.start(of: 1001) == 488)
+        window.release(of: 1001)
+        #expect(window.start(of: 1001) == 989)
+    }
+
     @Test func anUnderfilledWindowKeepsItsFirstRowUntilItHasRoomToScroll() {
         for minimum in [12, Window.step] {
             var window = Window(minimum: minimum)

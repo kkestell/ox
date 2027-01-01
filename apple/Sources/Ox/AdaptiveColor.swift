@@ -15,6 +15,9 @@ struct AdaptiveColor: ShapeStyle {
     static let secondary = AdaptiveColor(light: Color(white: 115 / 255), dark: Color(white: 161 / 255))
     // heading is a workspace's name, over the sessions in it.
     static let heading = AdaptiveColor(light: Color(white: 138 / 255), dark: Color(white: 125 / 255))
+    // searchMatch is a word searched for, in an iPhone's result.
+    static let searchMatch = AdaptiveColor(
+        light: Color(red: 154 / 255, green: 107 / 255, blue: 0), dark: Color(red: 1, green: 214 / 255, blue: 10 / 255))
     static let guide = AdaptiveColor(light: Color(white: 213 / 255), dark: Color(white: 62 / 255))
     static let accent = AdaptiveColor(
         light: Color(red: 0, green: 122 / 255, blue: 1), dark: Color(red: 10 / 255, green: 132 / 255, blue: 1))

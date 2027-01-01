@@ -140,6 +140,17 @@ export type Workspace = {
   name: string | null;
 };
 
+/** The newest message of a session's conversation to have the words of a search. */
+export type Passage = {
+  session: number;
+  /** The position of the message's item. */
+  position: number;
+  /** Whether the user wrote it. */
+  user: boolean;
+  /** The part of it around the words, on one line. */
+  excerpt: string;
+};
+
 export type SessionInfo = {
   id: number;
   /** The session that started it, if one did. */
@@ -406,6 +417,12 @@ export type RequestBody =
     }
   | { type: "read_pairing" }
   | { type: "unpair_devices" }
+  /**
+   * Finds what the user, the agents and their children said in the sessions no
+   * other started. Each word of `text` is in the same message, in any order
+   * and case.
+   */
+  | { type: "search"; text: string }
   /** Asks whether the user saved a key for Brave Search. */
   | { type: "read_search_key" }
   /** Replaces it, once a search with it works. */
@@ -509,6 +526,8 @@ export type Response = { id: number } & (
   | { type: "harness_models"; models: HarnessModel[] }
   /** The code for a device to read; null if oxd has no port for devices. */
   | { type: "pairing"; code: string | null }
+  /** At most one per session, the newest session's first. */
+  | { type: "passages"; passages: readonly Passage[] }
   /** Whether the user has a key for Brave Search. */
   | { type: "search_key"; saved: boolean }
   /** The user's MCP servers, by name. */

@@ -54,6 +54,16 @@ class OxUITestCase: XCTestCase {
     // showSidebar does nothing: the sidebar always shows beside the session.
     func showSidebar() {}
 
+    // search searches the sessions for text.
+    func search(_ text: String) {
+        app.typeKey("k", modifierFlags: .command)
+        app.searchFields.firstMatch.typeText(text)
+    }
+
+    func closeSearch() {
+        app.searchFields.firstMatch.typeKey(.escape, modifierFlags: [])
+    }
+
     // scrollTranscript scrolls the transcript up, 600 points partway and
     // 3000 otherwise.
     func scrollTranscript(partway: Bool = false) {

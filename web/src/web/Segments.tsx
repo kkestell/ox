@@ -19,7 +19,8 @@ export function Segments<T extends string>({
 }: {
   label: string;
   segments: readonly Segment<T>[];
-  value: T;
+  /** Null while none of them shows. */
+  value: T | null;
   onChange: (value: T) => void;
   className?: string | undefined;
 }) {

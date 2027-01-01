@@ -9,12 +9,14 @@ import {
   LoaderCircle,
   MessagesSquare,
   PanelLeft,
+  Search,
   SearchX,
   Settings,
   TriangleAlert,
   Zap,
 } from "lucide-react";
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { SessionId } from "./session";
 import styles from "./App.module.css";
 import { Button, HeaderButtons, IconButton } from "./Button";
@@ -40,6 +42,12 @@ import { ResizeHandle } from "./ResizeHandle";
 import { type Panel, panels as panelOrder } from "./route";
 import { Segments } from "./Segments";
 import { useSessionActions } from "./sessionActions";
+import {
+  onSearchKey,
+  SearchField,
+  SearchResults,
+  useSearchKey,
+} from "./SessionSearch";
 import { SettingsDialog } from "./SettingsDialog";
 import { Sidebar } from "./Sidebar";
 import { type State, store, usePlace, useStore } from "./store";
@@ -370,6 +378,10 @@ export function App() {
   );
   const panel = page ?? beside;
   const [section, setSection] = useState<Section>("workspaces");
+  const phone = useStore((state) => state.onePane);
+  const searching = useStore((state) => state.search !== null);
+  const searchField = useRef<HTMLInputElement>(null);
+  useSearchKey(searchField);
   const sidebarId = useId();
   const panelId = useId();
   useEffect(() => {
@@ -397,31 +409,50 @@ export function App() {
         hidden={!shown}
         className={styles.sidebar}
         style={{ width: width ?? undefined }}
+        onKeyDown={searching ? onSearchKey : undefined}
       >
-        <header className={styles.sidebarHeader}>
-          <Segments
-            label="Section"
-            segments={sections}
-            value={section}
-            onChange={setSection}
-            className={styles.sections}
-          />
-          <HeaderButtons>
-            <IconButton
-              icon={Settings}
-              label="Settings"
-              disabled={link !== "open"}
-              onClick={() => store.showSettings()}
+        {!(phone && searching) && (
+          <header className={styles.sidebarHeader}>
+            <Segments
+              label="Section"
+              segments={sections}
+              value={searching ? null : section}
+              onChange={(section) => {
+                setSection(section);
+                store.endSearch();
+              }}
+              className={styles.sections}
             />
-            <IconButton
-              icon={FolderPlus}
-              label="Add Workspace"
-              onClick={() => store.showAddWorkspace()}
-            />
-          </HeaderButtons>
-        </header>
+            <HeaderButtons>
+              {phone && (
+                <IconButton
+                  icon={Search}
+                  label="Search"
+                  onClick={() => {
+                    // An iPhone shows its keyboard only for a field focused
+                    // during the tap.
+                    flushSync(() => store.searchFor(""));
+                    searchField.current?.focus();
+                  }}
+                />
+              )}
+              <IconButton
+                icon={Settings}
+                label="Settings"
+                disabled={link !== "open"}
+                onClick={() => store.showSettings()}
+              />
+              <IconButton
+                icon={FolderPlus}
+                label="Add Workspace"
+                onClick={() => store.showAddWorkspace()}
+              />
+            </HeaderButtons>
+          </header>
+        )}
+        {(!phone || searching) && <SearchField ref={searchField} />}
         <nav aria-label="Sessions" className={styles.sessions}>
-          <Sidebar section={section} />
+          {searching ? <SearchResults /> : <Sidebar section={section} />}
         </nav>
       </aside>
       {shown && (

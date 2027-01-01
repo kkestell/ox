@@ -33,6 +33,21 @@ close the browser without stopping the work.
   how many. Their transcripts, images and agents' saved conversations go. The
   workspace and its files stay.
 
+## Search
+
+- Search the sessions from the field over the sidebar's list, or on a phone from
+  the button over it. Command-K goes to the field, or Control-K in a browser off
+  the Mac.
+  - It finds titles, archived sessions' and drafts' too, and what you, the agents
+    and their children said. A result has every word you type, in any order and
+    case. It leaves out thinking, tool calls, and what was said in a child's own
+    session.
+  - Titles come first, then conversations, newest session first. A session shows
+    once, with its workspace, and a conversation with the newest message that
+    matches.
+- Open a conversation at that message, with the words highlighted. The results
+  stay until you clear the field or choose a section.
+
 ## Unread sessions and notifications
 
 - A session is unread once a turn of yours ends, until you see it in a focused

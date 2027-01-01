@@ -619,6 +619,19 @@ pub enum Span {
     },
 }
 
+/// The newest message of a session's conversation to have the words of a `Search`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Passage {
+    /// Session ID.
+    pub session: i64,
+    /// The position of the message's item.
+    pub position: usize,
+    /// Whether the user wrote it.
+    pub user: bool,
+    /// The part of it around the words, on one line.
+    pub excerpt: String,
+}
+
 /// Operations accepted by `oxd`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -685,6 +698,12 @@ pub enum RequestBody {
         session: i64,
         /// Which items.
         span: Span,
+    },
+    /// Find what the user, the agents and their children said in the sessions no other started,
+    /// archived or not. Other requests don't wait for the answer.
+    Search {
+        /// Words, each of which the same message has, in any order and case. None finds nothing.
+        text: String,
     },
     /// Create a session in a trusted directory once its agent runs on `settings`, and give the
     /// agent its first prompt. If the agent doesn't start or apply them all, there is no session.
@@ -1092,6 +1111,11 @@ pub enum ResponseBody {
         /// The differences.
         diff: Diff,
     },
+    /// What a `Search` found.
+    Passages {
+        /// At most one per session, the newest session's first.
+        passages: Vec<Passage>,
+    },
     /// A new session was created.
     SessionStarted {
         /// Session ID.
@@ -1208,6 +1232,28 @@ mod tests {
                 workspaces: vec![workspace],
             },
             r#"{"type":"workspaces","workspaces":[{"path":"/tmp","name":"Scratch"}]}"#,
+        );
+    }
+
+    #[test]
+    fn a_search_has_its_wire_form() {
+        wire(
+            &RequestBody::Search {
+                text: "<text>".into(),
+            },
+            r#"{"type":"search","text":"<text>"}"#,
+        );
+        let passage = Passage {
+            session: 7,
+            position: 2,
+            user: true,
+            excerpt: "<excerpt>".into(),
+        };
+        wire(
+            &ResponseBody::Passages {
+                passages: vec![passage],
+            },
+            r#"{"type":"passages","passages":[{"session":7,"position":2,"user":true,"excerpt":"<excerpt>"}]}"#,
         );
     }
 

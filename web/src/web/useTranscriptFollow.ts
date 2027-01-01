@@ -28,6 +28,13 @@ export function useTranscriptFollow(onNearStart: () => void) {
   const [show, setShow] = useState(false);
   const disclosed = useCallback(() => apply.current?.("disclosure"), []);
   const jump = useCallback(() => apply.current?.("jump"), []);
+  const reveal = useCallback((part: Element | Range) => {
+    const box = viewport.current;
+    if (!box) return;
+    const { top, height } = part.getBoundingClientRect();
+    const above = Math.max(0, (box.clientHeight - height) / 2);
+    box.scrollTop += top - box.getBoundingClientRect().top - above;
+  }, []);
   useLayoutEffect(() => {
     const box = viewport.current;
     const list = content.current;
@@ -96,6 +103,8 @@ export function useTranscriptFollow(onNearStart: () => void) {
     /** Whether the reader is away from the end. */
     show,
     jump,
+    /** Scrolls to a part of the content, as the reader can. */
+    reveal,
     disclosed,
   };
 }

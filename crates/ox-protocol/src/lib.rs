@@ -119,7 +119,7 @@ pub use mcp::{McpCall, McpServer, McpServerDraft, McpServerInfo, McpServersReque
 #[doc(inline)]
 pub use message::{
     Approval, ApprovalMode, Caller, Decision, FilesRequest, FolderEntry, HarnessInfo, HarnessModel,
-    Match, Output, Page, ProcessCall, ProcessInfo, ProcessState, Prompt, Purpose, Request,
+    Match, Output, Page, Passage, ProcessCall, ProcessInfo, ProcessState, Prompt, Purpose, Request,
     RequestBody, Response, ResponseBody, SessionInfo, SessionState, ShellCall, SkillInfo, Span,
     StartRequest, Stop, ToolCall, WebCall, Workspace, WorkspaceRequest,
 };

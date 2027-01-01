@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use anyhow::{Context, Result, bail, ensure};
 use ox_protocol::{
     ApprovalMode, ChildName, HarnessModel, JobInfo, JobRun, McpServer, McpServerDraft,
-    McpServerInfo, Output, Purpose, ResponseBody, Schedule, ServerName, SessionInfo, Span,
+    McpServerInfo, Output, Passage, Purpose, ResponseBody, Schedule, ServerName, SessionInfo, Span,
     Workspace,
 };
 use rusqlite::{Connection, OptionalExtension, params};
@@ -14,6 +14,7 @@ use super::session::{
     Author, Image, ImageData, Item, Message, Outcome, Outputs, Prompt, Session, Setting, State,
     Stop,
 };
+use super::words::Words;
 
 /// Why another session can't reach a paused one.
 const PAUSED: &str = "the user stopped this session; it takes no messages until they prompt it";
@@ -812,6 +813,43 @@ impl Store {
             outputs: outputs(&db, id)?,
             waiting: waiting(&db, id)?,
         })
+    }
+
+    /// The newest message to have every word of `text` in each session no other started, the newest
+    /// session first. Reads on a connection of its own, so it holds up no session.
+    pub fn search(&self, text: &str) -> Result<Vec<Passage>> {
+        let words = Words::new(text)?;
+        let mut db = Connection::open(&self.path)?;
+        let db = db.transaction()?;
+        let sessions = db
+            .prepare("SELECT id FROM sessions WHERE parent IS NULL ORDER BY id DESC")?
+            .query_map([], |row| row.get::<_, i64>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        // Tool calls are most of a conversation, and never found, so leave them unparsed.
+        let mut query = db.prepare(
+            "SELECT position, body FROM items WHERE session=? AND body NOT LIKE '{\"Tool\"%'
+                ORDER BY position DESC",
+        )?;
+        let mut passages = Vec::new();
+        for session in sessions {
+            let mut rows = query.query([session])?;
+            while let Some(row) = rows.next()? {
+                let item = serde_json::from_str(row.get_ref(1)?.as_str()?)?;
+                let Some((user, said)) = super::session::said(&item) else {
+                    continue;
+                };
+                if let Some(excerpt) = words.excerpt(said) {
+                    passages.push(Passage {
+                        session,
+                        position: usize::try_from(row.get::<_, i64>(0)?)?,
+                        user,
+                        excerpt,
+                    });
+                    break;
+                }
+            }
+        }
+        Ok(passages)
     }
 
     /// Save a message for session `id` to take, in a turn of its own if `queued`, and return the
