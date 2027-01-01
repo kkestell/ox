@@ -245,8 +245,8 @@ function activeSessions(nodes: readonly SessionNode[]): SessionNode[] {
 }
 
 /**
- * A session's title: a child's label, the agent's title, or what to call it
- * until the agent gives one.
+ * A session's title: a child's label, its own title, or what to call it until
+ * it has one.
  */
 export function sessionTitle(session: Pick<SessionSummary, "title" | "label">) {
   return session.label ?? session.title ?? "Untitled Session";

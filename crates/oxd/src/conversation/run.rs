@@ -18,7 +18,7 @@ use jiff::Timestamp;
 use ox_harness::{Launch, ToolServer, Usage};
 use ox_protocol::{
     Approval, ApprovalMode, Attachments, Caller, ChildName, Decision, FoundItem, HarnessModel,
-    McpCall, McpServer, McpServerDraft, McpServerInfo, Output, Passage, Paths, Purpose,
+    McpCall, McpServer, McpServerDraft, McpServerInfo, Output, Passage, Paths, Purpose, RenameCall,
     ResponseBody, ServerName, SessionInfo, SessionTitle, SkillInfo, Span, StartRequest, ToolCall,
     WebCall, Workspace,
 };
@@ -33,6 +33,7 @@ use super::children;
 use super::pending::Pending;
 use super::session::{Permit, Session, undelivered};
 use super::store::{NewSession, Setup, Stopped, Store};
+use super::title::Titler;
 use super::{
     Agent, Author, ChildExit, Command, Conversation, Harness, ImageData, Message, Prompt, Setting,
     State, Stop,
@@ -42,11 +43,12 @@ use crate::mcp;
 use crate::repositories::Repositories;
 use crate::server::Watch;
 
+mod ask;
 mod jobs;
-mod models;
 mod shell;
 #[cfg(test)]
 mod tests;
+mod title;
 
 use jobs::Jobs;
 use shell::{ENDED, Processes};
@@ -181,8 +183,8 @@ pub(crate) enum Action {
     Edit(i64, Message<ImageData>),
     /// Drop the queued prompt with this ID.
     Remove(i64),
-    /// Change the title, for the session's agent.
-    Rename(SessionTitle),
+    /// Change the title, which this one gives.
+    Rename(SessionTitle, Titler),
 }
 
 enum Input {
@@ -830,10 +832,30 @@ impl Sessions {
         answer.recv().context("the agent stopped")?
     }
 
-    /// Change the title of the session whose agent holds `token`.
-    pub fn rename(self: &Arc<Self>, token: &str, title: SessionTitle) -> Result<()> {
+    /// Change the title of the session whose agent holds `token`. Unless the user asked for that,
+    /// one they chose stays.
+    pub fn rename_own(self: &Arc<Self>, token: &str, call: RenameCall) -> Result<()> {
         let (id, _) = self.holder(token)?;
-        self.request(id, Action::Rename(title))
+        let by = if call.asked {
+            Titler::User
+        } else {
+            Titler::Agent
+        };
+        self.rename(id, call.title, by)
+    }
+
+    /// Change the title of session `id` to the user's `title`.
+    pub fn set_title(self: &Arc<Self>, id: i64, title: String) -> Result<()> {
+        let title = SessionTitle::try_from(title).map_err(anyhow::Error::msg)?;
+        self.rename(id, title, Titler::User)
+    }
+
+    fn rename(self: &Arc<Self>, id: i64, title: SessionTitle, by: Titler) -> Result<()> {
+        ensure!(
+            self.summaries.lock().unwrap().row(id)?.parent.is_none(),
+            "a child session goes by its name, which can’t change"
+        );
+        self.request(id, Action::Rename(title, by))
     }
 
     /// Where session `id`'s tools work.
@@ -842,9 +864,17 @@ impl Sessions {
         Ok(list.row(id)?.directory.clone())
     }
 
-    /// Look again at the repository session `id` works in, whose files its turn may have changed.
-    fn worked(&self, id: i64) -> Result<()> {
-        self.repositories.changed(Path::new(&self.directory(id)?));
+    /// Follow up what `session`, whose ID is `id`, did since its state was `before`. Once it no
+    /// longer works, look again at its repository, whose files its turn may have changed. Once its
+    /// turn is over, see that it has a title.
+    fn follow_up(self: &Arc<Self>, id: i64, before: &State, session: &Session) -> Result<()> {
+        let worked = matches!(before, State::Working(_));
+        if worked && !matches!(session.state, State::Working(_)) {
+            self.repositories.changed(Path::new(&self.directory(id)?));
+        }
+        if (worked || matches!(before, State::Interrupting(_))) && session.state == State::Ready {
+            self.title(id, session);
+        }
         Ok(())
     }
 
@@ -1048,6 +1078,7 @@ impl Sessions {
             settings: new.settings.to_vec(),
             pending: BTreeMap::new(),
             refused: None,
+            context: None,
             archived: false,
             paused: false,
             mode: new.mode,
@@ -1197,7 +1228,16 @@ impl Sessions {
                     self.store.remove(id, prompt)?;
                     self.publish_waiting(id)
                 }
-                Action::Interrupt(_) | Action::Answer(..) | Action::Rename(_) => bail!(NOT_RUNNING),
+                Action::Rename(new, by) => {
+                    // Under the lock, so changes are published in the order they are saved.
+                    let mut list = self.summaries.lock().unwrap();
+                    let mut title = self.store.title(id)?;
+                    title.change(new, by)?;
+                    self.store.set_title(id, &title)?;
+                    list.update(id, |info| info.title = title.text);
+                    Ok(())
+                }
+                Action::Interrupt(_) | Action::Answer(..) => bail!(NOT_RUNNING),
             };
         };
         drop(agent);
@@ -1248,6 +1288,7 @@ impl Sessions {
             setup,
             conversation,
             title,
+            context,
             items,
             outputs,
             waiting,
@@ -1285,6 +1326,7 @@ impl Sessions {
         };
         *slot = Some(tx.clone());
         conversation.session.title = title;
+        conversation.session.context = context;
         conversation.session.outputs = outputs;
         conversation.session.watchers =
             self.stopped.lock().unwrap().remove(&id).unwrap_or_default();
@@ -1486,8 +1528,8 @@ impl Conversation {
                 self.session.wait(sessions.store.waiting(id)?);
                 Ok(None)
             }
-            Action::Rename(title) => {
-                self.session.rename(title.clone())?;
+            Action::Rename(title, by) => {
+                self.session.title.change(title.clone(), *by)?;
                 Ok(None)
             }
             Action::Interrupt(work) => {
@@ -1538,7 +1580,7 @@ impl Conversation {
         let read = |image: &str| sessions.store.image(image);
         loop {
             let before = self.session.shown();
-            let worked = matches!(self.session.state, State::Working(_));
+            let state = self.session.state.clone();
             let mut reply = None;
             let command = if let Some(command) = self.deliver(read)? {
                 Some(command)
@@ -1614,9 +1656,7 @@ impl Conversation {
             if summary {
                 sessions.publish(id, |info| self.session.summarize(info));
             }
-            if worked && !matches!(self.session.state, State::Working(_)) {
-                sessions.worked(id)?;
-            }
+            sessions.follow_up(id, &state, &self.session)?;
             for usage in self.session.usage.drain(..) {
                 match usage {
                     Ok(usage) => sessions.summaries.lock().unwrap().set_usage(usage),

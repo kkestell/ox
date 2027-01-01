@@ -4,6 +4,7 @@ mod phrase;
 mod run;
 mod session;
 mod store;
+mod title;
 mod words;
 
 pub(crate) use run::{Action, Sessions, search_path};

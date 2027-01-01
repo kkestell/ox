@@ -60,14 +60,19 @@ struct ContentView: View {
             } message: { deletion in
                 Text(deletedToo(deletion.children) + "You can’t undo this. Files in the workspace stay.")
             }
-            .alert("Rename Workspace", isPresented: renamingShown, presenting: store.renaming) { prompt in
+            .alert(renamingTitle, isPresented: renamingShown, presenting: store.renaming) { prompt in
                 TextField(
-                    "Name",
+                    renamesSession ? "Title" : "Name",
                     text: Binding(get: { store.renaming?.text ?? prompt.text }, set: { store.editRenaming($0) }))
                 Button("Rename") { store.rename() }
                 Button("Cancel", role: .cancel) { store.dismissRenaming() }
             } message: { prompt in
-                Text("Leave the name empty to use the folder name, “\(prompt.folder)”.")
+                switch prompt.target {
+                case .workspace(_, let folder):
+                    Text("Leave the name empty to use the folder name, “\(folder)”.")
+                case .session:
+                    Text("Ox and the agent won’t change a title you choose.")
+                }
             }
             .alert(
                 store.failure ?? "",
@@ -174,6 +179,12 @@ struct ContentView: View {
         default: "This also deletes its \(children) child sessions. "
         }
     }
+
+    private var renamesSession: Bool {
+        if case .session = store.renaming?.target { true } else { false }
+    }
+
+    private var renamingTitle: String { renamesSession ? "Rename Session" : "Rename Workspace" }
 
     private var renamingShown: Binding<Bool> {
         Binding(get: { store.renaming != nil }, set: { if !$0 { store.dismissRenaming() } })

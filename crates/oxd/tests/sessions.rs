@@ -1079,6 +1079,16 @@ impl<'a> Agent<'a> {
         };
         let (mut stream, body) = agent.accept();
         agent.answer(&mut stream, "Hello.");
+        // Claude's small model titles the session, outside its conversation.
+        let (mut stream, asked) = agent.accept();
+        let model = asked["model"].as_str().unwrap();
+        assert!(model.contains("haiku"), "{asked}");
+        assert!(has(&asked, "Agent: Hello."), "{asked}");
+        assert_eq!(asked["tools"], json!([]), "{asked}");
+        say(&mut stream, "Greet the user");
+        until("the title", || {
+            (common::session(paths, "project-1").title == "Greet the user").then_some(())
+        });
         (agent, body)
     }
 

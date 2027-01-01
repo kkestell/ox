@@ -93,7 +93,7 @@ func sessionFields(
     _ id: Int, _ state: Any = "Ready", parent: Int? = nil, in workspace: String = "/w", title: String? = nil,
     model: String = "m1", effort: String = "low", pending: [String: String] = [:], refused: String? = nil,
     archived: Bool = false, asking: Bool = false, unread: String? = nil, processes: [[String: Any]] = [],
-    jobs: [[String: Any]] = [], paused: Bool = false
+    jobs: [[String: Any]] = [], paused: Bool = false, context: Int? = nil
 ) -> [String: Any] {
     func choices(_ values: [String]) -> [[String: String]] { values.map { ["value": $0, "name": $0.uppercased()] } }
     return [
@@ -103,7 +103,8 @@ func sessionFields(
             ["id": "model", "value": model, "choices": choices(["m1", "m2"])],
             ["id": "effort", "value": effort, "choices": choices(["low", "high"])],
         ],
-        "pending": pending, "refused": refused as Any? ?? NSNull(), "archived": archived, "paused": paused, "mode": "manual",
+        "pending": pending, "refused": refused as Any? ?? NSNull(),
+        "context": context as Any? ?? NSNull(), "archived": archived, "paused": paused, "mode": "manual",
         "asking": asking, "unread": unread as Any? ?? NSNull(), "processes": processes,
         "jobs": jobs, "state": state,
     ]

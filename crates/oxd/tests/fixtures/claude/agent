@@ -32,7 +32,7 @@ while IFS= read -r line; do
             printf '%s %s\n' "$$" "${prompt%\"}" >> received
             echo '{"type":"system","subtype":"init"}'
             echo '{"type":"assistant","message":{"id":"m","content":[{"type":"text","text":"ok"}]}}'
-            echo '{"type":"result","subtype":"success"}'
+            echo '{"type":"result","subtype":"success","result":"ok"}'
             echo '{"type":"system","subtype":"session_state_changed","state":"idle"}' ;;
         *) exit 2 ;;
     esac

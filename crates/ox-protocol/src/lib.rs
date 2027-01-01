@@ -54,7 +54,7 @@
 //! {"id":19,"type":"workspace","request":"rename","path":"/tmp/my project","name":"Mine"}
 //! {"id":19,"type":"accepted"}
 //! {"id":5,"type":"watch_sessions"}
-//! {"id":5,"type":"session","session":{"id":42,"parent":null,"name":"my-project-1","origin":"/tmp/my project","directory":"/tmp/my project","harness":"claude","title":"Read README.md","settings":[{"id":"model","name":"Model","value":"claude-opus-5-5","choices":[{"value":"claude-opus-5-5","name":"Opus"}]},{"id":"effort","name":"Effort","value":"low","choices":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}],"pending":{"effort":"high"},"refused":null,"archived":false,"paused":true,"mode":"yolo","asking":false,"unread":null,"processes":[],"jobs":[],"state":"Ready"}}
+//! {"id":5,"type":"session","session":{"id":42,"parent":null,"name":"my-project-1","origin":"/tmp/my project","directory":"/tmp/my project","harness":"claude","title":"Read README.md","settings":[{"id":"model","name":"Model","value":"claude-opus-5-5","choices":[{"value":"claude-opus-5-5","name":"Opus"}]},{"id":"effort","name":"Effort","value":"low","choices":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}],"pending":{"effort":"high"},"refused":null,"context":42,"archived":false,"paused":true,"mode":"yolo","asking":false,"unread":null,"processes":[],"jobs":[],"state":"Ready"}}
 //! {"id":5,"type":"workspaces","workspaces":[{"path":"/tmp/my project","name":"Mine"}]}
 //! {"id":5,"type":"snapshot_end"}
 //! {"id":6,"type":"open_conversation","session":42,"span":{"newest":2}}
@@ -64,6 +64,8 @@
 //! {"id":13,"type":"open_conversation","session":42,"span":{"earlier":{"before":1,"count":2}}}
 //! {"id":13,"type":"item","position":0,"work":1,"item":{"Message":{"from":"User","text":"Read README.md","images":[]}}}
 //! {"id":13,"type":"snapshot_end"}
+//! {"id":25,"type":"set_title","session":42,"title":"README"}
+//! {"id":25,"type":"accepted"}
 //! {"id":20,"type":"delete_session","session":42}
 //! {"id":5,"type":"sessions_deleted","sessions":[42]}
 //! {"id":20,"type":"accepted"}
@@ -120,8 +122,8 @@ pub use mcp::{McpCall, McpServer, McpServerDraft, McpServerInfo, McpServersReque
 pub use message::{
     Approval, ApprovalMode, Caller, Decision, FilesRequest, FolderEntry, FoundItem, HarnessInfo,
     HarnessModel, Match, Output, Page, Passage, ProcessCall, ProcessInfo, ProcessState, Prompt,
-    Purpose, Request, RequestBody, Response, ResponseBody, SessionInfo, SessionState, ShellCall,
-    SkillInfo, Span, StartRequest, Stop, ToolCall, WebCall, Workspace, WorkspaceRequest,
+    Purpose, RenameCall, Request, RequestBody, Response, ResponseBody, SessionInfo, SessionState,
+    ShellCall, SkillInfo, Span, StartRequest, Stop, ToolCall, WebCall, Workspace, WorkspaceRequest,
 };
 #[doc(inline)]
 pub use name::{ChildName, ServerName, SessionTitle};

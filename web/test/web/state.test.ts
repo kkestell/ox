@@ -32,6 +32,7 @@ const summary = (id: string): SessionSummary => ({
   settings: [],
   pending: {},
   refused: null,
+  context: null,
 });
 
 const snapshot: Snapshot = {

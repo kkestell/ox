@@ -596,6 +596,36 @@ fn the_first_prompt_with_text_titles_a_session_at_once_and_once_reopened() {
 }
 
 #[test]
+fn how_full_the_context_is_outlasts_the_agent_but_not_a_change_of_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ox.db");
+    let (store, _) = store::Store::open(&path).unwrap();
+    let id = create(&store, None, &from_user("hi"));
+    let mut s = working().session;
+    let before = s.shown();
+    s.apply(Change::Context(Some(42))).unwrap();
+    // So the change is published.
+    assert!(s.shown() != before);
+    save(&store, id, &mut s);
+    let (store, _) = store::Store::open(&path).unwrap();
+    assert_eq!(store.summaries().unwrap()[&id].context, Some(42));
+    let stopped = store.load(id).unwrap();
+    assert_eq!(stopped.context, Some(42));
+
+    let (mut c, _) = start_with(stopped.setup.settings);
+    c.session.context = stopped.context;
+    begin(&mut c);
+    assert_eq!(c.session.context, Some(42));
+    choose(&mut c, "model", "reflect").unwrap();
+    took(&mut c);
+    assert_eq!(c.session.context, None);
+    c.session.apply(Change::Context(Some(7))).unwrap();
+    choose(&mut c, "effort", "high").unwrap();
+    took(&mut c);
+    assert_eq!(c.session.context, Some(7));
+}
+
+#[test]
 fn only_a_success_with_its_own_output_drops_the_agents_copy() {
     let output = Output::Read {
         first: 1,
@@ -1326,7 +1356,8 @@ fn claude_recorded_read() {
     let mut fragments = Vec::new();
     for line in lines {
         assert_eq!(c.session.state, State::Working(1));
-        assert_eq!(c.feed(line.as_bytes()), None);
+        let asks = line.contains(r#""type":"message_stop""#);
+        assert_eq!(c.feed(line.as_bytes()).is_some(), asks);
         requested |= line.contains(r#""status":"requesting""#);
         assert_eq!(c.session.conversation.is_some(), requested);
         if line.contains(r#""type":"text_delta""#) {
@@ -1526,6 +1557,29 @@ fn claude_event(c: &mut Conversation, record: &str) {
 
 fn claude_reply(c: &mut Conversation, record: &Value) -> Option<Command> {
     c.feed(format!("{record}\n").as_bytes())
+}
+
+#[test]
+fn claude_tells_how_full_its_context_is_after_each_response() {
+    let mut c = claude_working();
+    let stop = json!({"type":"stream_event", "event":{"type":"message_stop"}});
+    let mut answer = |mut response: Value| {
+        let request = written(claude_reply(&mut c, &stop).unwrap());
+        assert_eq!(
+            request["request"],
+            json!({"subtype":"get_context_usage", "detail":"summary"})
+        );
+        response["request_id"] = request["request_id"].clone();
+        let reply = json!({"type":"control_response", "response":response});
+        assert_eq!(claude_reply(&mut c, &reply), None);
+        c.session.context
+    };
+    let told = |percent| json!({"subtype":"success", "response":{"percentage":percent}});
+    assert_eq!(answer(told(63)), Some(63));
+    assert_eq!(answer(told(24)), Some(24));
+    // As of a Claude Code that doesn't know the request.
+    let unknown = json!({"subtype":"error", "error":"unknown request"});
+    assert_eq!(answer(unknown), None);
 }
 
 #[test]

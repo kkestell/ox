@@ -179,6 +179,13 @@ export type SessionInfo = {
    * next start or oxd's.
    */
   refused: string | null;
+  /**
+   * The percentage of its context window that the conversation takes up, as of
+   * the latest response of the model in `settings`. The window is the one its
+   * agent works to, past which it summarizes the conversation. Null before the
+   * agent tells.
+   */
+  context: number | null;
   archived: boolean;
   /** Whether the user stopped it and has not prompted it since. */
   paused: boolean;
@@ -496,6 +503,8 @@ export type RequestBody =
       decision: "allow" | { deny: { reason: string } };
     }
   | { type: "set_approval_mode"; session: number; mode: ApprovalMode }
+  /** Refused for a child, and for a title of over 80 characters. */
+  | { type: "set_title"; session: number; title: string }
   | { type: "mark_read"; session: number; unread: string }
   | { type: "stop_process"; session: number; process: string }
   | { type: "delete_job"; session: number; job: number }

@@ -91,6 +91,17 @@ work() {
 printf '%s\n' "$$" >> launched
 # Before it can exit, which would fail the write of its first command.
 IFS= read -r line
+# It titles sessions with what the file `title` holds.
+case $line in
+    '{"Ask":'*)
+        printf '%s\n' "$line" >> asked
+        if [ -e title ]; then
+            printf '{"Answer":"%s"}\n' "$(/bin/cat title)"
+        else
+            echo '{"Unready":"no title"}'
+        fi
+        exit ;;
+esac
 case ${PWD##*/} in
     startup) [ -f start ] || { echo 'fixture startup failed' >&2; exit 1; } ;;
     delayed) await start ;;

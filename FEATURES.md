@@ -17,9 +17,15 @@ close the browser without stopping the work.
   it has a running shell command, a scheduled job or an active child.
   - Collapse workspace groups. Each device remembers which.
 - Run concurrent sessions and switch between them without interrupting work.
-  - Identify sessions by their title and activity indicator. Until the agent
-    renames a session, its title is the first nonblank line of your first prompt
-    with text, up to 80 characters.
+  - Identify sessions by their title and activity indicator. Until a session has
+    one, it goes by the first nonblank line of your first prompt with text, up
+    to 80 characters.
+  - Ox titles a session when its first turn ends, by what you and the agent said.
+    It asks a small model of the session's own provider: Haiku for Claude Code,
+    or GPT Luna for Ox, which uses the session's model where there is no Luna. If
+    that fails, Ox logs why and tries again when the next turn ends.
+  - Rename a session from its menu. Ox and the agent won't change a title you
+    choose, unless you ask the agent to. Ox won't change one the agent chose.
   - See named child sessions beneath their parents, joined to them by a line.
     Active leaves out the parked ones, unless they are unread. A child archived
     apart from its parent shows only while it is unread; after that, open it
@@ -342,7 +348,8 @@ Every harness has ten Ox session tools:
   calls, then inspect pending messages and the session's state. This view
   excludes tool results, including the output of shell commands.
 - `rename_session` — change the title of the agent's own session, when you ask
-  or the first prompt doesn't say what the work is. A child keeps its name.
+  or the work becomes something else. It changes a title you chose only when you
+  ask. A child keeps its name.
 - `notify_user` — notify the user when the turn ends, if it would end quietly.
   Refused in a child's turn that answers its parent.
 
@@ -388,6 +395,13 @@ cannot message each other.
   - Keep your reading position when expanding entries, revealing older history or
     reconnecting. Sending a prompt or answering an approval goes back to the end.
   - A steer waits at the end until the agent takes it.
+- See after the model picker how much of its context window a conversation
+  takes up, as a percentage that each response of the model updates.
+  - The window is the one the harness works to. Claude Code can summarize a
+    conversation well before the model's own limit, and its number is the one
+    its `/context` shows.
+  - It goes down once the conversation is summarized, and shows nothing until
+    the harness tells it, or after you change models until the next response.
 - See under the composer how much of the subscription behind the session's model
   is used: Claude Code's, OpenCode Go's, and ChatGPT's.
   - Each limit shows the share used, how that compares with the time gone, and

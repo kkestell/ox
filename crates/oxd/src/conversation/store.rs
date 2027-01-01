@@ -15,6 +15,9 @@ use super::session::{
     Author, Image, ImageData, Item, Message, Outcome, Outputs, Prompt, Session, Setting, State,
     Stop,
 };
+use super::title::Title;
+#[cfg(test)]
+use super::title::Titler;
 use super::words::Words;
 
 /// Why another session can't reach a paused one.
@@ -90,7 +93,7 @@ INSERT INTO sqlite_sequence VALUES ('sessions', 0);";
 /// What changed the format of `SCHEMA` since, in order, each with the `user_version` of a database
 /// that has it. Add to the end, and change none that was installed: each runs once in every
 /// database, new ones too. A database from before the first has a lower version or none.
-const MIGRATIONS: [(i64, &str); 5] = [
+const MIGRATIONS: [(i64, &str); 7] = [
     (
         25,
         "
@@ -153,6 +156,22 @@ UPDATE inbox SET message = json_set(message,
             || json_extract(message, '$.from.PullRequest.url'))
     WHERE json_type(message, '$.from.PullRequest') IS NOT NULL;",
     ),
+    (
+        30,
+        "
+-- The percentage of its context window that each session's conversation takes up, if its agent told.
+ALTER TABLE sessions ADD COLUMN context INTEGER;",
+    ),
+    (
+        31,
+        "
+-- Who gave each session its title, in JSON.
+ALTER TABLE sessions ADD COLUMN titler TEXT NOT NULL DEFAULT '\"Prompt\"';
+UPDATE sessions SET titler='\"Agent\"' WHERE EXISTS (SELECT 1 FROM items
+    WHERE session=sessions.id AND body LIKE '{\"Tool\"%'
+        AND json_extract(body, '$.Tool.name')='rename_session'
+        AND json_extract(body, '$.Tool.status')='Succeeded');",
+    ),
 ];
 
 /// Bring the format of the database up to date.
@@ -194,7 +213,8 @@ pub(super) struct Setup {
 pub(super) struct Stopped {
     pub setup: Setup,
     pub conversation: Option<String>,
-    pub title: String,
+    pub title: Title,
+    pub context: Option<u32>,
     pub items: Vec<Item>,
     pub outputs: Outputs,
     pub waiting: Vec<Prompt>,
@@ -383,6 +403,13 @@ fn add(db: &Connection, id: i64, message: &Message<ImageData>, queued: bool) -> 
     })
 }
 
+fn title(db: &Connection, id: i64) -> Result<Title> {
+    let sql = "SELECT title, titler FROM sessions WHERE id=?";
+    let (text, by) = db.query_row(sql, [id], |row| Ok((row.get(0)?, row.get::<_, String>(1)?)))?;
+    let by = serde_json::from_str(&by)?;
+    Ok(Title { text, by })
+}
+
 fn delete_job(db: &Connection, job: i64) -> Result<()> {
     db.execute("DELETE FROM jobs WHERE id=?", [job])?;
     Ok(())
@@ -531,7 +558,7 @@ impl Store {
         let db = self.db.lock().unwrap();
         let mut query = db.prepare(
             "SELECT id, directory, harness, state, settings, origin, archived, parent, name, paused,
-                mode, pending, unread, title FROM sessions",
+                mode, pending, unread, title, context FROM sessions",
         )?;
         let mut rows = query.query([])?;
         let mut result = BTreeMap::new();
@@ -550,6 +577,7 @@ impl Store {
                 settings,
                 pending: serde_json::from_str(&row.get::<_, String>(11)?)?,
                 refused: None,
+                context: row.get(14)?,
                 archived: row.get(6)?,
                 paused: row.get(9)?,
                 mode: serde_json::from_str(&row.get::<_, String>(10)?)?,
@@ -808,13 +836,14 @@ impl Store {
     pub fn load(&self, id: i64) -> Result<Stopped> {
         let mut db = Connection::open(&self.path)?;
         let db = db.transaction()?;
-        let sql = "SELECT conversation, title FROM sessions WHERE id=?";
-        let (conversation, title) =
+        let sql = "SELECT conversation, context FROM sessions WHERE id=?";
+        let (conversation, context) =
             db.query_row(sql, [id], |row| Ok((row.get(0)?, row.get(1)?)))?;
         Ok(Stopped {
             setup: setup(&db, id)?,
             conversation,
-            title,
+            title: title(&db, id)?,
+            context,
             items: items(&db, id)?,
             outputs: outputs(&db, id)?,
             waiting: waiting(&db, id)?,
@@ -1099,6 +1128,17 @@ impl Store {
         Ok(())
     }
 
+    pub fn title(&self, id: i64) -> Result<Title> {
+        title(&self.db.lock().unwrap(), id)
+    }
+
+    pub fn set_title(&self, id: i64, title: &Title) -> Result<()> {
+        let sql = "UPDATE sessions SET title=?, titler=? WHERE id=?";
+        let by = serde_json::to_string(&title.by)?;
+        (self.db.lock().unwrap()).execute(sql, params![title.text, by, id])?;
+        Ok(())
+    }
+
     pub fn set_mode(&self, id: i64, mode: ApprovalMode) -> Result<()> {
         let changed = self.db.lock().unwrap().execute(
             "UPDATE sessions SET mode=? WHERE id=? AND NOT archived",
@@ -1170,14 +1210,16 @@ impl Store {
         let mut db = self.db.lock().unwrap();
         let tx = db.transaction()?;
         tx.execute(
-            "UPDATE sessions SET state=?, settings=?, pending=?, unread=?, title=?,
-                conversation=COALESCE(?, conversation) WHERE id=?",
+            "UPDATE sessions SET state=?, settings=?, pending=?, unread=?, title=?, titler=?,
+                context=?, conversation=COALESCE(?, conversation) WHERE id=?",
             params![
                 serde_json::to_string(&session.state)?,
                 serde_json::to_string(&session.settings)?,
                 serde_json::to_string(session.pending.values())?,
                 session.unread(),
-                session.title,
+                session.title.text,
+                serde_json::to_string(&session.title.by)?,
+                session.context,
                 session.conversation,
                 id
             ],
@@ -1308,6 +1350,31 @@ fn a_database_from_before_a_migration_keeps_its_data_and_is_updated_once() {
             assert_eq!(store.jobs(|_| 0).unwrap(), []);
         }
     }
+}
+
+#[test]
+fn only_titles_that_agents_gave_before_ox_wrote_any_are_theirs() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ox.db");
+    let old = Connection::open(&path).unwrap();
+    old.execute_batch(SCHEMA).unwrap();
+    for (id, status) in [(1, "Succeeded"), (2, "Failed")] {
+        let session = "INSERT INTO sessions(id, name, origin, directory, harness, state, mode, title)
+            VALUES (?1, ?1, '/project', '/project', 'ox', '{\"Stopped\":\"Parked\"}', '\"Yolo\"', 'Fix it')";
+        old.execute(session, [id]).unwrap();
+        let call = serde_json::json!({"Tool":{"id":"a", "name":"rename_session",
+            "arguments":{"title":"Fix it"}, "status":status, "result":[]}});
+        let item = "INSERT INTO items VALUES (?, 0, ?)";
+        old.execute(item, params![id, call.to_string()]).unwrap();
+    }
+    drop(old);
+    let (store, _) = Store::open(&path).unwrap();
+    let titles = [1, 2].map(|id| store.title(id).unwrap());
+    assert!(titles.iter().all(|title| title.text == "Fix it"));
+    assert_eq!(
+        titles.map(|title| title.by),
+        [Titler::Agent, Titler::Prompt]
+    );
 }
 
 #[test]

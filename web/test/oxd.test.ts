@@ -268,6 +268,9 @@ test("a draft becomes a session whose conversation, settings, and life the page 
   );
   expect(page.watched?.settings).toHaveLength(1);
 
+  await page.model.renameSession(id, "Greeting");
+  await page.until((state) => state.server?.watched?.title === "Greeting");
+
   // Another page finds it all, and a parked session takes a prompt.
   await page.model.archive(id);
   await page.until((state) => state.server?.watched?.phase === "stored");
@@ -277,6 +280,7 @@ test("a draft becomes a session whose conversation, settings, and life the page 
   other.model.navigate({ kind: "session", id });
   await other.until((state) => state.server?.watched?.id === id);
   expect(shown(other.watched?.entries)).toEqual(turn);
+  expect(other.watched?.title).toBe("Greeting");
   other.model.compose(id, { text: "Again" });
   await other.model.send(id);
   await page.until(

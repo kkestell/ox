@@ -74,6 +74,10 @@ pub fn effort(efforts: &[String], default: Option<String>) -> String {
         .unwrap_or_default()
 }
 
+/// What the IDs of `OpenAI`'s small models contain, which every provider offers. They cost about a
+/// hundredth of what its largest do.
+const SMALL: &str = "-luna";
+
 /// The addresses of the providers.
 #[derive(Clone, Debug)]
 pub struct Addresses {
@@ -186,6 +190,16 @@ impl Providers {
             })
         });
         Ok(models.collect())
+    }
+
+    /// The provider of the model `id` and a small model it offers, or if it offers none, that one.
+    pub fn small(&self, id: &str) -> Result<(Provider, Model)> {
+        let (provider, id) = Provider::of(id)?;
+        let mut models = self.list(provider)?;
+        let small = models.iter().position(|model| model.id.contains(SMALL));
+        let small = small.or_else(|| models.iter().position(|model| model.id == id));
+        let small = small.with_context(|| format!("no model {id}"))?;
+        Ok((provider, models.swap_remove(small)))
     }
 
     /// The models of `provider`, or while it doesn't answer, those it last listed: a session must

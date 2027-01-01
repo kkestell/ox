@@ -172,11 +172,16 @@ public enum ListAction: Sendable, Hashable {
     }
 }
 
-// Renaming is the prompt that renames a workspace, and the text typed in it.
+// Renaming is the prompt that renames a workspace or session, and the text
+// typed in it.
 public struct Renaming: Sendable, Equatable {
-    let workspace: String
-    // folder is the name an empty text falls back to.
-    public let folder: String
+    public enum Target: Sendable, Equatable {
+        // folder is the name an empty text falls back to.
+        case workspace(String, folder: String)
+        case session(String)
+    }
+
+    public let target: Target
     public fileprivate(set) var text: String
 }
 
@@ -1184,6 +1189,14 @@ public final class Store {
         return usage.first { $0.harness == on.harness && (on.model ?? "").hasPrefix($0.models) }?.limits ?? []
     }
 
+    // contextUsed is the percentage of its context window that the session's
+    // conversation takes up, once its agent has told, unless it is to change
+    // models. A draft has none.
+    public func contextUsed(_ id: String) -> Int? {
+        guard let session = session(id), session.pending["model"] == nil else { return nil }
+        return session.context
+    }
+
     // error is what the composer says is wrong: with the last request, or with
     // a setting its agent refused.
     public func error(_ id: String) -> String? {
@@ -2066,6 +2079,18 @@ public final class Store {
         if canUnarchive(id) { act(.archive(session: id, false), .unarchive(id)) }
     }
 
+    // canRename is whether the session has a title. A child goes by its name.
+    public func canRename(_ id: String) -> Bool {
+        guard connection != nil, let session = session(id) else { return false }
+        return session.parent == nil
+    }
+
+    // askToRename opens the Rename prompt on the session's title.
+    public func askToRename(_ id: String) {
+        guard canRename(id), let session = session(id) else { return }
+        renaming = Renaming(target: .session(id), text: session.title)
+    }
+
     // askToDelete asks the user to confirm deleting the session.
     public func askToDelete(_ id: String) {
         guard canDelete(id), let listing, let session = session(id) else { return }
@@ -2275,21 +2300,26 @@ public final class Store {
     // name.
     public func askToRenameWorkspace(_ id: String) {
         guard let workspace = listing?.workspace(id) else { return }
-        renaming = Renaming(workspace: id, folder: workspace.folderName, text: workspace.displayName)
+        renaming = Renaming(target: .workspace(id, folder: workspace.folderName), text: workspace.displayName)
     }
 
     public func editRenaming(_ text: String) {
         renaming?.text = text
     }
 
-    // rename closes the Rename prompt and names its workspace. An empty name,
-    // or the folder's, leaves it the folder's.
+    // rename closes the Rename prompt and names what it is for. An empty name,
+    // or the folder's, leaves a workspace the folder's. An empty title leaves
+    // a session the one it has.
     public func rename() {
         guard let prompt = renaming else { return }
         renaming = nil
         let text = prompt.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let name = text.isEmpty || text == prompt.folder ? nil : text
-        change("Rename Workspace", .renameWorkspace(prompt.workspace, name: name))
+        switch prompt.target {
+        case .workspace(let id, let folder):
+            change("Rename Workspace", .renameWorkspace(id, name: text.isEmpty || text == folder ? nil : text))
+        case .session(let id):
+            if !text.isEmpty { change("Rename Session", .setTitle(session: id, text)) }
+        }
     }
 
     public func dismissRenaming() {

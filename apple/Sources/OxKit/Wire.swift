@@ -267,6 +267,10 @@ public struct Session: Sendable, Equatable, Identifiable {
     public let pending: [String: String]
     /// Why its agent didn't apply a choice, until the next one.
     public let refused: String?
+    /// The percentage of its context window that the conversation takes up, as of the latest
+    /// response of the model in `settings`. The window is the one its agent works to, past which it
+    /// summarizes the conversation. None before the agent tells.
+    public let context: Int?
     public let archived: Bool
     /// Whether the user stopped it and has not prompted it since, which holds its jobs.
     public let paused: Bool
@@ -295,6 +299,7 @@ extension Session: Decodable {
         settings = try fields.get("settings")
         pending = try fields.get("pending")
         refused = try fields.find("refused")
+        context = try fields.find("context")
         archived = try fields.get("archived")
         paused = try fields.get("paused")
         mode = try fields.get("mode")
@@ -742,6 +747,8 @@ public enum Request: Sendable, Equatable {
     case deleteJob(session: String, job: Int)
     case interrupt(session: String, work: Int)
     case archive(session: String, Bool)
+    /// Refused for a child, and for a title of over 80 characters.
+    case setTitle(session: String, String)
     /// Its children go too. Refused when archiving is.
     case delete(session: String)
     case watchRepositories
@@ -901,6 +908,9 @@ private struct Line: Encodable {
         case .archive(let session, let archived):
             try open("archive_session", session)
             try set("archived", archived)
+        case .setTitle(let session, let title):
+            try open("set_title", session)
+            try set("title", title)
         case .delete(let session): try open("delete_session", session)
         case .watchRepositories: try git("watch")
         case .refreshRepositories(let directories):

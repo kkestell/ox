@@ -41,6 +41,11 @@ function wording(dialog: Dialog) {
         title: `Remove “${dialog.name}”?`,
         message: "Agents lose its tools, and Ox forgets its variables.",
       };
+    case "renameSession":
+      return {
+        title: "Rename Session",
+        message: "Ox and the agent won’t change a title you choose.",
+      };
     case "deleteSession":
       return {
         title: `Delete “${dialog.title}”?`,
@@ -56,24 +61,31 @@ const actions = {
   renameWorkspace: "Rename",
   removeWorkspace: "Remove",
   removeMcpServer: "Remove",
+  renameSession: "Rename",
   deleteSession: "Delete",
 } as const;
 
 /**
  * The dialog the model shows: an alert, a question, or the prompt for a
- * workspace's path or name. The form has one submit button, so Return in a
- * field presses it. Writing aids are off: the text reaches oxd as typed.
+ * workspace's path or name or a session's title. The form has one submit
+ * button, so Return in a field presses it. Writing aids are off: the text
+ * reaches oxd as typed.
  */
 export function AppDialog({ dialog }: { dialog: Dialog }) {
   const ref = useRef<HTMLDialogElement>(null);
   const heading = useId();
   const description = useId();
   const [text, setText] = useState(
-    dialog.kind === "renameWorkspace" ? dialog.name : "",
+    dialog.kind === "renameWorkspace"
+      ? dialog.name
+      : dialog.kind === "renameSession"
+        ? dialog.title
+        : "",
   );
   const field = {
     addWorkspace: "Absolute path",
     renameWorkspace: "Name",
+    renameSession: "Title",
     removeWorkspace: null,
     removeMcpServer: null,
     deleteSession: null,
@@ -112,6 +124,9 @@ export function AppDialog({ dialog }: { dialog: Dialog }) {
             break;
           case "removeMcpServer":
             void store.removeMcpServer(dialog.name);
+            break;
+          case "renameSession":
+            void store.renameSession(dialog.session, text);
             break;
           case "deleteSession":
             void store.deleteSession(dialog.session);
