@@ -137,14 +137,18 @@ private struct ResultRow: View {
     @Environment(\.self) private var environment
 
     private func marked(_ text: String) -> Text {
-        Text(AttributedString(text).marking(words) {
-            $0.inlinePresentationIntent = .stronglyEmphasized
+        var marks = AttributeContainer()
+        marks.inlinePresentationIntent = .stronglyEmphasized
 #if os(macOS)
-            $0.foregroundColor = .primary
+        marks.foregroundColor = .primary
 #else
-            $0.foregroundColor = AdaptiveColor.searchMatch.resolve(in: environment)
+        marks.foregroundColor = AdaptiveColor.searchMatch.resolve(in: environment)
 #endif
-        })
+        var marked = AttributedString(text)
+        for place in places(of: words, in: text) {
+            if let range = Range(place, in: marked) { marked[range].mergeAttributes(marks) }
+        }
+        return Text(marked)
     }
 }
 

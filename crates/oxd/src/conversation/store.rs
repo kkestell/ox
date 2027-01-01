@@ -4,12 +4,13 @@ use std::sync::Mutex;
 
 use anyhow::{Context, Result, bail, ensure};
 use ox_protocol::{
-    ApprovalMode, ChildName, HarnessModel, JobInfo, JobRun, McpServer, McpServerDraft,
+    ApprovalMode, ChildName, FoundItem, HarnessModel, JobInfo, JobRun, McpServer, McpServerDraft,
     McpServerInfo, Output, Passage, Purpose, ResponseBody, Schedule, ServerName, SessionInfo, Span,
     Workspace,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 
+use super::phrase::Phrase;
 use super::session::{
     Author, Image, ImageData, Item, Message, Outcome, Outputs, Prompt, Session, Setting, State,
     Stop,
@@ -24,6 +25,11 @@ const TAKEN: &str = "the prompt is no longer queued";
 
 /// The prompt that continues work the previous `oxd` stopped.
 const CONTINUE: &str = "Ox restarted during your work. Continue where you left off.";
+
+/// Reads what may have been said in a session, newest first. Tool calls are most of a conversation,
+/// and never found, so they stay unparsed.
+const SAID: &str = "SELECT position, body FROM items WHERE session=? AND body NOT LIKE '{\"Tool\"%'
+    ORDER BY position DESC";
 
 // AUTOINCREMENT, so no prompt takes the ID of one an agent may still hold, and no session that
 // of one that failed to start.
@@ -825,11 +831,7 @@ impl Store {
             .prepare("SELECT id FROM sessions WHERE parent IS NULL ORDER BY id DESC")?
             .query_map([], |row| row.get::<_, i64>(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        // Tool calls are most of a conversation, and never found, so leave them unparsed.
-        let mut query = db.prepare(
-            "SELECT position, body FROM items WHERE session=? AND body NOT LIKE '{\"Tool\"%'
-                ORDER BY position DESC",
-        )?;
+        let mut query = db.prepare(SAID)?;
         let mut passages = Vec::new();
         for session in sessions {
             let mut rows = query.query([session])?;
@@ -850,6 +852,31 @@ impl Store {
             }
         }
         Ok(passages)
+    }
+
+    /// The items of session `id`'s conversation that have the phrase `text`, newest first. Reads on
+    /// a connection of its own, so it holds up no session.
+    pub fn find(&self, id: i64, text: &str) -> Result<Vec<FoundItem>> {
+        let Some(phrase) = Phrase::new(text)? else {
+            return Ok(Vec::new());
+        };
+        let db = Connection::open(&self.path)?;
+        let mut query = db.prepare(SAID)?;
+        let mut rows = query.query([id])?;
+        let mut found = Vec::new();
+        while let Some(row) = rows.next()? {
+            let item = serde_json::from_str(row.get_ref(1)?.as_str()?)?;
+            let count = match super::session::said(&item) {
+                Some((true, typed)) => phrase.count(typed),
+                Some((false, markdown)) => phrase.count_shown(markdown),
+                None => 0,
+            };
+            if count > 0 {
+                let position = usize::try_from(row.get::<_, i64>(0)?)?;
+                found.push(FoundItem { position, count });
+            }
+        }
+        Ok(found)
     }
 
     /// Save a message for session `id` to take, in a turn of its own if `queued`, and return the

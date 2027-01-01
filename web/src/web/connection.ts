@@ -232,6 +232,21 @@ export class Connection implements Socket {
           })),
         };
       }
+      case "session.find": {
+        const { session, text } = command;
+        const reply = await this.request({
+          type: "find",
+          session: Number(session),
+          text,
+        });
+        if (reply.type !== "found") throw new Error(reply.type);
+        return {
+          hits: reply.items.map(({ position, count }) => ({
+            entry: position,
+            count,
+          })),
+        };
+      }
       case "search.key":
         return this.searchKey({ type: "read_search_key" });
       case "search.saveKey":
@@ -646,6 +661,7 @@ export class Connection implements Socket {
       case "harness_models":
       case "pairing":
       case "passages":
+      case "found":
       case "search_key":
       case "mcp_servers":
       case "image":

@@ -118,10 +118,10 @@ pub use job::{CronCall, JobInfo, JobRun};
 pub use mcp::{McpCall, McpServer, McpServerDraft, McpServerInfo, McpServersRequest};
 #[doc(inline)]
 pub use message::{
-    Approval, ApprovalMode, Caller, Decision, FilesRequest, FolderEntry, HarnessInfo, HarnessModel,
-    Match, Output, Page, Passage, ProcessCall, ProcessInfo, ProcessState, Prompt, Purpose, Request,
-    RequestBody, Response, ResponseBody, SessionInfo, SessionState, ShellCall, SkillInfo, Span,
-    StartRequest, Stop, ToolCall, WebCall, Workspace, WorkspaceRequest,
+    Approval, ApprovalMode, Caller, Decision, FilesRequest, FolderEntry, FoundItem, HarnessInfo,
+    HarnessModel, Match, Output, Page, Passage, ProcessCall, ProcessInfo, ProcessState, Prompt,
+    Purpose, Request, RequestBody, Response, ResponseBody, SessionInfo, SessionState, ShellCall,
+    SkillInfo, Span, StartRequest, Stop, ToolCall, WebCall, Workspace, WorkspaceRequest,
 };
 #[doc(inline)]
 pub use name::{ChildName, ServerName, SessionTitle};

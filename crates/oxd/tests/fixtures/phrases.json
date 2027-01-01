@@ -1,0 +1,19 @@
+[
+  { "markdown": "A **red** fox and a _Red_ `fox`.", "phrase": "red fox", "count": 2 },
+  { "markdown": "A red\nfox, and a red  \nfox.", "phrase": "red fox", "count": 2 },
+  { "markdown": "The red\n\nfox", "phrase": "red fox", "count": 0 },
+  { "markdown": "# A red fox\n\n> A red fox\n\n---\n\nA red fox", "phrase": "red fox", "count": 3 },
+  { "markdown": "- red\n- fox\n  - red fox\n\n1. red fox\n2. fox", "phrase": "red fox", "count": 2 },
+  { "markdown": "| red | fox |\n| --- | --- |\n| red fox | a \\| b |", "phrase": "red fox", "count": 1 },
+  { "markdown": "| a | b |\n| --- | --- |\n| c | a \\| b |", "phrase": "a | b", "count": 1 },
+  { "markdown": "[a red](https://fox.example) fox", "phrase": "red fox", "count": 1 },
+  { "markdown": "[a red](https://fox.example) fox", "phrase": "example", "count": 0 },
+  { "markdown": "See https://fox.example/red", "phrase": "fox.example", "count": 1 },
+  { "markdown": "![a red fox](https://fox.example/a.png)", "phrase": "red fox", "count": 1 },
+  { "markdown": "```sh\nred fox\n  **red fox**\n```", "phrase": "red fox", "count": 2 },
+  { "markdown": "```red fox\nred\nfox\n```", "phrase": "red fox", "count": 1 },
+  { "markdown": "A &lt;red&gt; fox &amp; **hen**", "phrase": "<red> fox & hen", "count": 1 },
+  { "markdown": "A ~~red~~ fox with `**marks**`", "phrase": "red fox with **marks**", "count": 1 },
+  { "markdown": "A **red fox", "phrase": "**red", "count": 1 },
+  { "markdown": "Two \\*stars\\*", "phrase": "*stars*", "count": 1 }
+]

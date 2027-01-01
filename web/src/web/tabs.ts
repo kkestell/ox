@@ -38,6 +38,8 @@ export type Tabs = {
   readonly root: Part | null;
   /** The ID of the pane last used, where files open. */
   readonly active: number;
+  /** Whether the user has used the chat since that pane. */
+  readonly inChat: boolean;
   /** The ID of the next pane or split. */
   readonly nextId: number;
   /** How much of the room the chat has while a file is open, from 0 to 1. */
@@ -52,6 +54,7 @@ export type Tabs = {
 export const noTabs: Tabs = {
   root: null,
   active: 0,
+  inChat: false,
   nextId: 1,
   chatShare: 0.5,
   asSource: new Set(),
@@ -82,6 +85,16 @@ function activePane({ root, active }: Tabs) {
 /** The tab shown in the pane last used. */
 export function activeTab(tabs: Tabs) {
   return activePane(tabs)?.shown;
+}
+
+/** The file the user last used, unless they have used the chat since. */
+export function fileInUse(tabs: Tabs) {
+  return tabs.inChat ? undefined : activeTab(tabs);
+}
+
+/** `tabs` once the user has used the chat. */
+export function enterChat(tabs: Tabs): Tabs {
+  return tabs.inChat ? tabs : { ...tabs, inChat: true };
 }
 
 /** The tabs of `session`, where `tabs` has those of each that had a file open. */
@@ -146,7 +159,8 @@ function update(tabs: Tabs, pane: Pane): Tabs {
 
 /** `tabs` with `pane` as it is now, showing `tab` and last used. */
 function show(tabs: Tabs, pane: Pane, tab: Tab): Tabs {
-  return { ...update(tabs, { ...pane, shown: tab }), active: pane.id };
+  const shown = update(tabs, { ...pane, shown: tab });
+  return { ...shown, active: pane.id, inChat: false };
 }
 
 /** `tabs` once `tab` has closed, which opens as a preview again. */
@@ -178,8 +192,9 @@ function atLines(tabs: Tabs, tab: Tab, lines: Lines | null): Tabs {
 /** Shows `tab`, if it is open, and makes its pane the active one. */
 export function showTab(tabs: Tabs, tab: Tab): Tabs {
   const pane = paneOf(tabs, tab);
-  if (!pane || (pane.shown === tab && pane.id === tabs.active)) return tabs;
-  return show(tabs, pane, tab);
+  if (!pane) return tabs;
+  const used = pane.id === tabs.active && !tabs.inChat;
+  return used && pane.shown === tab ? tabs : show(tabs, pane, tab);
 }
 
 /**
@@ -201,7 +216,7 @@ function open(tabs: Tabs, path: string): Tabs {
   if (!pane) {
     const { nextId: id } = tabs;
     const root = { id, tabs: [path], shown: path, ephemeral: path };
-    return { ...tabs, root, active: id, nextId: id + 1 };
+    return { ...tabs, root, active: id, inChat: false, nextId: id + 1 };
   }
   const { ephemeral, shown } = pane;
   const list =
@@ -257,6 +272,17 @@ export function toggleSource(tabs: Tabs, tab: Tab): Tabs {
   return { ...shown, asSource: new Set(tabs.asSource).add(tab) };
 }
 
+/** Shows the source of the file `tab`, if it is open and Markdown. */
+export function showSource(tabs: Tabs, tab: Tab): Tabs {
+  const previews = isMarkdown(tab) && !tabs.asSource.has(tab);
+  return previews && paneOf(tabs, tab) ? toggleSource(tabs, tab) : tabs;
+}
+
+/** Whether `tab` is open. */
+export function isOpen(tabs: Tabs, tab: Tab) {
+  return paneOf(tabs, tab) !== undefined;
+}
+
 /**
  * Moves `tab` to `place` in the pane with the ID `to`, which shows it, and
  * keeps it. Returns `tabs` itself if that would leave every tab where it is.
@@ -304,6 +330,7 @@ function splitOff(tabs: Tabs, tab: Tab, at: number, edge: Edge): Tabs {
     ...tabs,
     root: tabs.root && replace(tabs.root, at, split),
     active: added.id,
+    inChat: false,
     nextId: added.id + 2,
   };
 }

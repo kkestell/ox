@@ -267,6 +267,21 @@ fn search(
     })
 }
 
+/// Answer request `id` with where session `session` has the phrase `text`, which delays no other
+/// request.
+fn find(
+    client: &Arc<Client>,
+    streams: Option<&Streams>,
+    id: u64,
+    session: i64,
+    text: String,
+) -> io::Result<Outcome> {
+    later(client, streams, id, move |sessions| {
+        let items = sessions.find(session, &text)?;
+        Ok(ResponseBody::Found { items })
+    })
+}
+
 /// Answer request `id` about the user's MCP servers, which delays no other request while one is
 /// checked.
 fn mcp_servers(
@@ -465,6 +480,7 @@ fn carry_out(
             value,
         } => act(session, Action::Configure(setting, value)),
         RequestBody::Search { text } => return search(client, open, id, text),
+        RequestBody::Find { session, text } => return find(client, open, id, session, text),
         RequestBody::StartSession(request) => return start(client, open, id, request),
         RequestBody::Send {
             session,

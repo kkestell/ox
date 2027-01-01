@@ -9,18 +9,17 @@ struct CodeText: View {
     let language: String?
     var font = Font.code
 
-    @Environment(\.foundWords) private var foundWords
     @State private var colored: (code: String, parts: [AttributedString])?
 
     var body: some View {
         // Keep the selectable Texts' identity as the code switches between
         // plain and highlighted content, rather than replacing a view branch.
-        let texts = if let colored, colored.code == code {
-            colored.parts.map { Text($0.highlighting(foundWords)) }
+        let parts = if let colored, colored.code == code {
+            colored.parts
         } else {
-            plainTexts(code, highlighting: foundWords)
+            plainParts(code)
         }
-        DrawnNearby { Stacked(texts: texts).font(font) }
+        DrawnNearby { MarkedText(parts: parts).font(font) }
             .task(id: code) {
                 guard let parts = await highlightedParts(code, language: language), !Task.isCancelled else { return }
                 colored = (code, parts)
@@ -56,14 +55,13 @@ private enum Distance { case near, between, far }
 // PlainText is text as it is, however large.
 struct PlainText: View {
     let text: String
-    @Environment(\.foundWords) private var foundWords
 
-    var body: some View { Stacked(texts: plainTexts(text, highlighting: foundWords)) }
+    var body: some View { MarkedText(parts: plainParts(text)) }
 }
 
-// plainTexts are the drawableParts of text as it is, with words highlighted.
-private func plainTexts(_ text: String, highlighting words: [String]) -> [Text] {
-    drawableParts(text).map { Text(AttributedString(String($0)).highlighting(words)) }
+// plainParts are the drawableParts of text as it is.
+private func plainParts(_ text: String) -> [AttributedString] {
+    drawableParts(text).map { AttributedString(String($0)) }
 }
 
 // Stacked sets the parts of one text under each other, as if they were one.

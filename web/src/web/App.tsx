@@ -24,8 +24,9 @@ import { ChangesPanel } from "./Changes";
 import { DraftDetail, SessionDetail } from "./Detail";
 import { AppDialog } from "./Dialog";
 import { EmptyState } from "./EmptyState";
-import { isMarkdown, nameOf, parentOf, relative } from "./files";
-import { FileView, PreviewToggle } from "./FileView";
+import { isImage, isMarkdown, nameOf, parentOf, relative } from "./files";
+import { FileView, PreviewToggle, showsSource, WrapToggle } from "./FileView";
+import { useFindKeys } from "./FindBar";
 import type { Lines } from "./references";
 import { FilesPanel } from "./FileTree";
 import {
@@ -193,6 +194,8 @@ function SessionButtons({ id }: { id: SessionId }) {
     badge: panel === "processes" ? count : 0,
     onSelect: () => store.togglePanel(id, panel),
   }));
+  // An iPhone shows its keyboard only for a field focused during the tap.
+  const find = () => flushSync(() => store.startFind(id, null));
   return (
     <HeaderButtons>
       {!phone &&
@@ -221,7 +224,12 @@ function SessionButtons({ id }: { id: SessionId }) {
         align="end"
         items={
           phone
-            ? [...buttons, { id: "divider", separator: true }, ...actions]
+            ? [
+                ...buttons,
+                { id: "find", label: "Find", icon: Search, onSelect: find },
+                { id: "divider", separator: true },
+                ...actions,
+              ]
             : actions
         }
       />
@@ -302,18 +310,30 @@ function FilePage({
   const cwd = useStore((state) => state.server?.sessions.get(id)?.cwd) ?? "";
   const folder = parentOf(path);
   const [asSource, setAsSource] = useState(lines !== null);
+  // An iPhone shows its keyboard only for a field focused during the tap.
+  const find = () =>
+    flushSync(() => {
+      setAsSource(true);
+      store.startFind(id, path);
+    });
   return (
     <section aria-label={nameOf(path)} className={styles.page}>
       <PageHeader
         back="Back"
         title={nameOf(path)}
         action={
-          isMarkdown(path) && (
-            <PreviewToggle
-              asSource={asSource}
-              onClick={() => setAsSource(!asSource)}
-            />
-          )
+          <>
+            {isMarkdown(path) && (
+              <PreviewToggle
+                asSource={asSource}
+                onClick={() => setAsSource(!asSource)}
+              />
+            )}
+            {showsSource(path, asSource) && <WrapToggle />}
+            {!isImage(path) && (
+              <IconButton icon={Search} label="Find" onClick={find} />
+            )}
+          </>
         }
       >
         <p className={styles.subtitle}>
@@ -394,6 +414,7 @@ export function App() {
   const searching = useStore((state) => state.search !== null);
   const searchField = useRef<HTMLInputElement>(null);
   useSearchKey(searchField);
+  useFindKeys();
   const sidebarId = useId();
   const panelId = useId();
   useEffect(() => {

@@ -71,6 +71,27 @@ class OxUITestCase: XCTestCase {
         app.typeKey(.escape, modifierFlags: [])
     }
 
+    // startFind opens the bar that finds text in the conversation, whose field
+    // takes the focus.
+    func startFind() {
+        app.typeKey("f", modifierFlags: .command)
+        expectExists(app.element("find"))
+    }
+
+    func findNext() { app.typeKey("g", modifierFlags: .command) }
+
+    func endFind() {
+        app.typeKey(.escape, modifierFlags: [])
+        expectGone(app.element("find"))
+    }
+
+    let nothingFound = "Not found"
+
+    // expectFindCount waits until the bar says count of the matches.
+    func expectFindCount(_ count: String, file: StaticString = #filePath, line: UInt = #line) {
+        expect(app.element("find-count"), "value == %@", count, file: file, line: line)
+    }
+
     // scrollTranscript scrolls the transcript up, 600 points partway and
     // 3000 otherwise.
     func scrollTranscript(partway: Bool = false) {

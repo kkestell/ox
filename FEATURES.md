@@ -48,6 +48,22 @@ close the browser without stopping the work.
 - Open a conversation at that message, with the words highlighted. The results
   stay until you clear the field or choose a section.
 
+## Find
+
+- Find text in the conversation or the open file, whichever you used last, with
+  Command-F, or Control-F in a browser off the Mac. On a phone, Find is in the
+  session menu and on a file's page.
+  - It finds one phrase, ignoring case, highlights every match and counts them.
+    Return and Command-G go to the next, Shift-Return and Shift-Command-G to the
+    previous. Escape or Done closes it and puts you back where you typed.
+- In a conversation, it finds what you, the agent and its children said, as you read
+  it, without the marks of Markdown. It leaves out thinking and tool calls.
+  - It starts at the newest match and goes to older ones, loading the conversation
+    back to them. The match you are at stays put while the agent works.
+  - On a phone, the up arrow goes to older matches.
+- In a file, it starts where you are and goes down. A Markdown preview turns to its
+  source.
+
 ## Unread sessions and notifications
 
 - A session is unread once a turn of yours ends, until you see it in a focused
@@ -398,6 +414,9 @@ cannot message each other.
   may show long files or files with long lines as plain text. It says why it
   can't show a file, such as text over 1 MiB or an image over 10 MiB. On a phone,
   a file is a page over the tree, or over the chat if it opened from there.
+- A file's source has line numbers, which stay out of what you copy. The Word Wrap
+  button has long lines wrap, in every file and on that device from then on. At
+  first they wrap on a phone and scroll sideways elsewhere.
 - Read a Markdown file as a preview, with the YAML it may start with as code. A
   button switches between the preview and the source, for that file until you
   close it.

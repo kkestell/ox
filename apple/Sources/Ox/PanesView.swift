@@ -63,7 +63,7 @@ private struct PaneStack: View {
                     let shown = panes.shows(path)
                     FileView(
                         store: store, path: path, shown: shown, asSource: panes.asSource.contains(path),
-                        visit: panes.visits[path])
+                        visit: panes.visits[path], find: panes.find.flatMap { $0.path == path ? $0 : nil })
                         .opacity(shown ? 1 : 0)
                         .allowsHitTesting(shown)
                         .accessibilityHidden(!shown)
@@ -104,8 +104,8 @@ private struct PaneStack: View {
             }
             .background {
                 PressMonitor { point in
-                    guard let pane = layout.pane(at: point), pane != store.panes.active else { return }
-                    store.arrange { $0.activate(pane) }
+                    let pane = layout.pane(at: point)
+                    if pane != nil || point.x < layout.chatWidth { store.arrange { $0.use(pane) } }
                 }
             }
             .coordinateSpace(.named(panesSpace))
@@ -140,7 +140,8 @@ private extension View {
 }
 
 // TabBar is a pane's tabs in a row, which scrolls once they overflow, and what
-// switches the Markdown file shown between its preview and its source.
+// has the lines of files wrap and switches the Markdown file shown between its
+// preview and its source.
 private struct TabBar: View {
     let store: Store
     let pane: Pane
@@ -165,14 +166,16 @@ private struct TabBar: View {
                 .scrollIndicators(.never)
                 .onChange(of: pane.shown, initial: true) { scroller.scrollTo(pane.shown) }
             }
-            if isMarkdown(pane.shown) {
-                PreviewToggle(asSource: store.panes.asSource.contains(pane.shown)) {
-                    store.arrange { $0.toggleSource(pane.shown) }
+            let asSource = store.panes.asSource.contains(pane.shown)
+            HStack(spacing: 8) {
+                if showsSource(pane.shown, asSource: asSource) { WrapToggle() }
+                if isMarkdown(pane.shown) {
+                    PreviewToggle(asSource: asSource) { store.arrange { $0.toggleSource(pane.shown) } }
                 }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .padding(.horizontal, 8)
             }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            .padding(.horizontal, 8)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(.bar)

@@ -501,6 +501,53 @@ private final class ShownFiles {
         #expect(h.store.search != nil)
     }
 
+    @Test func aFindAsksForTheLatestTextOnceTheLastIsAnsweredAndAgainAsMoreIsSaid() async throws {
+        let h = try Harness()
+        try await h.connect()
+        try await h.open("1", [said("A fox.")], first: 300)
+        h.store.find(.start)
+        for text in ["f", "fo", "fox"] { h.store.findFor(text) }
+        func answerFind(_ text: String, _ positions: Int...) async throws {
+            let request = try await h.next("find")
+            #expect(request.fields["text"] as? String == text && request.fields["session"] as? Int == 1)
+            let items = positions.map { ["position": $0, "count": 1] }
+            try await h.peer.write(answer(request.id, "found", ["items": items]))
+        }
+        try await answerFind("f", 300, 299)
+        try await answerFind("fox", 300, 40)
+        try await waitUntil { h.store.find?.count == "1 of 2" }
+        let current = h.store.find?.current
+        try await h.peer.write(answer(h.conversation, "item", item(301, said("Another fox."))))
+        try await answerFind("fox", 301, 300, 40)
+        try await waitUntil { h.store.find?.count == "2 of 3" }
+        #expect(h.store.find?.current == current)
+        // The next is further back than the transcript goes.
+        h.store.find(.next)
+        let page = try await h.next("open_conversation")
+        #expect(page.fields["span"] as? [String: [String: Int]] == ["earlier": ["before": 300, "count": 360]])
+        h.store.endFind()
+        h.store.find(.next)
+        #expect(h.store.find?.text == "fox", "it has the last text")
+        h.store.select("2")
+        #expect(h.store.find == nil)
+    }
+
+    @Test func aFindIsInTheFileLastUsedUntilTheChatIs() async throws {
+        let h = try Harness()
+        try await h.connect()
+        #expect(!h.store.canFind(.start))
+        try await h.open("1", [said("A fox.")])
+        #expect(h.store.canFind(.start) && !h.store.canFind(.useSelection))
+        h.store.arrange { $0.open("/a.md") }
+        h.store.find(.useSelection)
+        #expect(h.store.panes.find?.path == "/a.md" && h.store.panes.asSource == ["/a.md"])
+        h.store.arrange { $0.use(nil) }
+        h.store.find(.start)
+        #expect(h.store.find != nil)
+        h.store.arrange { $0.open("/a.png") }
+        #expect(!h.store.canFind(.start))
+    }
+
     @Test func leavingASessionDropsItsPage() async throws {
         let h = try Harness()
         try await h.connect()

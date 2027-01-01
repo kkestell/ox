@@ -3,14 +3,17 @@ import SwiftUI
 
 // FileView is what the file at path holds, or why it can't be shown. It reads
 // the file while shown, and keeps what it read while not. Markdown shows as a
-// preview unless asSource, which goes to the lines of visit and marks them.
+// preview unless asSource, which goes to the lines of visit and marks them, and
+// does each find once.
 struct FileView: View {
     let store: Store
     let path: String
     var shown = true
     let asSource: Bool
     let visit: Visit?
+    let find: FileFind?
     @State private var contents: Loaded<FileContents>?
+    @WordWrap private var wraps
 
     var body: some View {
         // A stack, since a task on a Group would restart as its content changes.
@@ -19,7 +22,8 @@ struct FileView: View {
             case nil: ProgressView()
             case .failed(let message): CannotOpen(message: message)
             case .value(.text(let text)) where isMarkdown(path) && !asSource: MarkdownPreview(text: text)
-            case .value(.text(let text)): SourceView(text: text, path: path, shown: shown, visit: visit)
+            case .value(.text(let text)):
+                SourceView(text: text, path: path, shown: shown, wraps: wraps, visit: visit, find: find)
             case .value(.image(let data)): FileImageView(data: data)
             }
         }
@@ -57,6 +61,40 @@ private struct MarkdownPreview: View {
 @concurrent
 private func parsed(_ text: String) async -> [MarkdownBlock] { parseMarkdownFile(text) }
 
+// WordWrap is whether the lines of files wrap, which each device remembers. At
+// first they do on iPhone.
+@propertyWrapper
+struct WordWrap: DynamicProperty {
+#if os(iOS)
+    @AppStorage("wordWrap") private var wraps = true
+#else
+    @AppStorage("wordWrap") private var wraps = false
+#endif
+
+    var wrappedValue: Bool {
+        get { wraps }
+        nonmutating set { wraps = newValue }
+    }
+}
+
+// WrapToggle has the lines of files wrap, or no longer.
+struct WrapToggle: View {
+    @WordWrap private var wraps
+
+    var body: some View {
+        Toggle(isOn: Binding(get: { wraps }, set: { wraps = $0 })) {
+            Label("Word Wrap", systemImage: "arrow.turn.down.left")
+        }
+        .toggleStyle(.button)
+        .help("Word Wrap")
+        .accessibilityIdentifier("word-wrap")
+    }
+}
+
+// showsSource is whether the file shows as its source, as far as its name
+// tells.
+func showsSource(_ path: String, asSource: Bool) -> Bool { !isImage(path) && (asSource || !isMarkdown(path)) }
+
 // PreviewToggle has a Markdown file show its source, or its preview again.
 struct PreviewToggle: View {
     let asSource: Bool
@@ -79,6 +117,7 @@ struct FilePage: View {
     let path: String
     let lines: Lines?
     @State private var asSource: Bool
+    @State private var find: FileFind?
 
     init(store: Store, path: String, lines: Lines?) {
         (self.store, self.path, self.lines) = (store, path, lines)
@@ -86,11 +125,26 @@ struct FilePage: View {
     }
 
     var body: some View {
-        FileView(store: store, path: path, asSource: asSource, visit: lines.map { Visit(lines: $0) })
+        FileView(store: store, path: path, asSource: asSource, visit: lines.map { Visit(lines: $0) }, find: find)
             .toolbar {
+                if showsSource(path, asSource: asSource) {
+                    ToolbarItem(placement: .topBarTrailing) { WrapToggle() }
+                }
                 if isMarkdown(path) {
                     ToolbarItem(placement: .topBarTrailing) {
-                        PreviewToggle(asSource: asSource) { asSource.toggle() }
+                        PreviewToggle(asSource: asSource) {
+                            asSource.toggle()
+                            find = nil
+                        }
+                    }
+                }
+                if !isImage(path) {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Find", systemImage: "magnifyingglass") {
+                            find = FileFind(path: path, action: .start, id: (find?.id ?? 0) + 1)
+                            asSource = true
+                        }
+                        .accessibilityIdentifier("find-in-file")
                     }
                 }
             }

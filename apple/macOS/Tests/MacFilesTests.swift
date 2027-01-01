@@ -5,7 +5,10 @@ final class MacFilesTests: OxUITestCase {
     @discardableResult
     private func launchFiles() throws -> Fixture {
         let fixture = try launch(Spec(
-            workspaces: [WorkspaceSpec(name: "alpha", files: ["src/a.swift": "let a = 1\n", "b.txt": "two\n", "c.txt": "three\n", "d.md": "# Four\n"])],
+            workspaces: [WorkspaceSpec(name: "alpha", files: [
+                "src/a.swift": "let a = 1\n", "b.txt": "two\n", "c.txt": "three\n", "d.md": "# Four\n",
+                "long.txt": String(repeating: "blade ", count: 1000) + "\n",
+            ])],
             sessions: [SessionSpec(workspace: "alpha", prompt: "long"), SessionSpec(workspace: "alpha", prompt: "Hello.")]),
             selecting: 0)
         expectExists(app.text("Line 80."))
@@ -108,6 +111,43 @@ final class MacFilesTests: OxUITestCase {
         toggle.click()
         expectExists(app.staticTexts["Four"])
         expectGone(source("# Four"))
+    }
+
+    // Command-F finds in what was last used. A preview shows its source first.
+    func testFindIsInTheFileOrTheChatLastUsed() throws {
+        try launchFiles()
+        row("d.md").click()
+        expectExists(app.staticTexts["Four"])
+        app.typeKey("f", modifierFlags: .command)
+        expectExists(source("# Four"))
+        eventually("the file has the system's find bar, beside the search of sessions") { app.searchFields.count == 2 }
+        XCTAssertFalse(app.element("find").exists, "the chat has none")
+        app.typeText("four")
+        attach("Find in a file")
+        app.typeKey(.escape, modifierFlags: [])
+        app.prompt.click()
+        app.typeKey("f", modifierFlags: .command)
+        app.typeText("line 80")
+        expectFindCount("1 of 1")
+        attach("Find in the chat")
+        endFind()
+        app.typeText("Unsent")
+        expect(app.prompt, "value == 'Unsent'")
+    }
+
+    func testLinesWrapWhenAsked() throws {
+        try launchFiles()
+        row("long.txt").click()
+        let text = source("blade")
+        expectExists(text)
+        let window = app.windows.firstMatch.frame.width
+        XCTAssertGreaterThan(text.frame.width, window, "the line goes on past the window")
+        let wrap = app.checkBoxes["word-wrap"]
+        wrap.click()
+        // The choice outlives the test.
+        addTeardownBlock { @MainActor in wrap.click() }
+        eventually("the line wraps") { text.frame.width < window }
+        attach("Word Wrap")
     }
 
     // A tab dropped on an edge gets a pane of its own there, and dropped on the

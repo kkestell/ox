@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import {
   activeTab,
   closeTab,
+  enterChat,
+  fileInUse,
   keepTab,
   moveTab,
   noTabs,
@@ -11,6 +13,7 @@ import {
   resizeChat,
   resizeSplit,
   shareAfter,
+  showSource,
   showTab,
   type Tab,
   type Tabs,
@@ -223,4 +226,24 @@ test("the chat grows until a pane beside it, or it, would get too small", () => 
   // It is as wide once files open again.
   const resized = closeTab(resizeChat(one, 500, 100, 1000), a);
   expect(openFile(resized, b).chatShare).toBeCloseTo(0.6);
+});
+
+test("the file last used is the one shown in the active pane, until the chat is used", () => {
+  const open = having(a, b);
+  expect(fileInUse(noTabs)).toBeUndefined();
+  expect(fileInUse(open)).toBe(b);
+  const chat = enterChat(open);
+  expect(fileInUse(chat)).toBeUndefined();
+  expect(enterChat(chat)).toBe(chat);
+  expect(fileInUse(showTab(chat, b))).toBe(b);
+  expect(fileInUse(openFile(chat, c))).toBe(c);
+});
+
+test("only Markdown that shows its preview turns to its source", () => {
+  const open = having(a, "/b.md");
+  const source = showSource(open, "/b.md");
+  expect([...source.asSource]).toEqual(["/b.md"]);
+  expect(showSource(source, "/b.md")).toBe(source);
+  expect(showSource(open, a)).toBe(open);
+  expect(showSource(open, "/c.md")).toBe(open);
 });

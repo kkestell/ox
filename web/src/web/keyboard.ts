@@ -1,5 +1,12 @@
 import type { MouseEvent } from "react";
 
+export const onMac = navigator.platform.startsWith("Mac");
+
+/** Whether the key of `event` is for a command: with Command, or Control off the Mac. */
+export function commandHeld({ metaKey, ctrlKey }: globalThis.KeyboardEvent) {
+  return onMac ? metaKey && !ctrlKey : ctrlKey && !metaKey;
+}
+
 /** Whether focus in a field brings up a keyboard on the screen. */
 export const keyboardOnScreen = () => matchMedia("(pointer: coarse)").matches;
 

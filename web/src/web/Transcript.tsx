@@ -29,6 +29,7 @@ import {
 import {
   memo,
   type ReactNode,
+  type RefObject,
   useEffect,
   useId,
   useLayoutEffect,
@@ -49,7 +50,15 @@ import { IconButton } from "./Button";
 import { FileLink, NamedBy } from "./FileLinks";
 import { fileAt } from "./references";
 import { classNames } from "./classNames";
+import { type Match, phraseSaid } from "./find";
 import { clearHighlight, highlight } from "./highlight";
+import {
+  highlightMatches,
+  matchesIn,
+  scrollAcross,
+  type Shown,
+  showsIn,
+} from "./matches";
 import { Previews, SentImages, ShownImage } from "./Images";
 import { Markdown } from "./Markdown";
 import { Menu, type MenuHandle, menuTrigger } from "./Menu";
@@ -67,7 +76,7 @@ import {
   type ToolView,
 } from "./toolView";
 import styles from "./Transcript.module.css";
-import { useTranscriptFollow } from "./useTranscriptFollow";
+import { leadingRow, useTranscriptFollow } from "./useTranscriptFollow";
 
 /**
  * A row the reader opens for more, closed at first. Closed, it renders none
@@ -81,8 +90,8 @@ function Disclosure({
   children,
 }: {
   summary: (open: boolean) => ReactNode;
-  /** What a search found in it, which opens it. */
-  found?: Found | null;
+  /** What a search or a find led to in it, which opens it. */
+  found?: Found | Match | null;
   onToggle: () => void;
   children: ReactNode;
 }) {
@@ -269,12 +278,14 @@ function Received({
 }: {
   from: string;
   text: string;
-  found: Found | null;
+  found: Found | Match | null;
   onToggle: () => void;
 }) {
   const { first, rest } = useMemo(() => excerptOf(text), [text]);
   const whole = (
-    <Markdown text={text} streaming={false} className={styles.quiet} />
+    <div data-said>
+      <Markdown text={text} streaming={false} className={styles.quiet} />
+    </div>
   );
   if (rest === "") {
     return (
@@ -296,7 +307,11 @@ function Received({
           <span className={styles.line}>
             <span className={styles.from}>From: {from}</span>
             {!open && (
-              <span className={styles.cut} dangerouslySetInnerHTML={first} />
+              <span
+                data-said
+                className={styles.cut}
+                dangerouslySetInnerHTML={first}
+              />
             )}
           </span>
         </>
@@ -321,7 +336,7 @@ function Reply({
   const menu = useRef<MenuHandle>(null);
   return (
     <>
-      <div {...menuTrigger(menu, "selectable")}>
+      <div data-said {...menuTrigger(menu, "selectable")}>
         <Markdown text={entry.text} streaming={streaming} />
       </div>
       <Menu
@@ -355,8 +370,8 @@ const Row = memo(function Row({
   session: SessionId;
   entry: Entry;
   streaming: boolean;
-  /** What a search found in it. */
-  found: Found | null;
+  /** What a search or a find led to in it. */
+  found: Found | Match | null;
   onDisclosure: () => void;
 }) {
   switch (entry.kind) {
@@ -364,7 +379,9 @@ const Row = memo(function Row({
       return (
         <div className={styles.user}>
           {entry.text.trim() !== "" && (
-            <div className={styles.bubble}>{entry.text}</div>
+            <div data-said className={styles.bubble}>
+              {entry.text}
+            </div>
           )}
           <SentImages images={entry.images} />
         </div>
@@ -440,6 +457,45 @@ function visible(entry: Entry) {
   return "text" in entry ? entry.text.trim() !== "" : entry.kind !== "end";
 }
 
+/** The row of `entry` in `list`, if it has one. */
+function rowOf(list: Element | null, entry: number) {
+  return list?.querySelector(`:scope > [data-entry="${entry}"]`) ?? null;
+}
+
+/** Highlights what the user finds in the conversation, in the rows that show. */
+function useMatches(
+  viewport: RefObject<HTMLElement | null>,
+  content: RefObject<HTMLElement | null>,
+) {
+  const answer = useStore(({ find }) =>
+    find?.path === null ? find.answer : null,
+  );
+  const match = useStore(({ find }) =>
+    find?.path === null ? find.current : null,
+  );
+  useLayoutEffect(() => {
+    const box = viewport.current;
+    const rows = content.current?.children;
+    const phrase = phraseSaid(answer?.text ?? "");
+    if (!box || !rows || !answer || !phrase) return;
+    const hits = new Set(answer.hits.map(({ entry }) => entry));
+    return highlightMatches(box, () => {
+      const shown: Shown = { matches: [], current: undefined };
+      const { top, bottom } = box.getBoundingClientRect();
+      for (let at = leadingRow(rows, top); at < rows.length; at++) {
+        const row = rows[at];
+        if (!row || row.getBoundingClientRect().top > bottom) break;
+        const entry = Number(row.getAttribute("data-entry") ?? NaN);
+        if (!hits.has(entry)) continue;
+        const ranges = matchesIn(row, phrase);
+        shown.matches.push(...ranges);
+        if (entry === match?.entry) shown.current = ranges[match.nth];
+      }
+      return shown;
+    });
+  }, [answer, match, viewport, content]);
+}
+
 /**
  * The watched session's entries, newest at the bottom. It follows the newest
  * while the reader is at the end, holds still while the reader is not, and
@@ -482,7 +538,7 @@ export function Transcript({ session }: { session: SessionId }) {
     state.found?.session === session ? state.found : null,
   );
   const foundRow = useRef<HTMLLIElement>(null);
-  const { reveal } = follow;
+  const { reveal, stay } = follow;
   const reached = found !== null && (all[0]?.id ?? Infinity) <= found.entry;
   useLayoutEffect(() => {
     const row = foundRow.current;
@@ -498,8 +554,24 @@ export function Transcript({ session }: { session: SessionId }) {
       clearHighlight();
     };
   }, [found, reached, reveal]);
+  const match = useStore(({ find }) =>
+    find?.path === null ? find.current : null,
+  );
+  const { viewport, content } = follow;
+  const matched = match !== null && (all[0]?.id ?? Infinity) <= match.entry;
+  useLayoutEffect(() => {
+    const row = match && rowOf(content.current, match.entry);
+    const phrase = phraseSaid(store.state.find?.answer?.text ?? "");
+    const box = viewport.current;
+    if (!matched || !row || !phrase || !box) return;
+    const range = matchesIn(row, phrase)[match.nth];
+    if (range) scrollAcross(box, range);
+    // One that shows stays where it is, as the reader types or goes on.
+    if (!range || !showsIn(box, range)) reveal(range ?? row);
+    else stay();
+  }, [match, matched, content, viewport, reveal, stay]);
+  useMatches(viewport, content);
   // Markdown's links are HTML, so they have no handlers of their own.
-  const { viewport } = follow;
   useEffect(() => {
     const box = viewport.current;
     const open = (event: MouseEvent) => {
@@ -531,6 +603,7 @@ export function Transcript({ session }: { session: SessionId }) {
                     ? entry.id
                     : `prompt:${entry.prompt}`
                 }
+                data-entry={entry.id}
                 ref={entry.id === found?.entry ? foundRow : undefined}
                 className={classNames(
                   (entry.kind === "tool" || entry.kind === "ended") &&
@@ -542,7 +615,13 @@ export function Transcript({ session }: { session: SessionId }) {
                   session={session}
                   entry={entry}
                   streaming={running && entry === last}
-                  found={entry.id === found?.entry ? found : null}
+                  found={
+                    entry.id === match?.entry
+                      ? match
+                      : entry.id === found?.entry
+                        ? found
+                        : null
+                  }
                   onDisclosure={follow.disclosed}
                 />
               </li>

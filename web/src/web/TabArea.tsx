@@ -9,7 +9,7 @@ import {
 } from "react";
 import { IconButton } from "./Button";
 import { classNames } from "./classNames";
-import { FileView, PreviewToggle } from "./FileView";
+import { FileView, PreviewToggle, showsSource, WrapToggle } from "./FileView";
 import { isMarkdown, nameOf, relative } from "./files";
 import { Separator } from "./Separator";
 import type { SessionId } from "./session";
@@ -18,6 +18,7 @@ import styles from "./TabArea.module.css";
 import {
   chatWidth,
   closeTab,
+  enterChat,
   keepTab,
   moveTab,
   noTabs,
@@ -92,6 +93,8 @@ export function TabArea({
         ref={chat}
         className={styles.chat}
         style={{ flexBasis: root ? chatWidth(tabs) : "100%" }}
+        onPointerDownCapture={() => store.arrange(session, enterChat)}
+        onFocusCapture={() => store.arrange(session, enterChat)}
       >
         {children}
       </div>
@@ -379,6 +382,7 @@ function TabBar({
           );
         })}
       </div>
+      {showsSource(pane.shown, tabs.asSource.has(pane.shown)) && <WrapToggle />}
       {isMarkdown(pane.shown) && (
         <PreviewToggle
           asSource={tabs.asSource.has(pane.shown)}

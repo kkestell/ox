@@ -19,9 +19,10 @@ export type Sample = {
 /**
  * Why the box is measured: an ordinary scroll, resize, or content change; a
  * box shown again after being hidden; a row the reader opened or closed; or
- * the reader asking to jump to the end.
+ * the reader asking to jump to the end, or to a part of the content, where
+ * they then stay.
  */
-export type Cause = "measure" | "reveal" | "disclosure" | "jump";
+export type Cause = "measure" | "reveal" | "disclosure" | "jump" | "seek";
 
 /** How close to the end, in pixels, still counts as at the end. */
 const band = 8;
@@ -59,6 +60,8 @@ export function transcriptFollow() {
     if (!previous || cause === "jump") {
       following = true;
       target = 0;
+    } else if (cause === "seek") {
+      following = false;
     } else {
       const moved = top !== clamp(previous.top);
       const resized =

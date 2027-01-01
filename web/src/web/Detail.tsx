@@ -11,6 +11,7 @@ import { Approvals } from "./Approvals";
 import { Button } from "./Button";
 import { Composer, type Mode } from "./Composer";
 import styles from "./Detail.module.css";
+import { FindBar } from "./FindBar";
 import type { Draft } from "./groups";
 import { keepFocus } from "./keyboard";
 import { Menu } from "./Menu";
@@ -119,6 +120,8 @@ export function SessionDetail({ id }: { id: SessionId }) {
   });
   const on = useStore((state) => state.server?.sessions.get(id)?.agent);
   const cwd = useStore((state) => state.server?.sessions.get(id)?.cwd);
+  const phone = useStore((state) => state.onePane);
+  const finding = useStore((state) => state.find?.path === null);
   const agents = useStore((state) => state.server?.agents) ?? [];
   const chosen = useStore((state) => state.server?.chosen) ?? [];
   const offer = useStore((state) =>
@@ -162,6 +165,7 @@ export function SessionDetail({ id }: { id: SessionId }) {
         : { kind: "prompt" };
   return (
     <div className={styles.detail} {...drop}>
+      {!phone && <FindBar path={null} />}
       {history === null ? (
         <DetailLoading />
       ) : (
@@ -169,7 +173,8 @@ export function SessionDetail({ id }: { id: SessionId }) {
         // inherits nothing of the last one's scrolling.
         <Transcript key={`${id}/${history}`} session={id} />
       )}
-      <div className={styles.bottom}>
+      {phone && <FindBar path={null} />}
+      <div className={styles.bottom} hidden={phone && finding}>
         <div className={styles.waiting}>
           <Approvals session={id} />
         </div>

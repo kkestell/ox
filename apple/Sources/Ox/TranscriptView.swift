@@ -107,6 +107,7 @@ struct DetailView: View {
         }
         .onChange(of: store.selection) { pages = [] }
         .onChange(of: pages) {
+            store.endFind()
             store.chatCovered = switch pages.first {
             case .files, .file: true
             case .changes, .processes, nil: false
@@ -137,6 +138,7 @@ struct DetailView: View {
             Button { pages = [.files] } label: { filesLabel }
             Button { pages = [.changes] } label: { changesLabel }
             Button { pages = [.processes] } label: { ProcessesButtonLabel(count: count) }
+            Button("Find", systemImage: "magnifyingglass") { store.startFind() }
             Divider()
 #endif
             SessionActions(store: store, session: session?.id)
@@ -262,21 +264,34 @@ struct SessionContent: View {
         } else { nil }
         return VStack(spacing: 0) {
             content
-                .safeAreaInset(edge: .top, spacing: 0) { DetailStatus(store: store) }
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    VStack(spacing: 0) {
+#if os(macOS)
+                        if let find = store.find {
+                            FindBar(store: store, find: find).background(.bar)
+                            Divider()
+                        }
+#endif
+                        DetailStatus(store: store)
+                    }
+                }
                 .safeAreaBar(edge: .bottom) {
-                    if let session, composing {
+                    if let session, composing, !finding {
                         ComposerView(store: store, session: session.id)
                             // Each session gets its own editor, which takes focus
                             // as soon as the session is selected.
                             .id(session.id)
                     }
                 }
-            if let session, composing {
+            if let session, composing, !finding {
                 StatusLine(store: store, session: session.id, limits: session.archived ? [] : store.limits(session.id))
                     .disabled(session.archived)
                     .opacity(session.archived ? 0.5 : 1)
             }
         }
+#if os(iOS)
+        .background { FindNavigator(store: store, find: store.find) }
+#endif
         .droppingImages(beginAttachment: dropAttachment)
         .quickLookPreview(Binding(get: { store.shownImage }, set: { if $0 == nil { store.dismissImage() } }))
         .environment(store)
@@ -301,6 +316,15 @@ struct SessionContent: View {
         }
     }
 
+    // finding is whether the iPhone's find navigator has the composer's place.
+    private var finding: Bool {
+#if os(iOS)
+        store.find != nil
+#else
+        false
+#endif
+    }
+
     private var awaiting: Set<String> { session.map { store.awaiting($0.id) } ?? [] }
 
     @ViewBuilder private var content: some View {
@@ -313,6 +337,7 @@ struct SessionContent: View {
                 transcript: shown.transcript, awaiting: awaiting, acting: store.chat(shown.id).acting,
                 directory: store.listing?.sessions[shown.id]?.directory ?? "",
                 working: store.showsWorking(shown.id), covered: store.chatCovered, found: store.found,
+                find: store.find,
                 readEarlier: store.readEarlier)
                 .id(shown.id)
         } else {
@@ -503,6 +528,9 @@ struct TranscriptView: View {
     var covered = false
     // found is what a search led to, which the view scrolls to and highlights.
     var found: Found? = nil
+    // find is what the user finds in the transcript. The view highlights its
+    // matches, and scrolls to the one they are at unless it shows.
+    var find: Find? = nil
     // readEarlier asks for the rows before the transcript's first, while it
     // has any.
     var readEarlier: () -> Void = {}
@@ -518,10 +546,14 @@ struct TranscriptView: View {
     @State private var expanded: Set<Row.ID> = []
     // bottomShows is whether the bottom is in view.
     @State private var bottomShows = true
+    @State private var matchPlace = MatchPlace()
 
     var body: some View {
         let rows = transcript.rows
         let foundRow = found.flatMap(transcript.row)
+        let goal = find.flatMap { find in
+            find.current.flatMap { transcript.row(of: $0, find) }.map { Goal(row: $0, visit: find.visits) }
+        }
         let start = window.start(of: rows.count)
         // steers are the messages the agent takes as soon as it can. The
         // composer lists the prompts queued for after the turn.
@@ -540,7 +572,7 @@ struct TranscriptView: View {
                         transcript: transcript, row: row, previous: i > 0 ? rows[i - 1] : nil,
                         directory: directory, awaiting: awaiting,
                         expanded: expanded.contains(row.id), setExpanded: { setExpanded(row.id, $0) })
-                        .environment(\.foundWords, row.id.position == foundRow?.position ? found?.words ?? [] : [])
+                        .environment(\.marks, marks(of: row.id, foundRow))
                 }
                 if !steers.isEmpty || pending != nil {
                     VStack(alignment: .leading, spacing: 0) {
@@ -565,6 +597,10 @@ struct TranscriptView: View {
             .padding(20)
             .frame(maxWidth: 800, alignment: .leading)
             .frame(maxWidth: .infinity)
+            .onCurrentMatch { place in
+                matchPlace.match = place
+                if matchPlace.awaited, place != nil { showMatch() }
+            }
         }
 #if os(iOS)
         .scrollDismissesKeyboard(.interactively)
@@ -580,6 +616,12 @@ struct TranscriptView: View {
             if !new.isSubset(of: old) { returnToBottom() }
         }
         .task(id: foundRow) { if let foundRow { reveal(foundRow) } }
+        .task(id: goal) { if let goal { goToMatch(in: goal.row) } }
+        .onScrollGeometryChange(for: CGRect.self, of: shown) { old, new in
+            matchPlace.shown = new
+            // The iPhone's keyboard can cover the match as it comes.
+            if old.height != new.height, matchPlace.kept { showMatch() }
+        }
         .onScrollGeometryChange(for: Bool.self, of: { bottomGap($0) <= 8 }) { bottomShows = $1 }
         .onChange(of: follow.holdsBottom) { _, holds in
             if holds { window.release(of: rows.count) } else { window.hold(of: rows.count) }
@@ -608,6 +650,8 @@ struct TranscriptView: View {
         }
         .onScrollPhaseChange { old, new, context in
             if new.byUser && !old.byUser {
+                matchPlace.awaited = false
+                matchPlace.kept = false
                 follow.began()
             } else if new == .idle {
                 if follow.ended(gap: bottomGap(context.geometry)) {
@@ -661,8 +705,44 @@ struct TranscriptView: View {
         position.scrollTo(id: id, anchor: .center)
     }
 
+    // marks are what a row highlights: what the user finds, or else what a
+    // search found.
+    private func marks(of row: Row.ID, _ foundRow: Row.ID?) -> Marks {
+        if let marks = find.flatMap({ transcript.marks(of: row, $0) }) { return marks }
+        return found.map { row.position == foundRow?.position ? .words($0.words) : .none } ?? .none
+    }
+
+    // goToMatch goes to the match that the user is at, which is in row. Where in
+    // it is known once the row shows.
+    private func goToMatch(in row: Row.ID) {
+        matchPlace.kept = true
+        if matchPlace.match != nil {
+            follow.sought()
+            showMatch()
+        } else {
+            matchPlace.awaited = true
+            reveal(row)
+        }
+    }
+
+    // showMatch scrolls to the match that the user is at, unless it shows.
+    private func showMatch() {
+        guard let match = matchPlace.match else { return }
+        matchPlace.awaited = false
+        let shown = matchPlace.shown
+        if match.minY < shown.minY || match.maxY > shown.maxY {
+            position.scrollTo(y: max(0, match.midY - shown.height / 2))
+        }
+    }
+
+    // shown is the part of the content in view, past what covers its edges.
+    private func shown(_ geometry: ScrollGeometry) -> CGRect {
+        geometry.visibleRect.inset(top: geometry.contentInsets.top, bottom: geometry.contentInsets.bottom)
+    }
+
     // returnToBottom follows again and scrolls to the bottom edge.
     private func returnToBottom() {
+        matchPlace.kept = false
         follow.returned()
         position.scrollTo(edge: .bottom)
     }
@@ -677,6 +757,30 @@ struct TranscriptView: View {
         } else {
             expanded.remove(id)
         }
+    }
+}
+
+// Goal is a time that the user went to a match, in a row.
+private struct Goal: Equatable {
+    let row: Row.ID
+    let visit: Int
+}
+
+// MatchPlace is where the match that the user is at is in the content, once it
+// is laid out, and what of the content is in view. No view reads it to draw.
+@MainActor
+private final class MatchPlace {
+    var match: CGRect?
+    var shown = CGRect.zero
+    // awaited is whether the view goes to the match once it is laid out.
+    var awaited = false
+    // kept is whether the match stays in view, until the reader scrolls.
+    var kept = false
+}
+
+private extension CGRect {
+    func inset(top: CGFloat, bottom: CGFloat) -> CGRect {
+        CGRect(x: minX, y: minY + top, width: width, height: height - top - bottom)
     }
 }
 

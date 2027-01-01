@@ -1,5 +1,6 @@
 mod children;
 mod pending;
+mod phrase;
 mod run;
 mod session;
 mod store;

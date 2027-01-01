@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use ox_harness::{Change, ImageType, ToolServer, Usage, UsageLimit};
-use ox_protocol::{ApprovalMode, Output, ResponseBody, Span};
+use ox_protocol::{ApprovalMode, FoundItem, Output, ResponseBody, Span};
 use serde_json::{Value, json};
 
 use native::{begin, finish, ready, start_with, took, working};
@@ -413,6 +413,47 @@ fn a_search_finds_the_newest_message_of_each_session_no_other_started() {
         [passage(new, 1, false), passage(old, 0, true)]
     );
     assert_eq!(store.search(" ").unwrap(), []);
+}
+
+#[test]
+fn a_find_counts_the_phrase_in_each_message_of_one_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ox.db");
+    let (store, _) = store::Store::open(&path).unwrap();
+    let session = create(&store, None, &from_user("first"));
+    let other = create(&store, None, &from_user("second"));
+    let message = |from, text| {
+        Item::Message(Message {
+            from,
+            ..from_user(text)
+        })
+    };
+    let thought = Item::Text {
+        text: "red fox".into(),
+        complete: true,
+        thinking: true,
+    };
+    let items = [
+        message(Author::User, "A **red** fox, a Red  Fox and a fox red."),
+        text("A **red** fox.\n\n- a red\n  fox\n- red\n- fox", true),
+        message(Author::Session("tests".into()), "A `red` fox."),
+        message(Author::Ox, "red fox"),
+        thought,
+    ];
+    let db = rusqlite::Connection::open(&path).unwrap();
+    for id in [session, other] {
+        for (position, item) in (0..).zip(&items) {
+            let body = serde_json::to_string(item).unwrap();
+            db.execute("INSERT INTO items VALUES (?, ?, ?)", (id, position, body))
+                .unwrap();
+        }
+    }
+    let found = |position, count| FoundItem { position, count };
+    assert_eq!(
+        store.find(session, " red fox ").unwrap(),
+        [found(2, 1), found(1, 2), found(0, 1)]
+    );
+    assert_eq!(store.find(session, " ").unwrap(), []);
 }
 
 #[test]

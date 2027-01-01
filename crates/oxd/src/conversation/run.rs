@@ -17,10 +17,10 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use jiff::Timestamp;
 use ox_harness::{Launch, ToolServer, Usage};
 use ox_protocol::{
-    Approval, ApprovalMode, Attachments, Caller, ChildName, Decision, HarnessModel, McpCall,
-    McpServer, McpServerDraft, McpServerInfo, Output, Passage, Paths, Purpose, ResponseBody,
-    ServerName, SessionInfo, SessionTitle, SkillInfo, Span, StartRequest, ToolCall, WebCall,
-    Workspace,
+    Approval, ApprovalMode, Attachments, Caller, ChildName, Decision, FoundItem, HarnessModel,
+    McpCall, McpServer, McpServerDraft, McpServerInfo, Output, Passage, Paths, Purpose,
+    ResponseBody, ServerName, SessionInfo, SessionTitle, SkillInfo, Span, StartRequest, ToolCall,
+    WebCall, Workspace,
 };
 use ox_skills::Skills;
 use ox_tools::{Plan, Tools};
@@ -1111,6 +1111,11 @@ impl Sessions {
     /// The newest message to have every word of `text` in each session no other started.
     pub fn search(&self, text: &str) -> Result<Vec<Passage>> {
         self.store.search(text)
+    }
+
+    /// The items of session `id`'s conversation that have the phrase `text`, newest first.
+    pub fn find(&self, id: i64, text: &str) -> Result<Vec<FoundItem>> {
+        self.store.find(id, text)
     }
 
     /// The contents of image `id` in base64.

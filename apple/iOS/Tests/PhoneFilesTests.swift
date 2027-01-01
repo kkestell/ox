@@ -45,6 +45,40 @@ final class PhoneFilesTests: OxUITestCase {
         expectExists(app.text("Title"))
     }
 
+    // Without wrap, the system's find goes sideways to a match far along.
+    func testFindAndWrapInAFile() throws {
+        let long = String(repeating: "spring ", count: 100) + "blade\n"
+        try launch(Spec(
+            workspaces: [WorkspaceSpec(name: "alpha", files: ["a.txt": "See `b.txt`.\n" + long, "b.md": "# Title\n"])],
+            sessions: [SessionSpec(workspace: "alpha", prompt: "Hello")]), selecting: 0)
+        expectExists(app.prompt)
+        openPanel("Files")
+        app.element("a.txt").tap()
+        let text = app.textViews["source"]
+        expect(text, "value CONTAINS 'blade'")
+        let screen = app.windows.firstMatch.frame.width
+        XCTAssertEqual(text.frame.width, screen, accuracy: 1, "lines wrap at first")
+        let wrap = app.navigationBars.buttons["Word Wrap"]
+        wrap.tap()
+        // The choice outlives the test.
+        addTeardownBlock { @MainActor in wrap.tap() }
+        eventually("the line goes on past the screen") { text.frame.width > 2 * screen }
+        XCTAssertEqual(text.frame.minX, 0, accuracy: 1)
+        app.navigationBars.buttons["Find"].tap()
+        expect(app.searchFields.firstMatch, "hasKeyboardFocus == true")
+        app.typeText("blade")
+        let end = NSPredicate(format: "label BEGINSWITH 'Horizontal scroll bar' AND value == '100%'")
+        expectExists(app.otherElements.matching(end).firstMatch, "the match is in view")
+        app.buttons["find.doneButton"].tap()
+        expectGone(app.searchFields.firstMatch)
+        back()
+        app.element("b.md").tap()
+        expectExists(app.text("Title"))
+        XCTAssertFalse(wrap.exists, "a preview has no lines")
+        app.navigationBars.buttons["Find"].tap()
+        expect(app.textViews["source"], "value CONTAINS '# Title'", "the source shows, to find in")
+    }
+
     // A session is read once its transcript shows, not behind its files.
     func testATurnThatEndsBehindTheFilesIsUnread() throws {
         let fixture = try launch(Spec(

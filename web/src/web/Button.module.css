@@ -102,6 +102,12 @@
     --icon-size: var(--phone-header-icon-size);
   }
 
+  :where(.headerButtons) > button[aria-pressed="true"] {
+    border-radius: var(--radius-full);
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+  }
+
   :where(.headerButtons) > button svg {
     stroke-width: var(--phone-header-icon-stroke);
   }

@@ -24,6 +24,22 @@ public struct Visit: Sendable, Equatable {
     }
 }
 
+/// A time that the user had a file's view find something.
+public struct FileFind: Sendable, Equatable {
+    public enum Action: Sendable {
+        case start, next, previous, useSelection, jumpToSelection
+    }
+
+    public let path: String
+    public let action: Action
+    /// New for each.
+    public let id: Int
+
+    public init(path: String, action: Action, id: Int) {
+        (self.path, self.action, self.id) = (path, action, id)
+    }
+}
+
 /// Where a dragged tab lands.
 public enum TabTarget: Sendable, Equatable {
     public enum Edge: Sendable, CaseIterable {
@@ -70,6 +86,10 @@ public struct Panes: Sendable, Equatable {
     /// The lines that the open files show, by path.
     public private(set) var visits: [String: Visit] = [:]
     private var nextVisit = 0
+    /// Whether the user has used the chat since the active pane.
+    private var inChat = false
+    /// What the user last had a file's view find, which the view does once.
+    public private(set) var find: FileFind?
 
     public init() {}
 
@@ -95,15 +115,27 @@ public struct Panes: Sendable, Equatable {
 
     fileprivate func pane(of path: String) -> Pane? { panes.first { $0.tabs.contains(path) } }
 
-    public mutating func activate(_ pane: Int) {
-        if panes.contains(where: { $0.id == pane }) { active = pane }
+    /// The file the user last used, unless they have used the chat since.
+    public var fileInUse: String? { inChat ? nil : activePane?.shown }
+
+    /// Notes that the user uses the pane, or the chat if nil.
+    public mutating func use(_ pane: Int?) {
+        inChat = pane == nil
+        if let pane, panes.contains(where: { $0.id == pane }) { active = pane }
+    }
+
+    /// Has the view of an open file find, for which Markdown shows its source.
+    public mutating func find(_ action: FileFind.Action, in path: String) {
+        find = FileFind(path: path, action: action, id: nextVisit)
+        nextVisit += 1
+        if isMarkdown(path) { asSource.insert(path) }
     }
 
     /// Shows an open file, and makes its pane the active one.
     public mutating func show(_ path: String) {
         guard let pane = pane(of: path) else { return }
         update(pane.id) { $0.shown = path }
-        active = pane.id
+        use(pane.id)
     }
 
     /// Shows the tab that many places from the one the active pane shows, around its ends.
@@ -145,6 +177,7 @@ public struct Panes: Sendable, Equatable {
     private mutating func forget(_ path: String) {
         asSource.remove(path)
         visits[path] = nil
+        if find?.path == path { find = nil }
     }
 
     /// Makes the file's tab one that opening another doesn't replace.
@@ -164,6 +197,8 @@ public struct Panes: Sendable, Equatable {
     /// Shows the source of an open Markdown file, or its preview again.
     public mutating func toggleSource(_ path: String) {
         if asSource.remove(path) == nil { asSource.insert(path) }
+        // The source is a new view the next time.
+        if find?.path == path { find = nil }
     }
 
     /// Moves a dragged tab, shows it, and keeps it. A target whose pane is gone changes nothing.

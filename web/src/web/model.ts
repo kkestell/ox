@@ -23,11 +23,14 @@ import {
   sessionTitle,
   workspaceName,
 } from "./groups";
+import { isImage } from "./files";
+import { answered, type Find, type FindAnswer, stepped } from "./find";
 import {
   type Layout,
   panelWidths,
   parseLayout,
   serializeLayout,
+  wraps,
 } from "./layout";
 import { type Notice, Notices } from "./notices";
 import {
@@ -60,7 +63,15 @@ import {
 } from "./settings";
 import type { Listed } from "./skills";
 import { receive, type ServerState } from "./state";
-import { chatOnScreen, openFile, type Tabs, tabsOf } from "./tabs";
+import {
+  chatOnScreen,
+  fileInUse,
+  isOpen,
+  openFile,
+  showSource,
+  type Tabs,
+  tabsOf,
+} from "./tabs";
 import {
   blank,
   type Composed,
@@ -228,6 +239,8 @@ export type State = Layout &
     search: Search | null;
     /** The entry the route's session opened at, from a search. */
     found: Found | null;
+    /** What the user finds in the route's session, while the bar for it shows. */
+    find: Find | null;
     /** The session this page's connection watches, as last asked. */
     watching: SessionId | null;
     /** The approvals whose answers are on their way, by ID. */
@@ -276,6 +289,10 @@ export class Model {
   private extending = false;
   /** Whether oxd is searching. */
   private searching = false;
+  /** Whether oxd is finding matches in a conversation. */
+  private matching = false;
+  /** What the user found last, which the bar has as it opens again. */
+  private lastFind = "";
   /** The paths to ask oxd for next, by the directory of the agents' sessions. */
   private readonly finding = new Map<string, Set<string>>();
   /** How often the settings have opened. */
@@ -294,6 +311,7 @@ export class Model {
       files: new Map(),
       search: null,
       found: null,
+      find: null,
       watching: null,
       answering: new Set(),
       offers: new Map(),
@@ -355,6 +373,12 @@ export class Model {
       const { search } = this.state;
       if (search) this.set({ search: { ...search, answer: null } });
       void this.findPassages();
+      const { find } = this.state;
+      // The last connection can have left it unanswered.
+      if (find?.path === null && find.answer) {
+        const answer = { ...find.answer, newest: null };
+        this.set({ find: { ...find, answer } });
+      }
     }
     if (message.type === "snapshot" || message.type === "workspaces") {
       const listed = new Set(message.workspaces.map(({ path }) => path));
@@ -374,6 +398,7 @@ export class Model {
       }
     }
     if (server?.watched) this.recoverEdit(server.watched.id);
+    void this.findMatches();
     this.reconcile();
   }
 
@@ -399,7 +424,7 @@ export class Model {
       this.set({ found: null });
     }
     if (pathOf(route) !== pathOf(left)) {
-      this.set({ route });
+      this.set({ route, find: null });
       const draft = left.kind === "draft" && this.state.drafts.get(left.id);
       if (draft && blank(draft)) this.discardDraft(draft.id);
     }
@@ -495,16 +520,21 @@ export class Model {
     });
     this.extending = false;
     // Asked for once: where it can't be reached, the transcript shows its end.
-    if (read === undefined) this.set({ found: null });
+    if (read === undefined) {
+      const { find } = this.state;
+      this.set({ found: null, find: find && { ...find, current: null } });
+    }
     await this.reachFound();
   }
 
-  /** Reads back to the entry a search led to, and some before it. */
+  /** Reads back to the entry a find or a search led to, and some before it. */
   private async reachFound() {
-    const { found, server } = this.state;
+    const { find, found, server } = this.state;
     const watched = server?.watched;
-    if (!found || watched?.id !== found.session) return;
-    const missing = (watched.entries[0]?.id ?? 0) - found.entry;
+    const match = find?.path === null ? find.current : null;
+    const to = find && match ? { ...match, session: find.session } : found;
+    if (!to || watched?.id !== to.session) return;
+    const missing = (watched.entries[0]?.id ?? 0) - to.entry;
     if (missing > 0) await this.readEarlier(missing + pageEntries);
   }
 
@@ -581,6 +611,110 @@ export class Model {
       return { text, passages, error: null };
     } catch (error) {
       return { text, passages: [], error: messageOf(error) };
+    }
+  }
+
+  // Find
+
+  /**
+   * Has the user find text in `session`'s conversation, or in its file at
+   * `path`, for which Markdown shows its source.
+   */
+  startFind(session: SessionId, path: string | null) {
+    const { find } = this.state;
+    if (path !== null) this.arrange(session, (tabs) => showSource(tabs, path));
+    if (find?.session === session && find.path === path) {
+      this.set({ find: { ...find, asked: find.asked + 1 } });
+      return;
+    }
+    const text = this.lastFind;
+    this.set({
+      find: { session, path, text, answer: null, current: null, asked: 1 },
+    });
+    void this.findMatches();
+  }
+
+  /**
+   * Has the user find text in what they last used, the chat or a file, or with
+   * `by`, goes to the match after or before the one they are at. Returns
+   * whether either is on the screen and has text.
+   */
+  findInUse(by?: 1 | -1) {
+    const { route, onePane, find } = this.state;
+    if (route.kind !== "session") return false;
+    const file = onePane
+      ? "file" in route
+        ? route.file
+        : undefined
+      : fileInUse(tabsOf(this.state, route.id));
+    if (file === undefined && chatOnScreen(this.state) === null) return false;
+    if (file !== undefined && isImage(file)) return false;
+    const path = file ?? null;
+    if (by !== undefined && find?.path === path) this.stepFind(by);
+    else this.startFind(route.id, path);
+    return true;
+  }
+
+  findFor(text: string) {
+    const { find } = this.state;
+    if (!find) return;
+    this.lastFind = text;
+    this.set({ find: { ...find, text } });
+    void this.findMatches();
+  }
+
+  /** Goes to the match `by` after the one the user is at. */
+  stepFind(by: 1 | -1) {
+    const { find } = this.state;
+    if (!find) return;
+    this.set({ find: stepped(find, by) });
+    void this.reachFound();
+  }
+
+  /** Takes what is found in the file of the find, which the user is at `from`. */
+  settleFind(answer: FindAnswer, from?: number) {
+    const { find } = this.state;
+    if (find) this.set({ find: answered(find, answer, from) });
+  }
+
+  endFind() {
+    this.set({ find: null });
+  }
+
+  /**
+   * Has oxd find the latest text in the conversation, and again as it gets
+   * entries, one time at a time.
+   */
+  private async findMatches() {
+    if (this.matching) return;
+    this.matching = true;
+    for (;;) {
+      const { find: asked, server } = this.state;
+      const watched = server?.watched;
+      if (asked?.path !== null || watched?.id !== asked.session) break;
+      const { session, text, answer: last } = asked;
+      const newest = watched.entries.at(-1)?.id ?? null;
+      if (last?.text === text && last.newest === newest) break;
+      const answer = { text, newest, ...(await this.matches(session, text)) };
+      const { find } = this.state;
+      if (find?.session !== session || find.path !== null) continue;
+      this.settleFind(answer);
+      void this.reachFound();
+    }
+    this.matching = false;
+  }
+
+  private async matches(session: SessionId, text: string) {
+    if (text.trim() === "") return { hits: [], error: null };
+    try {
+      const { hits } = await this.request({
+        type: "session.find",
+        session,
+        text,
+      });
+      return { hits, error: null };
+    } catch (error) {
+      return { hits: [], error: messageOf(error) };
     }
   }
 
@@ -923,6 +1057,10 @@ export class Model {
     const changed = change(tabs);
     if (changed === tabs) return;
     this.set({ tabs: new Map(this.state.tabs).set(session, changed) });
+    const { find } = this.state;
+    if (find && find.path !== null && !isOpen(changed, find.path)) {
+      this.endFind();
+    }
   }
 
   private async answered<T>(ask: () => Promise<T>): Promise<Answer<T>> {
@@ -1527,6 +1665,11 @@ export class Model {
   /** Leaves the page of a panel or a file for the one it opened from. */
   leavePanel() {
     this.host.back();
+  }
+
+  /** Has the lines of files wrap, or no longer. */
+  toggleWrap() {
+    this.setLayout({ wrap: !wraps(this.state) });
   }
 
   setPanelWidth(panel: Panel, width: number) {

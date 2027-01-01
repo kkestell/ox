@@ -3,11 +3,12 @@ import SwiftUI
 
 struct MarkdownView: View {
     let blocks: [MarkdownBlock]
+    @Environment(\.marks) private var marks
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(blocks.indices, id: \.self) { i in
-                BlockView(block: blocks[i])
+                BlockView(block: blocks[i]).environment(\.marks, marks.after(blocks[..<i]))
             }
         }
     }
@@ -18,44 +19,18 @@ struct MarkdownView: View {
 struct LinkedText: View {
     let text: AttributedString
 
-    @Environment(\.foundWords) private var foundWords
     @NamedFiles private var files
 
     init(_ text: AttributedString) { self.text = text }
 
     var body: some View {
-        Text(linkingFiles(text, files).highlighting(foundWords)).findingFiles(pathsNamed(in: text))
-    }
-}
-
-extension EnvironmentValues {
-    // foundWords are what a search found in the row, which it highlights.
-    @Entry var foundWords: [String] = []
-}
-
-extension AttributedString {
-    // highlighting is the text with words highlighted wherever they are in it.
-    func highlighting(_ words: [String]) -> AttributedString {
-        marking(words) {
-            $0.backgroundColor = Color(red: 1, green: 214 / 255, blue: 10 / 255)
-            $0.foregroundColor = .black
-        }
-    }
-
-    // marking is the text with mark made on words wherever they are in it.
-    func marking(_ words: [String], _ mark: (inout AttributeContainer) -> Void) -> AttributedString {
-        guard !words.isEmpty else { return self }
-        var (marked, marks) = (self, AttributeContainer())
-        mark(&marks)
-        for place in places(of: words, in: String(characters)) {
-            if let range = Range(place, in: marked) { marked[range].mergeAttributes(marks) }
-        }
-        return marked
+        MarkedText(parts: [linkingFiles(text, files)]).findingFiles(pathsNamed(in: text))
     }
 }
 
 struct BlockView: View {
     let block: MarkdownBlock
+    @Environment(\.marks) private var marks
 
     var body: some View {
         switch block {
@@ -71,13 +46,13 @@ struct BlockView: View {
                     let item = items[i]
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(marker(item)).monospacedDigit().foregroundStyle(.secondary)
-                        LinkedText(item.text)
+                        LinkedText(item.text).environment(\.marks, marks.after(items[..<i].map(\.text)))
                     }
                     .padding(.leading, CGFloat(item.depth) * 18)
                 }
             }
         case .code(let language, let code):
-            ScrollView(.horizontal) {
+            SidewaysScrollView {
                 CodeText(code: code, language: language).padding(10)
             }
             .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 6))
@@ -89,7 +64,7 @@ struct BlockView: View {
         case .table(let rows):
             ViewThatFits(in: .horizontal) {
                 table(rows)
-                ScrollView(.horizontal) { table(rows) }
+                SidewaysScrollView { table(rows) }
             }
         case .rule:
             Divider()
@@ -100,8 +75,9 @@ struct BlockView: View {
         Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
             ForEach(Array(rows.enumerated()), id: \.offset) { r, cells in
                 GridRow {
-                    ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
+                    ForEach(Array(cells.enumerated()), id: \.offset) { c, cell in
                         CellLayout { LinkedText(cell).fontWeight(r == 0 ? .semibold : nil) }
+                            .environment(\.marks, marks.after(rows[..<r].joined() + cells[..<c]))
                     }
                 }
                 if r == 0 { Divider() }

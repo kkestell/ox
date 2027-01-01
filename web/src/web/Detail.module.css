@@ -27,6 +27,11 @@
   padding: 0 var(--space-6) var(--space-4);
 }
 
+/* A phone's find bar takes its place. */
+.bottom[hidden] {
+  display: none;
+}
+
 /* The calls waiting for approval, above the composer: they scroll as one past
    their height, and shrink before the composer does, so the composer and Stop
    stay in reach with any number of them. */

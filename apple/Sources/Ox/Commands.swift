@@ -40,6 +40,13 @@ struct OxCommands: Commands {
             Divider()
         }
         CommandGroup(after: .textEditing) {
+            Menu("Find") {
+                FindButton("Find…", .start, store).keyboardShortcut("f", modifiers: .command)
+                FindButton("Find Next", .next, store).keyboardShortcut("g", modifiers: .command)
+                FindButton("Find Previous", .previous, store).keyboardShortcut("g", modifiers: [.command, .shift])
+                FindButton("Use Selection for Find", .useSelection, store).keyboardShortcut("e", modifiers: .command)
+                FindButton("Jump to Selection", .jumpToSelection, store).keyboardShortcut("j", modifiers: .command)
+            }
             Button("Search Sessions") { searchSessions?() }
                 .keyboardShortcut("k", modifiers: .command)
                 .disabled(searchSessions == nil)
@@ -89,6 +96,22 @@ struct OxCommands: Commands {
     private func closeWindow(_ title: String, modifiers: EventModifiers) -> some View {
         Button(title) { NSApp.keyWindow?.performClose(nil) }
             .keyboardShortcut("w", modifiers: modifiers)
+    }
+}
+
+// FindButton finds in the chat or the file last used, while the main window is
+// key.
+private struct FindButton: View {
+    let title: String
+    let action: FileFind.Action
+    let store: Store
+
+    init(_ title: String, _ action: FileFind.Action, _ store: Store) {
+        (self.title, self.action, self.store) = (title, action, store)
+    }
+
+    var body: some View {
+        Button(title) { store.find(action) }.disabled(!store.frontmost || !store.canFind(action))
     }
 }
 

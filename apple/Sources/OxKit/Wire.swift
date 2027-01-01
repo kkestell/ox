@@ -708,6 +708,8 @@ public enum Request: Sendable, Equatable {
     /// Finds what the user, the agents and their children said in the sessions no other started. Each
     /// word is in the same message, in any order and case.
     case search(String)
+    /// Finds a phrase in what was said in a session.
+    case find(session: String, text: String)
     case readPairing
     case unpairDevices
     case readSearchKey
@@ -805,6 +807,9 @@ private struct Line: Encodable {
             try set("models", models)
         case .search(let text):
             try open("search")
+            try set("text", text)
+        case .find(let session, let text):
+            try open("find", session)
             try set("text", text)
         case .readPairing: try open("read_pairing")
         case .unpairDevices: try open("unpair_devices")
@@ -951,6 +956,8 @@ public enum Response: Sendable, Equatable {
     case chosenModels([HarnessModel])
     /// What a search found, at most one per session, the newest session's first.
     case passages([Passage])
+    /// What a find found, newest first.
+    case found([Hit])
     case pairing(DevicePairing)
     /// Whether the user has a key for Brave Search.
     case searchKey(saved: Bool)
@@ -1010,6 +1017,7 @@ struct ResponseLine: Decodable {
             case "skills": .skills(try fields.get("skills"))
             case "harness_models": .chosenModels(try fields.get("models"))
             case "passages": .passages(try fields.get("passages"))
+            case "found": .found(try fields.get("items"))
             case "pairing": .pairing(DevicePairing(code: try fields.find("code")))
             case "search_key": .searchKey(saved: try fields.get("saved"))
             case "mcp_servers": .mcpServers(try fields.get("servers"))

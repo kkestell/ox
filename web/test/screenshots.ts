@@ -707,6 +707,22 @@ async function showFiles(capture: Capture, tab: Page) {
   );
   await tab.getByRole("button", { name: "Show Source" }).click();
   await capture("46-source", tab.getByText("# Knowing a blade is home"));
+  await tab.getByText("# Knowing a blade is home").click();
+  await tab.keyboard.press("ControlOrMeta+f");
+  await tab.keyboard.type("blade");
+  await capture("47-find-file", tab.getByText(/^1 of /));
+  await tab.getByRole("button", { name: "Done" }).click();
+  await tab.getByRole("button", { name: "Word Wrap" }).click();
+  await capture(
+    "48-wrap",
+    tab.getByRole("button", { name: "Word Wrap", pressed: true }),
+  );
+  await tab.getByRole("button", { name: "Word Wrap" }).click();
+  await tab.getByRole("textbox", { name: "Prompt" }).click();
+  await tab.keyboard.press("ControlOrMeta+f");
+  await tab.keyboard.type("blade");
+  await capture("49-find", tab.getByText(/^1 of /));
+  await tab.getByRole("button", { name: "Done" }).click();
   await tab.getByRole("button", { name: "Show Preview" }).click();
   await tab.getByRole("button", { name: "Files", exact: true }).click();
 }

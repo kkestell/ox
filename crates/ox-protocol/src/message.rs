@@ -639,6 +639,15 @@ pub struct Passage {
     pub excerpt: String,
 }
 
+/// An item of a conversation whose text has the phrase of a `Find`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FoundItem {
+    /// The item's position.
+    pub position: usize,
+    /// How many times it has the phrase, at least once.
+    pub count: usize,
+}
+
 /// Operations accepted by `oxd`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -710,6 +719,15 @@ pub enum RequestBody {
     /// archived or not. Other requests don't wait for the answer.
     Search {
         /// Words, each of which the same message has, in any order and case. None finds nothing.
+        text: String,
+    },
+    /// Find a phrase in what the user, the agent and its children said in a session, as the reader
+    /// sees it, without the marks of Markdown. Other requests don't wait for the answer.
+    Find {
+        /// Session ID.
+        session: i64,
+        /// The phrase, in any case. Any space in it stands for any other, and for the end of a line.
+        /// A blank one finds nothing.
         text: String,
     },
     /// Create a session in a trusted directory once its agent runs on `settings`, and give the
@@ -1128,6 +1146,11 @@ pub enum ResponseBody {
         /// At most one per session, the newest session's first.
         passages: Vec<Passage>,
     },
+    /// What a `Find` found.
+    Found {
+        /// The items with the phrase, newest first.
+        items: Vec<FoundItem>,
+    },
     /// A new session was created.
     SessionStarted {
         /// Session ID.
@@ -1276,6 +1299,25 @@ mod tests {
         wire(
             &ResponseBody::Pairing { code: None },
             r#"{"type":"pairing","code":null}"#,
+        );
+    }
+
+    #[test]
+    fn a_find_has_its_wire_form() {
+        wire(
+            &RequestBody::Find {
+                session: 7,
+                text: "<text>".into(),
+            },
+            r#"{"type":"find","session":7,"text":"<text>"}"#,
+        );
+        let item = FoundItem {
+            position: 2,
+            count: 3,
+        };
+        wire(
+            &ResponseBody::Found { items: vec![item] },
+            r#"{"type":"found","items":[{"position":2,"count":3}]}"#,
         );
     }
 

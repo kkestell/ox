@@ -173,6 +173,8 @@
   --slider-thumb-size: 16px;
   --row-height: 32px;
   --tab-bar-height: 32px;
+  --find-height: 24px;
+  --find-radius: var(--radius-sm);
   --tab-max-width: 200px;
   --tab-drop-width: 3px;
   --icon-button-size: 32px;
@@ -229,6 +231,8 @@
     --slider-thumb-size: 28px;
     --row-height: 44px;
     --tab-bar-height: 44px;
+    --find-height: 44px;
+    --find-radius: var(--radius-full);
     --icon-button-size: 44px;
     --icon-size: 22px;
     --icon-sm: 16px;

@@ -66,6 +66,28 @@ class OxUITestCase: XCTestCase {
         app.buttons["Close"].firstMatch.tap()
     }
 
+    // startFind has the system's navigator find text in the conversation. Its
+    // field takes the keyboard.
+    func startFind() {
+        openPanel("Find")
+        expect(app.searchFields.firstMatch, "hasKeyboardFocus == true")
+    }
+
+    // findNext goes to an older match, which is above.
+    func findNext() { app.buttons["find.previousButton"].tap() }
+
+    func endFind() {
+        app.buttons["find.doneButton"].tap()
+        expectGone(app.searchFields.firstMatch)
+    }
+
+    let nothingFound = "0"
+
+    // expectFindCount waits until the navigator says count of the matches.
+    func expectFindCount(_ count: String, file: StaticString = #filePath, line: UInt = #line) {
+        expect(app.element("find.resultLabel"), "label == %@", count, file: file, line: line)
+    }
+
     // scrollTranscript swipes the transcript down, which scrolls it up.
     // Partway, it drags slowly and holds before it lifts, which scrolls by
     // the drag's length, under a third of the view.

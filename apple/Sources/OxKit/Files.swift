@@ -44,6 +44,11 @@ public func isMarkdown(_ path: String) -> Bool {
     ["md", "markdown"].contains(URL(filePath: path).pathExtension.lowercased())
 }
 
+/// Whether the file is an image that Ox shows, by its name.
+public func isImage(_ path: String) -> Bool {
+    ["png", "jpg", "jpeg", "gif", "webp"].contains(URL(filePath: path).pathExtension.lowercased())
+}
+
 /// `path` relative to `directory`, if it is in it.
 public func shortPath(_ path: String, in directory: String) -> String {
     path.hasPrefix("\(directory)/") ? String(path.dropFirst(directory.count + 1)) : path

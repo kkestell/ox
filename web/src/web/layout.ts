@@ -17,6 +17,8 @@ export type Layout = {
   changesWidth: number | null;
   /** Null for the width the CSS gives it. */
   processesWidth: number | null;
+  /** Whether the lines of files wrap, or null until the user chooses. */
+  wrap: boolean | null;
 };
 
 type Saved = Omit<Layout, "collapsed"> & { collapsed: string[] };
@@ -29,7 +31,12 @@ const first: Saved = {
   filesWidth: null,
   changesWidth: null,
   processesWidth: null,
+  wrap: null,
 };
+
+/** Whether the lines of files wrap: as the user chose, or else on a phone. */
+export const wraps = ({ wrap, onePane }: Layout & { onePane: boolean }) =>
+  wrap ?? onePane;
 
 /** Where the layout keeps how wide each panel is. */
 export const panelWidths = {
@@ -52,6 +59,7 @@ export function serializeLayout({
   filesWidth,
   changesWidth,
   processesWidth,
+  wrap,
 }: Layout) {
   const saved: Saved = {
     collapsed: [...collapsed],
@@ -61,6 +69,7 @@ export function serializeLayout({
     filesWidth,
     changesWidth,
     processesWidth,
+    wrap,
   };
   return JSON.stringify(saved);
 }

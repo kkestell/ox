@@ -120,6 +120,16 @@ describe("following", () => {
     expect(step({ minTop: 0, top: 0 }, -650)).toEqual(still);
   });
 
+  test("a reader taken to a part stays there as content comes, even at the end", () => {
+    const { step } = view();
+    step();
+    expect(step({ top: -100 }, 0, "seek")).toEqual(away);
+    expect(step({ minTop: -820 }, 20)).toEqual(stay(-120));
+    expect(step({}, 0, "jump")).toEqual(pin);
+    expect(step({}, 0, "seek")).toEqual(away);
+    expect(step({ minTop: -840 }, 20)).toEqual(stay(-20));
+  });
+
   test("a resize or reveal keeps the reader's place and whether it is away, even at the end", () => {
     const { step } = view();
     step();

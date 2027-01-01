@@ -342,6 +342,14 @@ test("a long conversation opens at its end, and the rest comes when asked for", 
   await other.until(({ server }) => server?.watched?.entries.at(-1)?.id === 35);
   expect(other.watched?.entries).toHaveLength(35);
   expect(other.model.state.server?.resets).toBe(1);
+  // A find has what the page has yet to read, such as the first prompt.
+  expect(other.watched?.entries[0]?.id).toBeGreaterThan(0);
+  other.model.startFind(id, null);
+  other.model.findFor("0");
+  await other.until(({ find }) => find?.answer?.text === "0");
+  const hits = other.model.state.find?.answer?.hits;
+  expect(hits?.at(-1)).toEqual({ entry: 0, count: 1 });
+  other.model.endFind();
   // Asked for twice at once, as scrolling does, it comes once.
   await Promise.all([other.model.readEarlier(), other.model.readEarlier()]);
   expect(recorded(other)).toEqual(recorded(page));

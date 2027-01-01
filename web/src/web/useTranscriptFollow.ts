@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { type Cause, transcriptFollow } from "./follow";
 
 /** The index of the first of `rows` whose bottom is below `edge`. */
-function leadingRow(rows: HTMLCollection, edge: number) {
+export function leadingRow(rows: HTMLCollection, edge: number) {
   let lo = 0;
   let hi = rows.length;
   while (lo < hi) {
@@ -35,8 +35,10 @@ export function useTranscriptFollow(onNearStart: () => void) {
   const [show, setShow] = useState(false);
   const disclosed = useCallback(() => apply.current?.("disclosure"), []);
   const jump = useCallback(() => apply.current?.("jump"), []);
+  const stay = useCallback(() => apply.current?.("seek"), []);
   const reveal = useCallback((part: Element | Range) => {
     if (viewport.current) scrollToShow(viewport.current, part);
+    apply.current?.("seek");
   }, []);
   useLayoutEffect(() => {
     const box = viewport.current;
@@ -106,8 +108,10 @@ export function useTranscriptFollow(onNearStart: () => void) {
     /** Whether the reader is away from the end. */
     show,
     jump,
-    /** Scrolls to a part of the content, as the reader can. */
+    /** Scrolls to a part of the content, and stays there. */
     reveal,
+    /** Has the reader stay where they are as entries come. */
+    stay,
     disclosed,
   };
 }

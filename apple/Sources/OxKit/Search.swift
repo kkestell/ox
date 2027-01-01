@@ -109,20 +109,22 @@ func searchResults(_ search: Search, in groups: SessionGroups, labels: [String: 
 }
 
 extension Row.Kind {
-    // has is whether the row's text has one of words.
-    func has(_ words: [String]) -> Bool {
-        let texts: [String] =
-            switch self {
-            case .input(let text), .received(_, let text), .replyTail(let text): [text]
-            case .reply(let blocks): blocks.flatMap(\.texts)
-            default: []
-            }
-        return texts.contains { !places(of: words, in: $0).isEmpty }
+    // said is each text that the row shows of what was said, in order.
+    var said: [String] {
+        switch self {
+        case .input(let text): [text]
+        case .received(_, let text), .replyTail(let text): parseMarkdown(text).flatMap(\.texts)
+        case .reply(let blocks): blocks.flatMap(\.texts)
+        default: []
+        }
     }
+
+    // has is whether the row's text has one of words.
+    func has(_ words: [String]) -> Bool { said.contains { !places(of: words, in: $0).isEmpty } }
 }
 
 extension MarkdownBlock {
-    fileprivate var texts: [String] {
+    var texts: [String] {
         switch self {
         case .paragraph(let text), .heading(_, let text): [String(text.characters)]
         case .list(let items): items.map { String($0.text.characters) }

@@ -78,6 +78,9 @@ export type Passage = {
   excerpt: string;
 };
 
+/** An entry of a transcript, or a line of a file, and how often it matches. */
+export type Hit = { readonly entry: number; readonly count: number };
+
 /** What a session listing holds for each session. */
 export type SessionSummary = {
   id: SessionId;
@@ -231,6 +234,8 @@ export type Command =
    * has every word of `text`.
    */
   | { type: "sessions.search"; text: string }
+  /** Finds the phrase `text` in what was said in a session. */
+  | { type: "session.find"; session: SessionId; text: string }
   /** Asks whether the user saved a key for Brave Search. */
   | { type: "search.key" }
   /** Replaces it, once a search with it works. */
@@ -352,6 +357,8 @@ type Values = {
   "devices.unpair": { code: string | null };
   /** At most one per session, the newest session's first. */
   "sessions.search": { passages: readonly Passage[] };
+  /** Newest first. */
+  "session.find": { hits: readonly Hit[] };
   "search.key": { saved: boolean };
   "search.saveKey": { saved: boolean };
   "search.removeKey": { saved: boolean };

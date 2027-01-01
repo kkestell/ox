@@ -71,6 +71,8 @@ private enum Pending: Equatable {
     case mcpServers
     // passages is the search for a text.
     case passages(String)
+    // matches is the find of a text in a session, with its newest entry then.
+    case matches(String, text: String, newest: Int?)
     // chat is the session's send, configuration, or Stop.
     case chat(String)
     // followUp is the session's follow-up edit or removal.
@@ -254,6 +256,11 @@ public final class Store {
     public private(set) var search: Search?
     // found is the entry of the selected session that the search led to.
     public private(set) var found: Found?
+    // find is what the user finds in the selected session's conversation, while
+    // the bar for it shows.
+    public private(set) var find: Find?
+    // lastFind is what the user found last, which the bar has as it opens again.
+    @ObservationIgnored private var lastFind = ""
     // sidebarTop is the ID of the row at the top of the iPhone's sidebar, where
     // it starts when it shows again after another computer's.
     @ObservationIgnored public var sidebarTop: (any Hashable)?
@@ -475,6 +482,7 @@ public final class Store {
         repositoryWatch = connection.send(.watchRepositories)
         search?.answer = nil
         askPassages()
+        find?.expire()
         for (id, image) in images where image.load == .loading { ask(.readImage(id), for: .image(id)) }
         if let selectedSession { open(selectedSession, previous: transcript.shown?.transcript) }
     }
@@ -517,6 +525,7 @@ public final class Store {
         case .searchKey: settleSearchKey(outcome)
         case .mcpServers: settleMcpServers(outcome)
         case .passages(let text): settlePassages(text, outcome)
+        case .matches(let id, let text, let newest): settleMatches(id, text, newest, outcome)
         case .chat(let id): settleChat(id, outcome)
         case .followUp(let id): settleFollowUp(id, outcome)
         case .aside(let title): settleAside(title, outcome)
@@ -576,6 +585,7 @@ public final class Store {
         opening = nil
         earlier = nil
         found = nil
+        find = nil
         transcript = .none
         if let selectedSession {
             open(selectedSession)
@@ -605,10 +615,13 @@ public final class Store {
         earlier = Opening(id: connection.send(.openConversation(session: id, span)))
     }
 
-    // reachFound reads back to the entry a search led to, and some before it.
+    // reachFound reads back to the entry a find or a search led to, and some
+    // before it.
     private func reachFound() {
-        guard let found, case .live(_, let live) = transcript, live.first > found.position else { return }
-        readEarlier(live.first - found.position + pageEntries)
+        guard let position = find?.current?.position ?? found?.position,
+            case .live(_, let live) = transcript, live.first > position
+        else { return }
+        readEarlier(live.first - position + pageEntries)
     }
 
     // isLoadingConversation is whether the selected session's conversation or
@@ -631,6 +644,7 @@ public final class Store {
             transcript = .live(id, live)
             reconcile(id, live)
             markSeen()
+            askMatches()
             reachFound()
         case .failure(let message): transcript = .failed(id, message)
         default: opening!.arriving!.add(response)
@@ -691,6 +705,77 @@ public final class Store {
             openFirst()
         }
         askPassages()
+    }
+
+    // canFind is whether the user can find text that way in what they last used,
+    // the chat or a file.
+    public func canFind(_ action: FileFind.Action) -> Bool {
+        if let file = panes.fileInUse { return !isImage(file) }
+        guard transcript.shown != nil else { return false }
+        return switch action {
+        case .start, .next, .previous: true
+        case .useSelection, .jumpToSelection: false
+        }
+    }
+
+    // find(action) finds in what the user last used. In the chat, next is older.
+    public func find(_ action: FileFind.Action) {
+        guard canFind(action) else { return }
+        if let file = panes.fileInUse { return arrange { $0.find(action, in: file) } }
+        switch action {
+        case .next where find != nil: stepFind(1)
+        case .previous where find != nil: stepFind(-1)
+        default: startFind()
+        }
+    }
+
+    // startFind shows the bar that finds text in the conversation.
+    public func startFind() {
+        guard find == nil else {
+            find!.asked += 1
+            return
+        }
+        find = Find(text: lastFind)
+        askMatches()
+    }
+
+    public func findFor(_ text: String) {
+        guard find != nil else { return }
+        lastFind = text
+        find!.text = text
+        askMatches()
+    }
+
+    // stepFind goes to the match that many older than the current one.
+    public func stepFind(_ offset: Int) {
+        find?.step(offset)
+        reachFound()
+    }
+
+    public func endFind() { find = nil }
+
+    // askMatches has oxd find the latest text, one find at a time, and again as
+    // the conversation gets entries.
+    private func askMatches() {
+        guard let find, case .live(let id, let live) = transcript, !find.isAnswered(at: live.last) else { return }
+        if isWhitespace(find.text) { return self.find!.settle(Find.Answer(text: find.text, newest: live.last)) }
+        let asked = requests.values.contains { if case .matches = $0 { true } else { false } }
+        if !asked {
+            ask(.find(session: id, text: find.text), for: .matches(id, text: find.text, newest: live.last))
+        }
+    }
+
+    private func settleMatches(_ id: String, _ text: String, _ newest: Int?, _ outcome: Outcome) {
+        if id == selectedSession, find != nil {
+            switch outcome {
+            case .reply(.found(let hits)): find!.settle(Find.Answer(text: text, hits: hits, newest: newest))
+            case .reply(.failure(let message)):
+                find!.settle(Find.Answer(text: text, newest: newest, error: message))
+            default: return
+            }
+            reachFound()
+        }
+        askMatches()
     }
 
     // searchResults are what the search finds.
@@ -2099,7 +2184,9 @@ public final class Store {
     // arrange changes the selected session's panes.
     public func arrange(_ change: (inout Panes) -> Void) {
         guard let selectedSession else { return }
-        change(&browsing[selectedSession, default: Browsing()].panes)
+        var changed = panes
+        change(&changed)
+        if changed != panes { browsing[selectedSession, default: Browsing()].panes = changed }
     }
 
     // openFolders are the folders open in the selected session's tree.
@@ -2253,6 +2340,7 @@ public final class Store {
             if !changes.isEmpty, case .live(let id, let live) = transcript {
                 live.apply(changes)
                 reconcile(id, live)
+                askMatches()
             }
             changes.removeAll(keepingCapacity: true)
         }

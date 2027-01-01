@@ -15,7 +15,8 @@ import {
   sendable,
   type Stored,
 } from "../../src/web/model";
-import { closeTab } from "../../src/web/tabs";
+import { wraps } from "../../src/web/layout";
+import { closeTab, enterChat } from "../../src/web/tabs";
 import { folderName } from "../../src/web/groups";
 import { picksOf, settingsOf } from "../../src/web/offer";
 import type { Images } from "../../src/web/unsent";
@@ -1723,4 +1724,104 @@ test("an entry that can't be read back to is asked for once", async () => {
   expect(page.state.found).toBeNull();
   const asked = page.commands().filter(({ type }) => /Earlier/.test(type));
   expect(asked).toHaveLength(1);
+});
+
+const entryOf = (id: number) => ({ kind: "agent" as const, id, text: "fox" });
+
+/** A page at the session "a", whose transcript starts at the entry 100. */
+function reading() {
+  const page = new Page("/session/a");
+  page.connect(snapshot(summary("a"), summary("b")));
+  const shown = { outputs: new Map(), approvals: [], waiting: [] };
+  page.emit({
+    type: "session.reset",
+    session: { ...summary("a"), ...shown, entries: [entryOf(100)] },
+  });
+  const asked = () =>
+    page
+      .commands()
+      .flatMap((command) =>
+        command.type === "session.find" ? [command.text] : [],
+      );
+  /** Opens the bar, which has nothing to find yet. */
+  const open = async () => {
+    expect(page.model.findInUse()).toBe(true);
+    await Bun.sleep(0);
+  };
+  const answer = async (...entries: number[]) => {
+    const hits = entries.map((entry) => ({ entry, count: 1 }));
+    page.last("session.find").resolve({ hits });
+    await Bun.sleep(0);
+  };
+  return { page, open, asked, answer };
+}
+
+test("a find asks one question at a time, for the latest text", async () => {
+  const { page, open, asked, answer } = reading();
+  await open();
+  for (const text of ["f", "fo", "fox"]) page.model.findFor(text);
+  expect(asked()).toEqual(["f"]);
+  await answer(100, 99);
+  expect(asked()).toEqual(["f", "fox"]);
+  await answer(100);
+  expect(page.state.find?.answer).toMatchObject({ text: "fox" });
+  expect(page.state.find?.current).toEqual({ entry: 100, nth: 0 });
+  // Closed and opened again, it has the same text.
+  page.model.endFind();
+  page.model.findInUse(1);
+  expect(asked()).toEqual(["f", "fox", "fox"]);
+  page.model.navigate({ kind: "session", id: "b" });
+  expect(page.state.find).toBeNull();
+});
+
+test("a find asks again as the conversation grows, and keeps its match", async () => {
+  const { page, open, asked, answer } = reading();
+  await open();
+  page.model.findFor("fox");
+  await answer(100);
+  const at = page.state.find?.current;
+  page.emit({
+    type: "transcript",
+    session: "a",
+    change: { type: "set", entry: entryOf(101) },
+  });
+  expect(asked()).toEqual(["fox", "fox"]);
+  await answer(101, 100);
+  expect(page.state.find?.current).toBe(at);
+});
+
+test("going to a match reads the conversation back to it", async () => {
+  const { page, open, answer } = reading();
+  await open();
+  page.model.findFor("fox");
+  await answer(100, 40);
+  page.model.findInUse(1);
+  const { command } = page.last("session.readEarlier");
+  expect(command).toMatchObject({ session: "a", before: 100 });
+});
+
+test("a find is in the file last used, in its source, until its tab closes", () => {
+  const { page } = reading();
+  page.model.openFile("a", "/b.md");
+  page.model.findInUse();
+  expect(page.state.find?.path).toBe("/b.md");
+  expect(page.state.tabs.get("a")?.asSource.has("/b.md")).toBe(true);
+  page.model.arrange("a", enterChat);
+  page.model.findInUse();
+  expect(page.state.find?.path).toBeNull();
+  page.model.startFind("a", "/b.md");
+  page.model.arrange("a", (tabs) => closeTab(tabs, "/b.md"));
+  expect(page.state.find).toBeNull();
+  page.model.openFile("a", "/c.png");
+  expect(page.model.findInUse()).toBe(false);
+});
+
+test("lines wrap on a phone and not elsewhere, until the user chooses", () => {
+  const page = new Page();
+  expect(wraps(page.state)).toBe(false);
+  page.narrow(true);
+  expect(wraps(page.state)).toBe(true);
+  page.model.toggleWrap();
+  expect(wraps(page.state)).toBe(false);
+  expect(wraps(new Page("/", page.layout).state)).toBe(false);
 });

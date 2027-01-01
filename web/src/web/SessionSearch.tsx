@@ -9,21 +9,19 @@ import {
 import { flushSync } from "react-dom";
 import { HeaderButtons, IconButton } from "./Button";
 import { draftTitle, sessionTitle } from "./groups";
+import { commandHeld, onMac } from "./keyboard";
 import { isAnswered, pieces, resultsOf, wordsOf } from "./search";
 import type { SessionSummary } from "./session";
 import { DraftSpace, StatusDot } from "./SessionMarks";
 import styles from "./SessionSearch.module.css";
 import { store, useGroups, useStore } from "./store";
 
-const onMac = navigator.platform.startsWith("Mac");
-
 /** Has Command-K, or Control-K off the Mac, put the user in `field`. */
 export function useSearchKey(field: RefObject<HTMLInputElement | null>) {
   useEffect(() => {
     const focus = (event: globalThis.KeyboardEvent) => {
-      const { key, metaKey, ctrlKey, shiftKey, altKey } = event;
-      const held = onMac ? metaKey && !ctrlKey : ctrlKey && !metaKey;
-      if (key !== "k" || !held || shiftKey || altKey) return;
+      const { key, shiftKey, altKey } = event;
+      if (key !== "k" || !commandHeld(event) || shiftKey || altKey) return;
       event.preventDefault();
       if (!store.state.sidebarShown) flushSync(() => store.toggleSidebar());
       field.current?.select();

@@ -151,6 +151,9 @@ export type Passage = {
   excerpt: string;
 };
 
+/** An item of a conversation that has the phrase of a find, `count` times. */
+export type FoundItem = { position: number; count: number };
+
 export type SessionInfo = {
   id: number;
   /** The session that started it, if one did. */
@@ -423,6 +426,11 @@ export type RequestBody =
    * and case.
    */
   | { type: "search"; text: string }
+  /**
+   * Finds the phrase `text`, in any case, in what the user, the agent and its
+   * children said in a session, as the reader sees it.
+   */
+  | { type: "find"; session: number; text: string }
   /** Asks whether the user saved a key for Brave Search. */
   | { type: "read_search_key" }
   /** Replaces it, once a search with it works. */
@@ -538,6 +546,8 @@ export type Response = { id: number } & (
   | { type: "pairing"; code: string | null }
   /** At most one per session, the newest session's first. */
   | { type: "passages"; passages: readonly Passage[] }
+  /** Newest first. */
+  | { type: "found"; items: readonly FoundItem[] }
   /** Whether the user has a key for Brave Search. */
   | { type: "search_key"; saved: boolean }
   /** The user's MCP servers, by name. */

@@ -62,6 +62,32 @@ import Testing
         #expect(panes.visits.isEmpty)
     }
 
+    @Test func aFileIsInUseUntilTheChatIs() {
+        var panes = opened("a", "b")
+        #expect(panes.fileInUse == "b")
+        panes.use(nil)
+        #expect(panes.fileInUse == nil)
+        panes.use(panes.active)
+        #expect(panes.fileInUse == "b")
+        panes.use(nil)
+        panes.show("a")
+        #expect(panes.fileInUse == "a")
+    }
+
+    @Test func aFindIsForTheSourceThatShows() {
+        var panes = opened("a.md")
+        panes.find(.start, in: "a.md")
+        let first = panes.find
+        #expect(first?.path == "a.md" && panes.asSource == ["a.md"])
+        panes.find(.start, in: "a.md")
+        #expect(panes.find != nil && panes.find != first, "each is anew")
+        panes.toggleSource("a.md")
+        #expect(panes.find == nil, "its next source doesn't do it again")
+        panes.find(.next, in: "a.md")
+        panes.close("a.md")
+        #expect(panes.find == nil)
+    }
+
     @Test func eachPaneHasItsOwnEphemeralTab() {
         var panes = opened("a", "b")
         panes.drop("b", on: .split(pane: 0, .right))

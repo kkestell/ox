@@ -34,6 +34,11 @@ export function isMarkdown(path: string) {
   return /^(md|markdown)$/i.test(languageOf(path));
 }
 
+/** Whether what is at `path` is an image that Ox shows, by its name. */
+export function isImage(path: string) {
+  return /^(png|jpe?g|gif|webp)$/i.test(languageOf(path));
+}
+
 const names = new Intl.Collator(undefined, { numeric: true });
 
 /** Folders first, each kind by name, with the numbers in it by value. */

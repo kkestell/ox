@@ -1,0 +1,101 @@
+@import "./tokens.css";
+
+/* As the Mac's own, over what it finds in. */
+.bar {
+  display: flex;
+  flex: none;
+  gap: var(--space-4);
+  align-items: center;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-pane-separator);
+}
+
+.field {
+  display: flex;
+  flex: 1;
+  gap: var(--space-3);
+  align-items: center;
+  min-width: 0;
+  height: var(--find-height);
+  padding-inline: var(--space-4);
+  border-radius: var(--radius-full);
+  background: var(--color-search);
+  color: var(--color-label-secondary);
+}
+
+.field:focus-within {
+  background: var(--color-background);
+  box-shadow: var(--shadow-search-focus);
+}
+
+.field svg {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.field input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-label);
+  font: inherit;
+}
+
+.field input::placeholder {
+  color: var(--color-label-secondary);
+}
+
+.count {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.clear {
+  display: grid;
+  flex: none;
+  place-items: center;
+  align-self: stretch;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.steps {
+  display: flex;
+  flex: none;
+}
+
+.steps,
+.bar > button {
+  border-radius: var(--find-radius);
+  background: var(--color-fill);
+}
+
+.steps > button {
+  width: var(--find-height);
+  height: var(--find-height);
+}
+
+.steps svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.bar > button {
+  height: var(--find-height);
+  padding-block: 0;
+}
+
+/* matches.ts says where they are. */
+::highlight(matches) {
+  background-color: var(--color-lines);
+}
+
+::highlight(match) {
+  background-color: var(--color-found);
+  color: var(--color-on-found);
+}

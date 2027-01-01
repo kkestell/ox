@@ -11,14 +11,58 @@
   overflow: auto;
 }
 
-.source pre {
+.text {
+  display: flex;
   width: fit-content;
   min-width: 100%;
-  margin: 0;
-  padding: var(--space-5) var(--space-6);
   font-family: var(--font-mono);
   font-size: var(--text-sm);
   line-height: var(--leading-body);
+}
+
+.text pre {
+  flex: 1 0 auto;
+  margin: 0;
+  padding: var(--space-5) var(--space-6) var(--space-5) 0;
+  font: inherit;
+}
+
+.source[data-wrap="true"] .text {
+  width: 100%;
+}
+
+.source[data-wrap="true"] pre {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The numbers of the lines, beside them, over what scrolls sideways. */
+.gutter {
+  -webkit-user-select: none;
+  user-select: none;
+  position: sticky;
+  z-index: 1;
+  left: 0;
+  flex: none;
+  padding-inline: var(--space-6) var(--space-5);
+  background: var(--color-background);
+  color: var(--color-label-heading);
+  text-align: end;
+}
+
+.gutter span {
+  position: absolute;
+  right: 0;
+  padding-inline-end: var(--space-5);
+  line-height: normal;
+}
+
+/* Makes room for them all. */
+.widest {
+  height: 0;
+  overflow: hidden;
 }
 
 .preview {
@@ -42,13 +86,6 @@
   min-height: 0;
   padding: var(--space-6);
   object-fit: scale-down;
-}
-
-@media (pointer: coarse) and (orientation: portrait) {
-  .source pre {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
 }
 
 /* The lines a link led to; highlight.ts says where they are. */

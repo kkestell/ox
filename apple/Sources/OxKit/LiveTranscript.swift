@@ -46,11 +46,18 @@ public final class LiveTranscript {
     /// The position of the first entry.
     var first: Int { conversation.entries.first?.position ?? 0 }
 
+    /// The position of the last entry, if there are any.
+    var last: Int? { conversation.entries.last?.position }
+
+    /// The rows of the entry at `position`, once it is here.
+    func entry(_ position: Int) -> ArraySlice<LiveRow> {
+        rows.drop { $0.id.position < position }.prefix { $0.id.position == position }
+    }
+
     /// The row of what a search found, once its entry is here: the first with one of the words, or else
     /// the entry's first.
     public func row(of found: Found) -> Row.ID? {
-        guard first <= found.position else { return nil }
-        let entry = rows.drop { $0.id.position < found.position }.prefix { $0.id.position == found.position }
+        let entry = entry(found.position)
         return (entry.first { $0.kind.has(found.words) } ?? entry.first)?.id
     }
 
