@@ -60,8 +60,10 @@ class OxUITestCase: XCTestCase {
         app.searchFields.firstMatch.typeText(text)
     }
 
+    // closeSearch goes back to the field, which opening a result left.
     func closeSearch() {
-        app.searchFields.firstMatch.typeKey(.escape, modifierFlags: [])
+        app.typeKey("k", modifierFlags: .command)
+        app.typeKey(.escape, modifierFlags: [])
     }
 
     // scrollTranscript scrolls the transcript up, 600 points partway and
