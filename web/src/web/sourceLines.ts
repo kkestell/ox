@@ -5,19 +5,23 @@ import type { Lines } from "./references";
 import { firstIndex, RunningText } from "./matches";
 
 export class SourceLines {
+  /**
+   * The text as the page has it. Parsing HTML turns CRLF into LF, so the file's
+   * own can be longer.
+   */
+  readonly text: string;
   /** Where each line starts in the text. One that ends the text begins none. */
   private readonly starts: readonly number[];
   private readonly running: RunningText;
 
-  constructor(
-    private readonly element: Element,
-    readonly text: string,
-  ) {
+  constructor(private readonly element: Element) {
+    const text = element.textContent;
     const starts = [0];
     for (let end = text.indexOf("\n"); end >= 0;) {
       if (end + 1 < text.length) starts.push(end + 1);
       end = text.indexOf("\n", end + 1);
     }
+    this.text = text;
     this.starts = starts;
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     const texts: Text[] = [];

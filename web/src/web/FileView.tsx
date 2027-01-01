@@ -154,7 +154,7 @@ function Source({
   const gutter = useRef<HTMLDivElement>(null);
   const [source, setSource] = useState<SourceLines | null>(null);
   useLayoutEffect(() => {
-    if (code.current) setSource(new SourceLines(code.current, text));
+    if (code.current) setSource(new SourceLines(code.current));
   }, [html, text]);
   useLayoutEffect(() => {
     const box = section.current;
